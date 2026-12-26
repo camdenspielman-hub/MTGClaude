@@ -1,0 +1,559 @@
+import MTG.Turn
+
+/-!
+# Theorems
+
+Facts about the rules that hold in every position, for every card and every decision.  They are proved
+about the same definitions that the engine runs, not about a simplified model.
+-/
+
+namespace MTG
+
+open Prog
+
+/-! ## Decisions -/
+
+section Decisions
+
+/-- `x` is a possible outcome of running `m` in position `g`. -/
+def M.Outcome {α} (m : M α) (g : Game) (x : Except Stop (α × Game)) : Prop :=
+  Reaches (m g).run x
+
+/-- The game never gets stuck: from every position, each small step can be completed with legal
+answers, whatever the position. -/
+theorem Game.tick_total (g : Game) : ∃ r, Reaches g.tick r := exists_reaches _
+
+/-- Every question has a legal answer (compare 608.2d: a player can't be asked for the impossible). -/
+@[cr "608.2d"]
+theorem Query.has_answer (q : Query) : Nonempty q.Answer := ⟨q.default⟩
+
+/-- 734.1: if a player tries something illegal, the game returns to exactly the position before. -/
+@[cr "734.1"]
+theorem M.attempt_rewinds {α} (m : M α) (g g' : Game) (why : String)
+    (h : (M.attempt m).Outcome g (.ok (.error why, g'))) : g' = g := by
+  obtain ⟨r, _, h⟩ := reaches_bind.1 h
+  match r, h with
+  | .ok (_, _), h => cases h
+  | .error (.illegal _), h => cases h; rfl
+  | .error .tooDeep, h => cases h; rfl
+
+/-- An attempt never stops the game. -/
+theorem M.attempt_never_stops {α} (m : M α) (g : Game) (s : Stop) :
+    ¬ (M.attempt m).Outcome g (.error s) := by
+  intro h
+  obtain ⟨r, _, h⟩ := reaches_bind.1 h
+  match r, h with
+  | .ok (_, _), h => cases h
+  | .error (.illegal _), h => cases h
+  | .error .tooDeep, h => cases h
+
+/-- If an attempt succeeds, it did what the attempted action does. -/
+theorem M.attempt_succeeds {α} (m : M α) (g g' : Game) (a : α)
+    (h : (M.attempt m).Outcome g (.ok (.ok a, g'))) : m.Outcome g (.ok (a, g')) := by
+  obtain ⟨r, hr, h⟩ := reaches_bind.1 h
+  match r, hr, h with
+  | .ok (_, _), hr, h => cases h; exact hr
+  | .error (.illegal _), _, h => cases h
+  | .error .tooDeep, _, h => cases h
+
+/-- Whatever the agent does, playing only ever visits positions the rules allow. -/
+theorem Game.play_reachable {τ : Type} (agent : Agent Game τ) (n : Nat) (g g' : Game) (t : τ)
+    (h : (g.play agent n t).1 = .ok g') : g.Reachable g' := by
+  suffices H : ∀ n g₁ t, g.Reachable g₁ → (Game.play agent n g₁ t).1 = .ok g' → g.Reachable g' from
+    H n g t .refl h
+  intro n
+  induction n with
+  | zero => intro g₁ t hr h; cases h; exact hr
+  | succ n ih =>
+    intro g₁ t hr h
+    unfold Game.play at h
+    split at h
+    · cases h; exact hr
+    · split at h
+      · rename_i g₂ t' heq
+        refine ih _ _ (.tick hr ?_) h
+        have := run_reaches agent g₁.tick t
+        rw [heq] at this
+        exact this
+      · cases h
+
+end Decisions
+
+/-! ## The end of the game -/
+
+section TheEnd
+
+theorem advance_finished (g : Game) (h : g.outcome.isSome = true) :
+    (advance g).run = Prog.pure (.ok ((), { g with stage := .over })) := by
+  unfold advance
+  change ExceptT.run ((ite (g.outcome.isSome = true) (set { g with stage := .over }) _ : M Unit) g) = _
+  rw [if_pos h]; rfl
+
+/-- Once somebody has won, or the game is drawn, every later position is the same one, marked as
+over. -/
+theorem Game.outcome_final (g g' : Game) (h : g.outcome.isSome = true) (hn : g.Next g') :
+    g' = { g with stage := .over } := by
+  unfold Game.Next Game.tick at hn
+  rw [advance_finished g h] at hn
+  cases hn; rfl
+
+/-- 104.1: the outcome of a game never changes. -/
+@[cr "104.1"]
+theorem Game.outcome_never_changes (g g' : Game) (h : g.outcome.isSome = true) (hr : g.Reachable g') :
+    g'.outcome = g.outcome := by
+  induction hr with
+  | refl => rfl
+  | tick _ hn ih =>
+    rename_i g₁ g₂ _
+    have := Game.outcome_final g₁ g₂ (by rw [ih]; exact h) hn
+    rw [this]; exact ih
+
+end TheEnd
+
+/-! ## Turns and players -/
+
+section Turns
+
+theorem Game.mem_livingPlayers (g : Game) (p : PlayerId) :
+    p ∈ g.livingPlayers ↔ p < g.numPlayers ∧ (g.player p).lost = false := by
+  simp [Game.livingPlayers]
+
+private theorem rotate_injective {n p a b : Nat} (ha : a < n) (hb : b < n)
+    (h : (p + a) % n = (p + b) % n) : a = b := by
+  have h1 := Nat.div_add_mod (p + a) n
+  have h2 := Nat.div_add_mod (p + b) n
+  rcases Nat.lt_trichotomy ((p + a) / n) ((p + b) / n) with hd | hd | hd
+  · have := Nat.mul_le_mul_left n hd
+    rw [Nat.succ_eq_add_one, Nat.mul_add, Nat.mul_one] at this
+    omega
+  · rw [hd] at h1; omega
+  · have := Nat.mul_le_mul_left n hd
+    rw [Nat.succ_eq_add_one, Nat.mul_add, Nat.mul_one] at this
+    omega
+
+private theorem rotate_surjective {n p q : Nat} (hq : q < n) : ∃ i, i < n ∧ (p + i) % n = q := by
+  have hn : 0 < n := by omega
+  have hp : p % n < n := Nat.mod_lt _ hn
+  refine ⟨(q + (n - p % n)) % n, Nat.mod_lt _ hn, ?_⟩
+  rw [Nat.add_mod, Nat.mod_mod, ← Nat.add_mod]
+  have : p + (q + (n - p % n)) = q + n * (p / n + 1) := by
+    have := Nat.div_add_mod p n
+    rw [Nat.mul_add]; omega
+  rw [this, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hq]
+
+/-- 101.4: APNAP order contains exactly the players who are still in the game. -/
+@[cr "101.4"]
+theorem Game.mem_turnOrderFrom (g : Game) (p q : PlayerId) :
+    q ∈ g.turnOrderFrom p ↔ q < g.numPlayers ∧ (g.player q).lost = false := by
+  simp only [Game.turnOrderFrom, List.mem_filter, List.mem_map, List.mem_range, Bool.not_eq_true']
+  constructor
+  · rintro ⟨⟨i, hi, rfl⟩, h⟩
+    exact ⟨Nat.mod_lt _ (Nat.zero_lt_of_lt hi), h⟩
+  · rintro ⟨hq, h⟩
+    exact ⟨rotate_surjective hq, h⟩
+
+/-- 101.4: APNAP order starts with the active player. -/
+@[cr "101.4"]
+theorem Game.apnap_starts_with_active (g : Game) (h : g.active < g.numPlayers)
+    (hl : (g.player g.active).lost = false) : g.apnap.head? = some g.active := by
+  obtain ⟨n, hn⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_zero_of_lt h)
+  simp only [Game.apnap, Game.turnOrderFrom]
+  rw [hn] at h ⊢
+  rw [Nat.succ_eq_add_one, List.range_succ_eq_map, List.map_cons, Nat.add_zero, Nat.mod_eq_of_lt h,
+    List.filter_cons_of_pos (by simp [hl])]
+  rfl
+
+/-- Nobody comes up twice in APNAP order. -/
+theorem Game.turnOrder_nodup (g : Game) (p : PlayerId) : (g.turnOrderFrom p).Nodup := by
+  refine List.Nodup.sublist List.filter_sublist ?_
+  rw [List.nodup_iff_pairwise_ne, List.pairwise_map]
+  refine (List.pairwise_lt_range (n := g.numPlayers)).imp_of_mem ?_
+  intro a b ha hb hab h
+  exact Nat.ne_of_lt hab (rotate_injective (List.mem_range.1 ha) (List.mem_range.1 hb) h)
+
+/-- 500.1: the steps of a turn after the untap step, in order. -/
+@[cr "500.1"]
+theorem turnSteps_eq : turnSteps = [.upkeep, .draw, .main1, .beginCombat, .declareAttackers,
+    .declareBlockers, .combatDamage, .endCombat, .main2, .endStep, .cleanup] := rfl
+
+/-- Each new turn starts with the untap step. -/
+theorem nextTurn_starts (g : Game) : (nextTurn g).step = .untap ∧ (nextTurn g).turn = g.turn + 1 ∧
+    (nextTurn g).upcoming = turnSteps := ⟨rfl, rfl, rfl⟩
+
+/-- 500.7: the most recently created extra turn is taken first. -/
+@[cr "500.7"]
+theorem nextTurn_extra (g : Game) (p : PlayerId) (ps : List PlayerId)
+    (h : g.extraTurns = p :: ps) (hl : (g.player p).lost = false) : (nextTurn g).active = p := by
+  simp [nextTurn, h, hl]
+
+/-- 102.1: without extra turns, the turn passes to the next player who is still in the game. -/
+@[cr "102.1"]
+theorem nextTurn_passes (g : Game) (h : g.extraTurns = []) :
+    (nextTurn g).active = g.nextPlayer g.active := by
+  simp [nextTurn, h]
+
+/-- The next player is somebody who is still in the game. -/
+theorem Game.nextPlayer_alive (g : Game) (p q : PlayerId) (hq : q ∈ g.livingPlayers) :
+    g.nextPlayer p ∈ g.livingPlayers := by
+  have hq' := (g.mem_turnOrderFrom (p + 1) q).2 ((g.mem_livingPlayers q).1 hq)
+  unfold Game.nextPlayer
+  cases h : g.turnOrderFrom (p + 1) with
+  | nil => rw [h] at hq'; cases hq'
+  | cons a l =>
+    have ha : a ∈ g.turnOrderFrom (p + 1) := by rw [h]; exact List.mem_cons_self
+    exact (g.mem_livingPlayers _).2 ((g.mem_turnOrderFrom _ _).1 ha)
+
+/-- In a two-player game, turns alternate. -/
+theorem Game.two_players_alternate (g : Game) (h : g.numPlayers = 2)
+    (h0 : (g.player 0).lost = false) (h1 : (g.player 1).lost = false) :
+    g.nextPlayer 0 = 1 ∧ g.nextPlayer 1 = 0 := by
+  simp [Game.nextPlayer, Game.turnOrderFrom, h, h0, h1, List.range_succ_eq_map]
+
+end Turns
+
+/-! ## Objects -/
+
+section Objects
+
+@[simp] theorem Game.insertInZone_objs (g : Game) (o p z b) : (g.insertInZone o p z b).objs = g.objs := by
+  cases z <;> rfl
+
+@[simp] theorem Game.removeFromZone_objs (g : Game) (o p z) : (g.removeFromZone o p z).objs = g.objs := by
+  cases z <;> rfl
+
+/-- A new object gets a number that no object, present or past, has had. -/
+theorem Game.newObj_fresh (g : Game) (mk b) : (g.newObj mk b).2 = g.objs.size := rfl
+
+theorem Game.newObj_size (g : Game) (mk b) : (g.newObj mk b).1.objs.size = g.objs.size + 1 := by
+  simp [Game.newObj]
+
+/-- Creating an object doesn't touch any other. -/
+theorem Game.newObj_old (g : Game) (mk b) (o : ObjId) (h : o < g.objs.size) :
+    (g.newObj mk b).1.obj o = g.obj o := by
+  simp [Game.newObj, Game.obj, Array.getElem?_push, Nat.ne_of_lt h]
+
+/-- 400.7: an object that changes zones becomes a new object, with a number never used before. -/
+@[cr "400.7"]
+theorem Game.move_new_object (g : Game) (v : View) (m : Move) (h : m.obj < g.objs.size) :
+    (g.move v m).2 = g.objs.size ∧ (g.move v m).2 ≠ m.obj := by
+  have : (g.move v m).2 = g.objs.size := by
+    simp only [Game.move, Game.newObj, Game.removeFromZone_objs]
+  exact ⟨this, this ▸ Nat.ne_of_gt h⟩
+
+/-- Moving never destroys the record of an object: the number of objects only grows. -/
+theorem Game.move_size (g : Game) (v : View) (m : Move) :
+    (g.move v m).1.objs.size = g.objs.size + 1 := by
+  cases h₁ : m.exiledBy <;> cases h₂ : m.attacking <;>
+    simp [Game.move, h₁, h₂, Game.newObj, Game.modifyObj, Game.modifyPlayer, apply_ite Game.objs]
+
+/-- 400.7: the new object has no memory of the old one.  It enters its zone undamaged, untapped and
+without counters or attachments, except for what the effect that moved it says. -/
+@[cr "400.7"]
+theorem Game.move_no_memory (g : Game) (v : View) (m : Move) (h : m.obj < g.objs.size)
+    (hx : m.exiledBy.all (· < g.objs.size)) :
+    let new := (g.move v m).1.obj (g.move v m).2
+    new.damage = 0 ∧ new.tapped = m.tapped ∧ new.counters = m.counters ∧ new.attachedTo = m.attachTo
+      ∧ new.zone = m.dest ∧ new.card = (g.obj m.obj).card ∧ new.owner = (g.obj m.obj).owner
+      ∧ new.movedTo = none := by
+  have hne : m.obj ≠ g.objs.size := Nat.ne_of_lt h
+  cases h₁ : m.exiledBy with
+  | none =>
+    cases h₂ : m.attacking <;>
+    simp [Game.move, h₁, h₂, Game.newObj, Game.modifyObj, Game.modifyPlayer, apply_ite Game.objs,
+      Game.obj, Array.getElem_modify, Array.getElem_push, hne]
+  | some x =>
+    have hx' : x ≠ g.objs.size := by
+      rw [h₁] at hx; simp at hx; exact Nat.ne_of_lt hx
+    cases h₂ : m.attacking <;>
+    simp [Game.move, h₁, h₂, Game.newObj, Game.modifyObj, Game.modifyPlayer, apply_ite Game.objs,
+      Game.obj, Array.getElem_modify, Array.getElem_push, hne, hx']
+
+/-- 400.7, 603.10: the old object remembers where it went and what it last looked like. -/
+@[cr "400.7" "603.10"]
+theorem Game.move_leaves_trace (g : Game) (v : View) (m : Move) (h : m.obj < g.objs.size) :
+    ((g.move v m).1.obj m.obj).movedTo = some (g.move v m).2 := by
+  cases h₁ : m.exiledBy with
+  | none =>
+    cases h₂ : m.attacking <;>
+    simp [Game.move, h₁, h₂, Game.newObj, Game.modifyObj, Game.modifyPlayer, apply_ite Game.objs,
+      Game.obj, Array.getElem?_modify, Array.getElem?_push, Nat.ne_of_lt h, h]
+  | some x =>
+    by_cases hx : x = m.obj <;>
+    cases h₂ : m.attacking <;>
+    simp [Game.move, h₁, h₂, Game.newObj, Game.modifyObj, Game.modifyPlayer, apply_ite Game.objs,
+      Game.obj, Array.getElem?_modify, Array.getElem?_push, Nat.ne_of_lt h, h, hx]
+
+end Objects
+
+/-! ## State-based actions -/
+
+section StateBased
+
+/-- 704.5a: a player with 0 or less life loses the game, unless an effect says they can't (101.2). -/
+@[cr "704.5a" "101.2"]
+theorem zero_life_loses (e : Env) (p : PlayerId) (h : p < e.g.numPlayers)
+    (alive : (e.g.player p).lost = false) (hl : (e.g.player p).life ≤ 0)
+    (can : e.playerHas p .cantLose = false) : p ∈ e.sbaLosers := by
+  simp only [Env.sbaLosers, List.mem_filter, Game.mem_livingPlayers]
+  exact ⟨⟨h, alive⟩, by simp [hl, can]⟩
+
+/-- 704.5c: so does a player with ten or more poison counters. -/
+@[cr "704.5c"]
+theorem ten_poison_loses (e : Env) (p : PlayerId) (h : p < e.g.numPlayers)
+    (alive : (e.g.player p).lost = false) (hl : getCount (e.g.player p).counters .poison ≥ 10)
+    (can : e.playerHas p .cantLose = false) : p ∈ e.sbaLosers := by
+  simp only [Env.sbaLosers, List.mem_filter, Game.mem_livingPlayers]
+  exact ⟨⟨h, alive⟩, by simp [hl, can]⟩
+
+/-- 101.2: "can't" beats "can".  A player who can't lose the game doesn't, whatever their life total. -/
+@[cr "101.2"]
+theorem cant_lose (e : Env) (p : PlayerId) (h : e.playerHas p .cantLose = true) :
+    p ∉ e.sbaLosers := by
+  simp [Env.sbaLosers, h]
+
+/-- Outside Commander, a player with positive life, fewer than ten poison counters and no failed draw
+doesn't lose to state-based actions. -/
+theorem healthy_player_stays (e : Env) (p : PlayerId) (hl : 0 < (e.g.player p).life)
+    (hd : (e.g.player p).drewFromEmpty = false)
+    (hp : getCount (e.g.player p).counters .poison < 10) (hc : e.g.format.commander = false) :
+    p ∉ e.sbaLosers := by
+  simp only [Env.sbaLosers, List.mem_filter, not_and, Bool.not_eq_true]
+  intro _
+  simp [hd, hc, Int.not_le.2 hl, Nat.not_le.2 hp]
+
+end StateBased
+
+/-! ## Counters -/
+
+section Counters
+
+variable {α : Type} [BEq α] [LawfulBEq α]
+
+theorem lookup_map_set (l : List (α × Nat)) (k : α) (n : Nat) (h : l.any (·.1 == k)) :
+    (l.map fun e => if e.1 == k then (e.1, n) else e).lookup k = some n := by
+  induction l with
+  | nil => simp at h
+  | cons a l ih =>
+    by_cases ha : a.1 = k
+    · subst ha; simp [List.lookup]
+    · have ha' : (a.1 == k) = false := by simp [ha]
+      have hk : (k == a.1) = false := by simp [Ne.symm ha]
+      simp only [List.any_cons, ha', Bool.false_or] at h
+      simp only [List.map_cons, ha', Bool.false_eq_true, ↓reduceIte]
+      rw [show a = (a.1, a.2) from rfl, List.lookup_cons, hk]
+      exact ih h
+
+theorem lookup_none_of_not_any (l : List (α × Nat)) (k : α) (h : l.any (·.1 == k) = false) :
+    l.lookup k = none := by
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    simp only [List.any_cons, Bool.or_eq_false_iff] at h
+    have : (k == a.1) = false := by
+      have := h.1; simp only [beq_eq_false_iff_ne, ne_eq] at this ⊢; exact Ne.symm this
+    rw [show a = (a.1, a.2) from rfl, List.lookup_cons, this]
+    exact ih h.2
+
+/-- Setting a counter to a positive number and reading it back gives that number. -/
+theorem getCount_setCount (l : List (α × Nat)) (k : α) (n : Nat) (hn : n ≠ 0) :
+    getCount (setCount l k n) k = n := by
+  unfold getCount setCount
+  split
+  · rename_i h
+    have key := lookup_map_set l k n h
+    generalize (l.map fun e => if e.1 == k then (e.1, n) else e) = m at key
+    induction m with
+    | nil => simp at key
+    | cons a m ih =>
+      rw [show a = (a.1, a.2) from rfl, List.lookup_cons] at key
+      by_cases hk : (k == a.1) = true
+      · simp only [hk] at key
+        cases key
+        rw [List.filter_cons_of_pos (by simpa using hn)]
+        rw [show a = (a.1, a.2) from rfl, List.lookup_cons]
+        simp [hk]
+      · simp only [Bool.not_eq_true] at hk
+        simp only [hk] at key
+        rw [List.filter_cons]
+        split
+        · rw [show a = (a.1, a.2) from rfl, List.lookup_cons]; simp only [hk]; exact ih key
+        · exact ih key
+  · rename_i h
+    simp only [hn, beq_iff_eq, ↓reduceIte]
+    have h' : l.any (·.1 == k) = false := by
+      rwa [Bool.not_eq_true] at h
+    rw [List.lookup_append, lookup_none_of_not_any l k h']
+    simp
+
+/-- 122.1: putting `n` more counters of a kind on something adds exactly `n`. -/
+@[cr "122.1"]
+theorem getCount_addCount (l : List (α × Nat)) (k : α) (n : Nat) (hn : n ≠ 0) :
+    getCount (addCount l k n) k = getCount l k + n :=
+  getCount_setCount l k _ (by omega)
+
+end Counters
+
+/-! ## Mana -/
+
+section Mana
+
+/-- 118.3: a cost can be paid only with at least as much mana as it has symbols. -/
+@[cr "118.3"]
+theorem canPay_needs_enough (any : Bool) (syms : List ManaSymbol) (pool : List ManaUnit) (n : Nat)
+    (h : canPay any syms pool n) :
+    (syms.filter fun | .generic _ => false | _ => true).length + n ≤ pool.length := by
+  induction syms generalizing pool with
+  | nil => simpa [canPay] using h
+  | cons s ss ih =>
+    cases s with
+    | generic k => simpa [canPay] using ih pool (by simpa [canPay] using h)
+    | _ =>
+      simp only [canPay, List.any_eq_true, List.mem_range] at h
+      obtain ⟨i, hi, h⟩ := h
+      rw [List.getElem?_eq_getElem hi] at h
+      simp only [Bool.and_eq_true] at h
+      have := ih _ h.2
+      rw [List.length_eraseIdx_of_lt hi] at this
+      simp only [List.filter_cons, ↓reduceIte, List.length_cons]
+      omega
+
+/-- 106.6 and 609.4b: colored mana costs need mana of that color, unless an effect says otherwise. -/
+@[cr "106.6" "609.4b"]
+theorem colored_needs_color (u : ManaUnit) (c : Color) (h : u.pays false (.colored c)) :
+    u.type = .color c := by
+  simpa [ManaUnit.pays] using h
+
+/-- 118.7c: reducing a cost never removes a colored requirement. -/
+@[cr "118.7c"]
+theorem reduce_keeps_colors (m : ManaCost) (n : Nat) (c : Color) (h : ManaSymbol.colored c ∈ m) :
+    ManaSymbol.colored c ∈ m.reduce n := by
+  simp only [ManaCost.reduce]
+  split
+  · exact List.mem_filter.2 ⟨h, rfl⟩
+  · exact List.mem_cons_of_mem _ (List.mem_filter.2 ⟨h, rfl⟩)
+
+end Mana
+
+/-! ## Combat -/
+
+section Combat
+
+/-- 508.1a: tapped creatures can't attack. -/
+@[cr "508.1a"]
+theorem tapped_cant_attack (e : Env) (p : PlayerId) (o : ObjId) (h : (e.g.obj o).tapped = true) :
+    e.canAttack p o = false := by
+  simp [Env.canAttack, h]
+
+/-- 702.3b: creatures with defender can't attack. -/
+@[cr "702.3b"]
+theorem defender_cant_attack (e : Env) (p : PlayerId) (o : ObjId)
+    (h : (e.chars o).hasKeyword .defender = true) : e.canAttack p o = false := by
+  simp [Env.canAttack, h]
+
+/-- 302.6: a creature that just came under your control can't attack without haste. -/
+@[cr "302.6"]
+theorem summoning_sickness (e : Env) (p : PlayerId) (o : ObjId) (h : (e.g.obj o).sick = true)
+    (hh : (e.chars o).hasKeyword .haste = false) : e.canAttack p o = false := by
+  simp [Env.canAttack, h, hh]
+
+/-- 702.9b: a creature with flying can be blocked only by creatures with flying or reach. -/
+@[cr "702.9b"]
+theorem flying_evasion (e : Env) (b a : ObjId) (hf : (e.chars a).hasKeyword .flying = true)
+    (h : e.canBlock b a = true) :
+    (e.chars b).hasKeyword .flying = true ∨ (e.chars b).hasKeyword .reach = true := by
+  simp only [Env.canBlock, hf, Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true] at h
+  exact h.1.1.1.1.1.1.1.1
+
+/-- 702.28b: shadow works both ways. -/
+@[cr "702.28b"]
+theorem shadow_evasion (e : Env) (b a : ObjId) (h : e.canBlock b a = true) :
+    (e.chars a).hasKeyword .shadow = (e.chars b).hasKeyword .shadow := by
+  simp only [Env.canBlock, Bool.and_eq_true, beq_iff_eq] at h
+  exact h.1.1.1.1.1.1.1.2
+
+/-- 702.16f: a creature with protection can't be blocked by creatures with the stated quality. -/
+@[cr "702.16f"]
+theorem protection_evasion (e : Env) (b a : ObjId) (hp : e.protectedFrom (.object a) b = true) :
+    e.canBlock b a = false := by
+  simp [Env.canBlock, hp]
+
+/-- 702.2c: with deathtouch, 1 damage is always lethal. -/
+@[cr "702.2c"]
+theorem deathtouch_lethal (e : Env) (o : ObjId) (h : (e.chars o).isCreature = true) :
+    e.lethal o true ≤ 1 := by
+  simp only [Env.lethal, h, ↓reduceIte]
+  exact Nat.min_le_right _ _
+
+/-- 120.8: a source that would deal 0 damage does not deal damage at all. -/
+@[cr "120.8"]
+theorem zero_damage_is_nothing (ds : List Damage) (h : ∀ d ∈ ds, d.n = 0) :
+    dealDamage ds = dealDamage [] := by
+  unfold dealDamage
+  congr 1
+  funext g
+  have (q : Damage → Bool) : ds.filter (fun d => decide (d.n > 0) && q d) = [] := by
+    rw [List.filter_eq_nil_iff]
+    intro d hd
+    simp [h d hd]
+  simp only [this, List.filter_nil]
+
+/-- 120.6: damage already marked counts toward lethal damage. -/
+@[cr "120.6"]
+theorem lethal_counts_marked (e : Env) (o : ObjId) (h : (e.chars o).isCreature = true)
+    (t : Int) (ht : (e.chars o).toughness = some t) :
+    (e.lethal o false : Int) = max 0 (t - (e.g.obj o).damage) := by
+  simp only [Env.lethal, h, ↓reduceIte, ht, Option.getD_some, Bool.false_eq_true]
+  omega
+
+end Combat
+
+/-! ## Targets -/
+
+section Targets
+
+/-- 702.18a: a permanent with shroud can't be the target of anything, not even its controller's own
+spells. -/
+@[cr "702.18a"]
+theorem shroud_no_target (e : Env) (src about : ObjId) (spec : TargetSpec) (o : ObjId)
+    (hz : (e.g.obj o).zone = .battlefield) (h : (e.chars o).hasKeyword .shroud = true) :
+    e.canTarget src about spec (.object o) = false := by
+  unfold Env.canTarget
+  cases spec.filter <;> simp [hz, h]
+
+/-- 702.16b: a permanent with protection can't be the target of sources with the stated quality. -/
+@[cr "702.16b"]
+theorem protection_no_target (e : Env) (src about : ObjId) (spec : TargetSpec) (o : ObjId)
+    (hz : (e.g.obj o).zone = .battlefield) (h : e.protectedFrom (.object o) about = true) :
+    e.canTarget src about spec (.object o) = false := by
+  unfold Env.canTarget
+  cases spec.filter <;> simp [hz, h]
+
+/-- 115.5: a spell or ability on the stack can't target itself. -/
+@[cr "115.5"]
+theorem no_self_target (e : Env) (src about : ObjId) (spec : TargetSpec) :
+    e.canTarget src about spec (.object src) = false := by
+  unfold Env.canTarget
+  cases spec.filter <;> simp
+
+/-- 800.4 and 115.1: a player who has left the game can't be a target. -/
+@[cr "800.4" "115.1"]
+theorem lost_player_no_target (e : Env) (src about : ObjId) (spec : TargetSpec) (p : PlayerId)
+    (h : (e.g.player p).lost = true) : e.canTarget src about spec (.player p) = false := by
+  unfold Env.canTarget
+  cases spec.players <;> simp [h]
+
+/-- Every target the engine offers is legal. -/
+theorem offered_targets_legal (e : Env) (src about : ObjId) (spec : TargetSpec) (t : Target)
+    (h : t ∈ e.legalTargets src about spec) : e.canTarget src about spec t = true :=
+  (List.mem_filter.1 h).2
+
+end Targets
+
+/-! ## Audit
+
+Nothing above rests on `sorry` or on trusting compiled code: only on Lean's three standard axioms. -/
+
+/-- info: 'MTG.Game.outcome_never_changes' depends on axioms: [propext, Quot.sound] -/
+#guard_msgs in #print axioms Game.outcome_never_changes
+
+end MTG

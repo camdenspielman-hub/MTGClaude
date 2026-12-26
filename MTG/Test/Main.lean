@@ -4,7 +4,8 @@ import MTG.Test.EveryCard
 /-!
 # The test driver
 
-* `lake test` runs every scenario and a few random games;
+* `lake test` runs everything below at the same time: all scenarios, all cards, some random games;
+* `lake test -- scenarios` runs every scenario, `lake test -- NAME …` the ones named;
 * `lake test -- cards PART PARTS` plays each Foundations card once (one part of the list);
 * `lake test -- trace NAME` prints every question and answer of one scenario;
 * `lake test -- fuzz FIRST COUNT [PLAYERS]` plays random games with the given seeds.
@@ -47,6 +48,14 @@ def checker : IO Bool := do
   for (n, ok) in corrupted do if !ok then IO.println s!"FAIL invariant checker: {n}"
   return corrupted.all (·.2)
 
+/-- Everything, in parts that run at the same time. -/
+def everything : IO Bool := do
+  let parts : List (IO Bool) := [scenarios [], checker] ++ (List.range 4).map (cards · 4) ++
+    [fuzz 0 5 2 false, fuzz 200 2 3 false, fuzz 300 3 2 true]
+  let tasks ← parts.mapM fun p => IO.asTask (prio := .dedicated) p
+  let results ← tasks.mapM fun t => IO.ofExcept t.get
+  return results.all id
+
 def main (args : List String) : IO UInt32 := do
   let ok ← match args with
     | "fuzz" :: a :: b :: rest =>
@@ -56,9 +65,10 @@ def main (args : List String) : IO UInt32 := do
       for t in ruleTests ++ cardTests do if names.contains t.name then t.trace
       pure true
     | ["cards", a, b] => cards (a.toNat?.getD 0) (b.toNat?.getD 1)
-    | [] => do
-      let a := (← scenarios []) && (← checker) && (← cards 0 1)
-      let b ← fuzz 0 5 2 false
+    | [] => everything
+    | ["scenarios"] => do
+      let a ← scenarios []
+      let b ← checker
       pure (a && b)
     | names => scenarios names
   return if ok then 0 else 1

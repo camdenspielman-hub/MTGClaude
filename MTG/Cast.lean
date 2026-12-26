@@ -282,8 +282,10 @@ def canPay (anyType : Bool) : List ManaSymbol → List ManaUnit → Nat → Bool
   | [], pool, generic => pool.length ≥ generic
   | .generic _ :: ss, pool, generic => canPay anyType ss pool generic
   | s :: ss, pool, generic =>
-    let kinds := (pool.filter (·.pays anyType s)).eraseDups
-    kinds.any fun u => canPay anyType ss (pool.erase u) generic
+    -- mana of the same kind is interchangeable, so only the first of each kind is tried
+    (List.range pool.length).any fun i => match pool[i]? with
+      | some u => u.pays anyType s && !(pool.take i).contains u && canPay anyType ss (pool.eraseIdx i) generic
+      | none => false
 
 /-- Decide how to pay hybrid and Phyrexian symbols, and fill in X, before paying (601.2b). Returns the
 plain cost and the life to be paid. -/
