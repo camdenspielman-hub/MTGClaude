@@ -246,7 +246,7 @@ def Env.canPair (e : Env) (who : PlayerId) (a b : ObjId) : Bool :=
 def merge (who : PlayerId) (spell target : ObjId) : M Unit := do
   let e := (← get).env
   let top ← choose who (.choose spell) [(.label "on top", true), (.label "on the bottom", false)] 1 1
-  let new := (e.g.obj spell).copiable
+  let new := (e.g.obj spell).toCopy
   let old := (e.g.obj target).copiable
   let (a, b) := if top.headD true then (new, old) else (old, new)
   modify fun g =>
@@ -321,9 +321,11 @@ def scryOrSurveil (who : PlayerId) (n : Nat) (surveil : Bool) : M Unit := do
 /-- Which attacker's place a creature "put onto the battlefield attacking" takes: that of a creature
 returned to hand to pay for it, that of the source, or an attack on an opponent the controller chooses
 (506.3a, 702.49c). -/
-@[cr "506.3a" "506.4d" "508.4" "508.4a" "702.49c" "702.190b"]
+@[cr "506.3a" "506.3b" "506.3c" "508.4b" "506.4d" "508.4" "508.4a" "702.49c" "702.190b"]
 def attackPlace (c : Ctx) : M (Option Defender) := do
   let g ← get
+  -- nothing can start attacking outside combat, or for anyone but the active player (506.3b, 506.3c)
+  if !g.step.isCombat || c.you != g.active then return none
   let returned := g.combat.departed.find? fun a => c.cast.paid.contains a.obj
   let own := g.combat.attackers.find? (·.obj == c.source)
   match (returned.orElse fun _ => own).map (·.defender) with
@@ -650,7 +652,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     match (e.refs r).head? with
     | none => return { c with it := [], num := 0 }
     | some o =>
-      let t := (e.g.obj o).copiable.except (exceptions.map (Mod.freeze e))
+      let t := (e.g.obj o).toCopy.except (exceptions.map (Mod.freeze e))
       let mut all : List ObjId := []
       for p in e.players w do all := all ++ (← createTokens p (e.nat n) t tapped defender)
       return { c with it := all, num := all.length }
@@ -726,14 +728,22 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
   | .transform s => do
     let os ← transformObjs (((← get).env.withCtx c).acting s)
     return { c with it := os, num := os.length }
+  | .flip s => do
+    -- flipping is a one-way process (710.4)
+    let e := (← get).env.withCtx c
+    let os := (e.acting s).filter fun o => let ob := e.g.obj o
+      ob.live && ob.zone == .battlefield && ob.card.layout == .flip && !ob.back && !ob.faceDown
+    for o in os do modify fun g => g.modifyObj o fun ob => { ob with back := true }
+    return { c with it := os, num := os.length }
   | .removeFromCombat s => do
     for o in ((← get).env.withCtx c).acting s do removeFromCombat o
     return c
   | .phaseOut s => do
     let os := ((← get).env.withCtx c).acting s
-    for o in os do
-      removeFromCombat o
-      modify fun g => g.modifyObj o fun ob => { ob with phasedOut := true }
+    let before ← get
+    modify (·.phaseOut os)
+    for o in before.battlefield do
+      if ((← get).obj o).phasedOut && !(before.obj o).phasedOut then removeFromCombat o
     return { c with it := os }
   | .designate s tag => do
     let os := ((← get).env.withCtx c).acting s

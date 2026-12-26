@@ -220,7 +220,38 @@ def turnTests : List Test := [
   k "behold"
     [{ field := wastes 1, hand := [card "Roar" [.generic 1] { types := [.sorcery] }
         [staticIn [.stack] (.additionalCost [.behold (.subtype (.creature .dragon))]), burn 2], cr "Wyrm" 6 6 6 [] [.dragon]] }, {}]
-    [[.cast "Roar", .pick ["Wyrm"]]] fun r => [("cast", r.life 1 == 18), ("kept", has r .hand "Wyrm")] ]
+    [[.cast "Roar", .pick ["Wyrm"]]] fun r => [("cast", r.life 1 == 18), ("kept", has r .hand "Wyrm")],
+  k "what's attached phases out and in along with its host"
+    [{ field := [cr "Phantom" 1 2 2 [kw .phasing], cane], hand := [] }, {}]
+    [[.use "Cane", .pick ["Phantom"], .wait .endStep true, .wait .main1 true]]
+    fun r => [("both gone", r.game.turn == 7 && !has r .battlefield "Phantom" && !has r .battlefield "Cane")],
+  k "and they come back attached"
+    [{ field := [cr "Phantom" 1 2 2 [kw .phasing], cane], hand := [] }, {}]
+    [[.use "Cane", .pick ["Phantom"], .wait .endStep true, .wait .main1 true, .wait .endStep true, .wait .main1 true]]
+    fun r => [("both back", r.game.turn == 9 && r.pt "Phantom" == some (3, 3))],
+  k "a flip card"
+    [{ field := monk :: wastes 1 }, {}] [[.use "Monk"]]
+    fun r => [("flipped", r.pt "Sage" == some (4, 4)), ("same cost", (r.named .battlefield "Sage").all fun o =>
+      let c := r.game.env.chars o; r.game.env.manaValue o == 1 && c.isLegendary)],
+  k "a copy of a flipped permanent isn't flipped"
+    [{ field := monk :: doer "Mirror" (.copyToken .you 1 (.target 0) [] false false) [tgt (.type .creature)] :: wastes 2 }, {}]
+    [[.use "Monk", .resolve, .use "Mirror", .pick ["Sage"]]]
+    fun r => [("the top half", r.count .battlefield "Monk" == 1 && r.count .battlefield "Sage" == 1)],
+  k "a flip card is only its top half elsewhere"
+    [{ field := monk :: wastes 2, hand := [bounce] }, {}] [[.use "Monk", .resolve, .cast "Bounce", .pick ["Sage"]]]
+    fun r => [("in hand", has r .hand "Monk")],
+  k "nothing starts attacking outside combat"
+    [{ field := wastes 1, hand := [sorcery "Rush" 1 [spell (.create .you 1 raider false true)]] }, {}]
+    [[.cast "Rush"]] fun r => [("not attacking", r.count .battlefield "Raider" == 1 && r.game.combat.attackers.isEmpty)] ]
+where
+  cane : Card := card "Cane" [.generic 1] { types := [.artifact], subtypes := [.artifact .equipment] }
+    [kw .equip, attachedGets 1 1]
+  raider : Face := { name := "Raider", line := { types := [.creature] }, power := some 1, toughness := some 1 }
+  monk : Card := { cr "Monk" 1 1 1 [act (g 1) (.flip me)] with
+    back := some { name := "Sage", line := { supertypes := [.legendary], types := [.creature] }
+                   power := some 4, toughness := some 4 }
+    layout := .flip }
+  bounce : Card := instant "Bounce" 1 [spell (.toHand T) [tgt .permanentCard]]
 
 def mechanicTests : List Test := twoPartTests ++ turnTests
 

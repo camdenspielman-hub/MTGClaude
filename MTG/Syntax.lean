@@ -759,6 +759,8 @@ inductive Effect where
   | exchangeLife (w : Who)
   | regenerate (s : Sel)
   | transform (s : Sel)
+  /-- flip a flip card (710) -/
+  | flip (s : Sel)
   | removeFromCombat (s : Sel)
   | phaseOut (s : Sel)
   | designate (s : Sel) (tag : String)

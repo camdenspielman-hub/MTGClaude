@@ -269,10 +269,9 @@ def untapStep : M Unit := do
   let e := (← get).env
   let p := e.g.active
   let mine := e.g.battlefield.filter fun o => (e.g.obj o).heldBy == p
-  let back := mine.filter fun o => (e.g.obj o).phasedOut
+  let back := mine.filter fun o => (e.g.obj o).phasedOut && !(e.g.obj o).phasedOutIndirectly
   let out := mine.filter fun o => !(e.g.obj o).phasedOut && (e.chars o).hasKeyword .phasing
-  for o in back do modify fun g => g.modifyObj o fun ob => { ob with phasedOut := false }
-  for o in out do modify fun g => g.modifyObj o fun ob => { ob with phasedOut := true }
+  modify fun g => (g.phaseIn back).phaseOut out
   modify fun g => match g.night with
     | some false => if g.lastTurnSpells == 0 && g.turn > 1 then { g with night := some true } else g
     | some true => if g.lastTurnSpells ≥ 2 then { g with night := some false } else g

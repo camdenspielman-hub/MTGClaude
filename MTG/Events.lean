@@ -453,7 +453,7 @@ def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
         | .entersAsCopy f mods => do
           let opts := (outside.visible .battlefield).filter fun o => outside.sat f o
           match (← chooseObjects who .asEnters opts 0 1).head? with
-          | some o => pure { m with copyOf := some ((g.obj o).copiable.except mods) }
+          | some o => pure { m with copyOf := some ((g.obj o).toCopy.except mods) }
           | none => pure m
         | .entersDesignated tag => pure { m with marks := tag :: m.marks }
         | .devour f n => do
@@ -540,6 +540,31 @@ def shuffleLibrary (p : PlayerId) : M Unit := do
   let lib ← randomOrder (g.player p).library
   modify fun g => g.modifyPlayer p fun q => { q with library := lib }
 
+/-- Permanents phase out together with everything attached to them (702.26g).  Something that would phase
+out both ways just goes along with what it's attached to (702.26h). -/
+@[cr "702.26c" "702.26g" "702.26h"]
+def Game.phaseOut (g : Game) (os : List ObjId) : Game :=
+  let hosted (all : List ObjId) (o : ObjId) : Bool := match (g.obj o).attachedTo with
+    | some (.object h) => all.contains h
+    | _ => false
+  let grow (all : List ObjId) : List ObjId := all ++ g.battlefield.filter fun o =>
+    !all.contains o && !(g.obj o).phasedOut && hosted all o
+  let all := (List.range g.battlefield.length).foldl (fun all _ => grow all)
+    (os.filter fun o => (g.obj o).live && !(g.obj o).phasedOut)
+  all.foldl (init := g) fun g o => g.modifyObj o fun ob =>
+    { ob with phasedOut := true, phasedOutIndirectly := hosted all o }
+
+/-- Permanents phase in, and what phased out along with them does too, still attached. -/
+@[cr "702.26c" "702.26g" "702.26i"]
+def Game.phaseIn (g : Game) (os : List ObjId) : Game :=
+  let grow (all : List ObjId) : List ObjId := all ++ g.battlefield.filter fun o =>
+    !all.contains o && (g.obj o).phasedOutIndirectly && match (g.obj o).attachedTo with
+      | some (.object h) => all.contains h
+      | _ => false
+  let all := (List.range g.battlefield.length).foldl (fun all _ => grow all) os
+  all.foldl (init := g) fun g o => g.modifyObj o fun ob =>
+    { ob with phasedOut := false, phasedOutIndirectly := false }
+
 /-- An Aura that enters without being cast needs something to enchant; if there is nothing, it stays
 where it is. -/
 @[cr "303.4f" "303.4g"]
@@ -569,7 +594,7 @@ def Game.separate (g : Game) (parts : List ObjId) (m : Move) : Game × List ObjI
 /-- Perform several zone changes at the same time.  Returns the new objects, followed by the other
 parts of merged and melded permanents (713.8c).  `depth` is how many
 times objects may come back because the exile effect that removed them has ended (610.3). -/
-@[cr "400.6" "401.4" "603.3" "603.6" "610.3" "610.3a" "610.3b" "610.3c" "704.3" "713.8c" "731.3c"]
+@[cr "304.4" "307.4" "400.4" "400.4a" "111.8" "400.6" "401.4" "603.3" "603.6" "610.3" "610.3a" "610.3b" "610.3c" "704.3" "713.8c" "731.3c"]
 def moveAllAux : Nat → List Move → M (List (Option ObjId))
   | depth, ms => do
     let g₀ ← get
@@ -581,6 +606,11 @@ def moveAllAux : Nat → List Move → M (List (Option ObjId))
       if gone || (ob.kind == .token && ob.zone != .battlefield && ob.zone != .outside) then return none
       let m ← replaceMove e₀ 16 [] m
       if m.dest == ob.zone && m.dest != .library && m.dest != .exile then return none
+      -- instants and sorceries can't enter the battlefield (304.4, 307.4)
+      if m.dest == .battlefield && !m.faceDown && m.copyOf.isNone && ob.copyOf.isNone then
+        let f := if m.back || ob.back && ob.zone == .stack then ob.card.back.getD ob.card.front
+          else ob.card.front
+        if f.line.types.contains .instant || f.line.types.contains .sorcery then return none
       chooseHost m
     -- permanents that something devours are sacrificed as it enters
     let devoured := (ms.filterMap id).flatMap (·.devours)

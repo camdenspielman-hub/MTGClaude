@@ -158,6 +158,8 @@ structure Obj where
   faceDown : Bool := false
   tapped : Bool := false
   phasedOut : Bool := false
+  /-- phased out because what it's attached to did: it only phases in along with that (702.26g) -/
+  phasedOutIndirectly : Bool := false
   timestamp : Nat := 0
   counters : List (CounterKind × Nat) := []
   damage : Nat := 0
@@ -440,7 +442,7 @@ def faceDownFace (ward : Bool := false) : Face :=
     abilities := if ward then [.keyword { kind := .ward, cost := [.mana [.generic 2]] }] else [] }
 
 /-- The face whose characteristics are in use, before copy effects. -/
-@[cr "709.3b" "709.4" "709.5" "709.5c" "712.6" "712.6a" "712.6c" "712.6d" "712.6e" "712.8" "712.8a" "715.4"
+@[cr "710.1" "710.1a" "710.1b" "710.1c" "710.2" "709.3b" "709.4" "709.5" "709.5c" "712.6" "712.6a" "712.6c" "712.6d" "712.6e" "712.8" "712.8a" "715.4"
      "716.3b" "716.4" "721.3b" "721.4" "723.4"]
 def printedFace (o : Obj) : Face :=
   let face := if o.back then o.card.back.getD o.card.front else o.card.front
@@ -451,6 +453,9 @@ def printedFace (o : Obj) : Face :=
     else if o.zone == .battlefield then o.card.front.room b
       (o.designations.contains "left unlocked") (o.designations.contains "right unlocked")
     else o.card.front.combine b
+  -- flipping changes neither the color nor the mana cost (710.1c)
+  | .flip, some b =>
+    if o.back && o.zone == .battlefield then { b with manaCost := o.card.front.manaCost } else o.card.front
   | _, _ => face
 
 /-- Copiable values: printed values as modified by copy effects and face-down status (707.2). -/
@@ -459,6 +464,11 @@ def copiable (o : Obj) : Face :=
   if o.faceDown then
     faceDownFace (o.designations.contains "cloaked" || o.cast.tags.contains "disguised")
   else o.copyOf.getD o.printedFace
+
+/-- What a copy of this object copies.  Being flipped is a status, which isn't copied (110.5a, 707.2). -/
+@[cr "707.2" "110.5a"]
+def toCopy (o : Obj) : Face :=
+  if o.card.layout == .flip && !o.faceDown && o.copyOf.isNone then o.card.front else o.copiable
 
 end Obj
 
