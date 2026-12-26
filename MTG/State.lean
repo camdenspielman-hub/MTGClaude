@@ -1,4 +1,5 @@
 import MTG.Decision
+import MTG.Equal
 import Std.Data.HashMap
 
 /-!
@@ -114,6 +115,8 @@ structure Ctx where
   rollAgain : Bool := false
   /-- this is an ability that was activated by tapping its source (106.12) -/
   tappedForMana : Bool := false
+  /-- who didn't win the subgame that just ended -/
+  losers : List PlayerId := []
   deriving Repr, BEq, Inhabited
 
 /-- The text of an activated or triggered ability on the stack (113.7a). -/
@@ -229,6 +232,8 @@ structure Obj where
   usedModes : List (AbilityKey × Nat) := []
   regenerationShields : Nat := 0
   isCommander : Bool := false
+  /-- in a subgame: the object in the main game that this card was (730.2, 730.4) -/
+  origin : Option ObjId := none
   /-- the creature this is paired with (702.95) -/
   pairedWith : Option ObjId := none
   /-- the other cards that represent this permanent, if it is merged or melded (731, 713) -/
@@ -314,7 +319,7 @@ structure TurnStats where
   lostToRadiation : Nat := 0
   deriving Repr, BEq, Inhabited, DecidableEq
 
-@[cr "102.1" "119.1" "402.1" "106.4"]
+@[cr "102.1" "119.1" "402.1" "106.4" "702.124d"]
 structure Player where
   life : Int := 20
   startingLife : Int := 20
@@ -493,6 +498,48 @@ structure DeedRecord where
   to : Option ObjId := none
   deriving Repr, BEq, Inhabited, DecidableEq
 
+/-- Something that happens to the whole game. -/
+inductive Request where
+  | restart (without : List ObjId) (c : Ctx) (e : Effect)
+  | subgame (c : Ctx) (e : Effect)
+  deriving Inhabited
+
+/-- What a permanent or an object on the stack looks like.  Other objects are given by their places. -/
+structure Sight where
+  name : String
+  controller : PlayerId
+  owner : PlayerId
+  power : Option Int
+  toughness : Option Int
+  types : List CardType
+  subtypes : List Subtype
+  colors : List Color
+  abilities : List Ability
+  counters : List (CounterKind × Nat)
+  damage : Nat
+  /-- tapped, face down, turned over, phased out, under its controller's control since their turn began -/
+  flags : List Bool
+  designations : List String
+  others : List (Option Nat)
+  body : Option Body
+  deriving BEq, Inhabited
+
+/-- Everything about a position that matters for what happens next, except the identities of objects and
+the time: two positions with the same snapshot are repetitions of each other (733.4). -/
+@[cr "104.4b"]
+structure Snapshot where
+  turn : Nat
+  step : Step
+  objects : List Sight
+  /-- the names of the cards in every other zone -/
+  cards : List (List String)
+  lives : List Int
+  playerCounters : List (List (CounterKind × Nat))
+  /-- how much mana, how many designations, and so on -/
+  sizes : List Nat
+  waiting : List Body
+  deriving BEq, Inhabited
+
 structure Game where
   objs : Array Obj := #[]
   players : Array Player := #[]
@@ -554,6 +601,16 @@ structure Game where
   format : Format := {}
   /-- a player's turn is ending early (725.1) -/
   endingTurn : Bool := false
+  /-- what is to happen to the game as a whole once the current spell or ability has resolved -/
+  request : Option Request := none
+  /-- who takes the first turn, if that isn't left to chance (728.1a) -/
+  first : Option PlayerId := none
+  /-- what happens just before the first turn begins (728.4) -/
+  beforeFirst : List (Ctx × Effect) := []
+  /-- how many objects in a row have resolved without anyone doing or choosing anything -/
+  idle : Nat := 0
+  /-- what the game looked like after each of them -/
+  seen : List Snapshot := []
   deriving Inhabited
 
 namespace Obj
@@ -763,7 +820,11 @@ abbrev M := StateT Game (ExceptT Stop (Prog Game))
 
 namespace M
 
-def ask (q : Query) : M q.Answer := fun g => ExceptT.mk (.ask g q fun a => .pure (.ok (a, g)))
+def ask (q : Query) : M q.Answer := fun g => ExceptT.mk (.ask g q fun a => .pure (.ok (a,
+  -- where there is a choice, or luck, there is no loop of mandatory actions; passing priority is no action
+  match q with
+  | .choose _ .priority .. => g
+  | _ => { g with idle := 0, seen := [] })))
 
 def illegal {α} (why : String) : M α := throw (.illegal why)
 

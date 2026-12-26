@@ -329,6 +329,10 @@ def Script.core (g : Game) (q : Query) (st : Script) : Option (List Nat) × Scri
     let pop (l : List Nat) (rest : List Say) :=
       (some l, { st with lines := st.lines.set who rest })
     match why with
+    | .concede =>
+      match ((st.lines[asked]?).getD [] : List Say) with
+      | .special "concede" :: rest => (some [1], { st with lines := st.lines.set asked rest })
+      | _ => (some [0], st)
     | .priority =>
       let find (p : Action → Bool) : Option Nat := opts.findIdx? fun
         | .action a => p a | _ => false
@@ -449,6 +453,7 @@ def randomCore (g : Game) (q : Query) (r : Rng) : List Nat × Rng :=
     | some l => (l, r)
     | none =>
     match why with
+    | .concede => ([0], r)
     | .priority =>
       let e := g.env
       let good := opts.zipIdx.filterMap fun (c, i) => match c with

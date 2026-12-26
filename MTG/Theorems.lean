@@ -1,4 +1,4 @@
-import MTG.Turn
+import MTG.Session
 
 /-!
 # Theorems
@@ -22,6 +22,55 @@ def M.Outcome {α} (m : M α) (g : Game) (x : Except Stop (α × Game)) : Prop :
 /-- The game never gets stuck: from every position, each small step can be completed with legal
 answers, whatever the position. -/
 theorem Game.tick_total (g : Game) : ∃ r, Reaches g.tick r := exists_reaches _
+
+theorem Session.tick_total (s : Session) : ∃ r, Reaches s.tick r := exists_reaches _
+
+/-- Without subgames a session is just its game: if no subgame has been asked for and none is going on, a
+step of the session is a step of the game. -/
+@[cr "730.1a"]
+theorem Session.tick_plain (g : Game) (h : ∀ c e, g.request ≠ some (.subgame c e)) :
+    Session.tick { game := g } = Prog.bind g.tick fun
+      | .ok g' => .pure (.ok { game := g' })
+      | .error e => .pure (.error e) := by
+  unfold Session.tick
+  split
+  · simp_all
+  · rename_i h'; exact absurd h' (h _ _)
+  · rfl
+
+private theorem foldl_keeps {α β} {P : β → Prop} {f : β → α → β} (h : ∀ b a, P b → P (f b a)) :
+    ∀ (l : List α) (b : β), P b → P (l.foldl f b)
+  | [], _, hb => hb
+  | a :: l, b, hb => foldl_keeps h l (f b a) (h b a hb)
+
+/-- Still undecided, with `p` to take the first turn. -/
+private def Fresh (p : PlayerId) (g : Game) : Prop := g.outcome = none ∧ g.first = some p
+
+private theorem Fresh.newObj {p : PlayerId} {g : Game} (h : Fresh p g) (mk : ObjId → Obj) :
+    Fresh p (g.newObj mk).1 := by
+  unfold Game.newObj Game.insertInZone Game.modifyPlayer
+  dsimp only
+  split <;> exact h
+
+private theorem Fresh.addOutside {p : PlayerId} {g : Game} (h : Fresh p g) (q : PlayerId) (card : Card) :
+    Fresh p (g.addOutside q card) := by
+  unfold Game.addOutside Game.modifyPlayer
+  exact h.newObj _
+
+/-- A game that has just been restarted hasn't been won, lost or drawn by anyone, and the player who
+restarted it takes the first turn. -/
+@[cr "728.1" "728.1a"]
+theorem Game.restarted_fresh (g : Game) (os : List ObjId) (c : Ctx) (e : Effect) :
+    (g.restarted os c e).outcome = none ∧ (g.restarted os c e).first = some c.you := by
+  unfold Game.restarted
+  dsimp only
+  refine foldl_keeps (P := fun x : Game × List ObjId => Fresh c.you x.1) ?_ _ _ ?_
+  · intro b o h
+    dsimp only
+    exact h.newObj _
+  · refine foldl_keeps (P := Fresh c.you) ?_ _ _ ⟨rfl, rfl⟩
+    intro b x h
+    exact foldl_keeps (P := Fresh c.you) (fun b o h => h.addOutside _ _) _ _ h
 
 /-- Every question has a legal answer (compare 608.2d: a player can't be asked for the impossible). -/
 @[cr "608.2d"]

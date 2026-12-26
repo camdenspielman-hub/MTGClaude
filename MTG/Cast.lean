@@ -798,7 +798,10 @@ def Env.canPlayLand (e : Env) (p : PlayerId) (o : ObjId) (q : Permission) : Bool
   let e := e.peek p o
   let extra := (e.playerQualities p).foldl (fun n (q, _) => match q with
     | .extraLands k => n + k | _ => n) 0
-  q.lands && ((e.g.obj o).faceFor q).line.types.contains .land && e.g.sorceryTiming p
+  let banned := (e.playerQualities p).any fun (x, cx) => match x with
+    | .cantPlayLand h => (e.withCtx cx).sat h o
+    | _ => false
+  !banned && q.lands && ((e.g.obj o).faceFor q).line.types.contains .land && e.g.sorceryTiming p
     && (e.g.player p).stats.landsPlayed < 1 + extra
 
 /-- The text followed when a spell resolves. -/
@@ -1191,6 +1194,15 @@ def activateAbility (act : ManaActivator) (who : PlayerId) (i : AbilityInst) (a 
   doneCasting
   return s
 
+/-- Which abilities backup grants is settled as it is put on the stack: those printed below it that the
+permanent still has at that time (702.165d). -/
+@[cr "702.165d"]
+def Effect.settleBackup (has : Ability → Bool) : Effect → Effect
+  | .seq a b => .seq (a.settleBackup has) (b.settleBackup has)
+  | .ite c a b => .ite c (a.settleBackup has) (b.settleBackup has)
+  | .backup below => .backup (below.filter has)
+  | e => e
+
 /-- Put a triggered ability that has triggered on the stack (603.3).  If it needs targets or modes and
 there are none, it's removed from the game instead (603.3c, 603.3d). -/
 @[cr "603.3" "603.3a" "603.3c" "603.3d" "113.2c" "113.8"]
@@ -1198,6 +1210,9 @@ def putTriggered (t : Pending) : M Unit := do
   let g₀ ← get
   let who := t.ctx.you
   if (g₀.player who).lost then return
+  let now := ((g₀.env.chars t.ctx.source).abilities.map (·.ability))
+  let body := { t.body with modes := t.body.modes.map fun m => { m with effect := m.effect.settleBackup now.contains } }
+  let t := { t with body }
   let (g, s) := g₀.newObj fun id =>
     { id, kind := .ability, owner := who, controller := who, zone := .stack
       card := { front := {} }, timestamp := g₀.clock

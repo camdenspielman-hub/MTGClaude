@@ -101,6 +101,8 @@ inductive Prompt where
   | mulligan | bottomCards | openingHand
   | legendRule | startingPlayer
   | commandZone
+  /-- asked of a player whose decisions somebody else makes, and answered by that player (724.6) -/
+  | concede
   | random
   deriving Repr, Inhabited
 

@@ -35,8 +35,12 @@ def isPermanentCard (c : Chars) : Bool := c.types.any (·.isPermanent)
 def isAura (c : Chars) : Bool := c.hasSubtype (.enchantment .aura)
 def isEquipment (c : Chars) : Bool := c.hasSubtype (.artifact .equipment)
 /-- The names of an object: two for a split card, none for a face-down permanent. -/
-@[cr "201.2a" "709.4a"]
+@[cr "201.2a" "201.3" "201.3a" "201.3b" "201.3c" "201.4g" "709.4a"]
 def names (c : Chars) : List String := (c.name.splitOn " // ").filter (· != "") ++ c.moreNames
+
+/-- Two objects have the same name if they have at least one name in common; those without a name don't. -/
+@[cr "201.2a" "201.2b"]
+def sameName (a b : Chars) : Bool := a.names.any b.names.contains
 
 def isLegendary (c : Chars) : Bool := c.supertypes.contains .legendary
 
@@ -56,7 +60,7 @@ def Face.colors (f : Face) : List Color :=
 @[cr "613.1" "109.3"]
 def Obj.baseChars (o : Obj) : Chars :=
   let f := o.copiable
-  { name := f.name, manaCost := f.manaCost, colors := f.colors
+  { name := f.name, moreNames := f.alsoNamed, manaCost := f.manaCost, colors := f.colors
     supertypes := f.line.supertypes, types := f.line.types, subtypes := f.line.subtypes
     abilities := f.abilities.zipIdx.map fun (a, i) => { ability := a, key := { obj := o.id, index := i } }
     power := f.power, toughness := f.toughness
@@ -111,7 +115,7 @@ def _root_.MTG.Game.commanderIn (g : Game) (o : ObjId) : Option ObjId :=
   (o :: (g.obj o).components).find? fun x => (g.obj x).isCommander
 
 /-- The colors in the color identity of a player's commanders; none if they don't have one. -/
-@[cr "903.4" "903.4f"]
+@[cr "702.124c" "903.4" "903.4f"]
 def _root_.MTG.Game.commanderColors (g : Game) (p : PlayerId) : List Color :=
   let mine := g.objs.toList.filter fun ob => ob.isCommander && ob.owner == p
   Color.all.filter fun c => mine.any fun ob => ob.card.colorIdentity.contains c
@@ -169,6 +173,7 @@ def players (e : Env) : Who → List PlayerId
       | .object o => e.controller o).eraseDups
   | .chosen => (e.g.obj e.c.source).chosenPlayer.toList
   | .promised => e.c.cast.promised.toList
+  | .losers => e.c.losers
 
 def player? (e : Env) (w : Who) : Option PlayerId := (e.players w).head?
 
@@ -229,7 +234,9 @@ def amount (e : Env) : Amount → Int
   | .count s => (e.select s).length
   | .countPlayers w => (e.players w).length
   | .differentManaValues s => ((e.select s).map e.manaValue).eraseDups.length
-  | .differentNames s => ((e.select s).map fun o => (e.chars o).name).eraseDups.length
+  | .differentNames s => ((e.select s).foldl (init := ([] : List Chars)) fun seen o =>
+      let c := e.chars o
+      if c.names.isEmpty || seen.any c.sameName then seen else c :: seen).length
   | .greatest st s => ((e.select s).filterMap (e.readStat st)).foldl max 0
   | .least st s => match (e.select s).filterMap (e.readStat st) with
     | [] => 0
@@ -336,7 +343,7 @@ def cond (e : Env) : Cond → Bool
         d.subtypes.contains (.creature .assassin))
 
 /-- Whether an object fits a description. -/
-@[cr "109.2" "115.9b" "115.9c" "702.158e" "701.27h" "506.6" "506.7" "700.10" "702.122c" "700.6" "700.9" "701.60b" "201.2b" "201.2c" "607.5" "607.5a"]
+@[cr "702.124n" "109.2" "115.9b" "115.9c" "702.158e" "701.27h" "506.6" "506.7" "700.10" "702.122c" "700.6" "700.9" "701.60b" "201.2b" "201.2c" "607.5" "607.5a"]
 def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
   match f with
   | .any => true
@@ -377,6 +384,9 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
   | .counter k => (e.g.obj o).counter k > 0
   | .anyCounter => (e.g.obj o).counters.any (·.2 > 0)
   | .named s => (e.chars o).names.contains s
+  | .hasPartner p => (e.chars o).abilities.any fun a => match a.ability with
+    | .static (.partner q) .. => p.elim (q matches .partner | .group _ | .with _) (q == ·)
+    | _ => false
   | .namedAmong ns => (e.chars o).names.any ns.contains
   | .sameNameAs r => (e.refs r).any fun a => (e.chars a).names.any (e.chars o).names.contains
   | .sharesColorWith r => (e.refs r).any fun a =>

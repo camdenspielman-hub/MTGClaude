@@ -3,6 +3,7 @@ import MTG.Subtypes
 import MTG.KeywordKind
 import MTG.Basic
 import MTG.Syntax
+import MTG.Equal
 import MTG.Decision
 import MTG.State
 import MTG.Eval
@@ -16,8 +17,11 @@ import MTG.Resolve
 import MTG.Combat
 import MTG.Turn
 import MTG.Agent
+import MTG.Session
+import MTG.Commander
 import MTG.Theorems
 import MTG.Cards.FDN
+import MTG.Cards.Special
 
 /-!
 # Magic: The Gathering in Lean

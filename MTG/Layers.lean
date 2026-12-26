@@ -109,7 +109,7 @@ def Mod.apply (e : Env) (src : ObjId) (tag : Nat) (o : ObjId) (c : Chars) : Mod 
     { ability := a, key := { obj := o, granter := src + 1, index := 4000000 + tag * 100 + i } }
   fun
   | .control w => { c with controller := (e.player? w).getD c.controller }
-  | .name s => { c with name := s }
+  | .name s => { c with name := s, moreNames := [] }
   | .reword r => { c with
       subtypes := c.subtypes.map r.onSubtype
       abilities := c.abilities.map fun a => { a with ability := a.ability.reword r } }

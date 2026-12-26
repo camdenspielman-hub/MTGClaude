@@ -1,4 +1,7 @@
 import MTG.Theorems
+import MTG.Session
+import MTG.Commander
+import MTG.Cards.Special
 import MTG.Cards.FDN
 
 /-!
@@ -14,7 +17,8 @@ open Lean MTG.Rules
 unsafe def main : IO Unit := do
   initSearchPath (← findSysroot)
   enableInitializersExecution
-  let env ← importModules (loadExts := true) #[{ module := `MTG.Theorems }, { module := `MTG.Cards.FDN }] {}
+  let env ← importModules (loadExts := true) #[{ module := `MTG.Theorems }, { module := `MTG.Commander }, { module := `MTG.Cards.Special },
+    { module := `MTG.Cards.FDN }] {}
   for c in citations env do
     let kind := match env.find? c.decl with
       | some (.thmInfo _) => "theorem"

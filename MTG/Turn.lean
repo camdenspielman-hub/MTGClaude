@@ -93,11 +93,12 @@ def checkSBA : M Bool := do
   -- legend rule: each player keeps one of each name
   let legends := field.filter fun o => (e.chars o).isLegendary
   let mut extra : List ObjId := []
-  for grp in groupBy (fun o => (e.controller o, (e.chars o).name)) legends do
-    if grp.length > 1 then
-      if let o :: _ := grp then
-        let keep ← chooseObjects (e.controller o) .legendRule grp 1 1
-        extra := extra ++ grp.filter (!keep.contains ·)
+  for o in legends do
+    let grp := legends.filter fun x => !extra.contains x && e.controller x == e.controller o &&
+      (e.chars o).sameName (e.chars x)
+    if grp.length > 1 && grp.contains o then
+      let keep ← chooseObjects (e.controller o) .legendRule grp 1 1
+      extra := extra ++ grp.filter (!keep.contains ·)
   let dying := (e.sbaGraveyard ++ extra).eraseDups
   let dead ← doomed (e.sbaDestroy.filter (!dying.contains ·)) false false
   let saved := !dead.isEmpty || !(e.sbaDestroy.filter (!dying.contains ·)).isEmpty
@@ -660,9 +661,15 @@ def perform (p : PlayerId) : Action → M Unit
 
 /-- The player with priority acts or passes (117.3, 117.4).  After an action that player gets priority
 again; when all players pass in succession the top of the stack resolves, or the step ends. -/
-@[cr "117.3" "117.3b" "117.3c" "117.3d" "117.4" "117.7" "405.5" "500.2" "601.2" "734.1"]
+@[cr "724.6" "117.3" "117.3b" "117.3c" "117.3d" "117.4" "117.7" "405.5" "500.2" "601.2" "734.1"]
 def takePriority (p : PlayerId) (passed : Nat) : M Unit := do
   let g ← get
+  -- a player may concede even while somebody else makes their decisions (724.6)
+  if g.decider p != p then
+    if ← yesNo p .concede then
+      playersLeave [p]
+      modify fun g => if g.outcome.isSome then g else { g with stage := .settle (g.nextPlayer p) }
+      return
   let some a ← chooseOne p .priority (((g.env.actions p)).map fun a => (.action a, a)) | return
   match a with
   | .pass =>
@@ -672,6 +679,7 @@ def takePriority (p : PlayerId) (passed : Nat) : M Unit := do
   | a =>
     match ← attempt (perform p a) with
     | .ok _ =>
+      modify fun g => { g with idle := 0, seen := [] }
       modify fun g => if g.outcome.isSome then g else
         { g with stage := .settle (if (g.player p).lost then g.nextPlayer p else p) }
     -- an illegal action is undone, and the player may choose again
@@ -731,7 +739,7 @@ def Env.fulfills (e : Env) (p : PlayerId) (d : DeckCond) : Bool :=
   let deck := (e.g.player p).library ++ e.g.command.filter fun o => (e.g.obj o).owner == p
   match d with
   | .each among f => deck.all fun o => !e.sat among o || e.sat f o
-  | .differentNames among => ((deck.filter (e.sat among)).map fun o => (e.chars o).name).Nodup
+  | .differentNames among => ((deck.filter (e.sat among)).map e.chars).Pairwise fun a b => !a.sameName b
   | .extraCards n => deck.length ≥ (if e.g.format.commander then 100 else e.g.format.minDeck) + n
   | .sameType among =>
     let cs := (deck.filter (e.sat among)).map fun o => (e.chars o).types
@@ -769,7 +777,7 @@ def setupStage (n : Nat) : M Unit := do
               modify fun g => g.modifyObj o fun ob => { ob with chosenColor := r.color, chosenEarly := true }
           | _ => pure ()
     -- decide who goes first, and shuffle
-    let some p ← randomOne g.livingPlayers | return
+    let some p ← (match g.first with | some p => pure (some p) | none => randomOne g.livingPlayers) | return
     modify fun g => { g with active := p, regularTurn := p, stage := .setup 1 }
     revealCompanions
     for q in g.livingPlayers do shuffleLibrary q
@@ -794,9 +802,91 @@ def setupStage (n : Nat) : M Unit := do
     modify fun g => { g with
       turn := 1, step := .untap, upcoming := turnSteps, stage := .stepBegins
       pending := [], uses := []
-      players := g.players.map fun p => { p with stats := {} }
+      players := g.players.map fun p => { p with stats := {} } }
+    -- the rest of the effect that restarted the game (728.4)
+    for (c, e) in (← get).beforeFirst do let _ ← exec c e
+    modify fun g => { g with
+      beforeFirst := []
       objs := g.objs.map fun ob => if ob.zone == .battlefield && ob.heldBy == g.active then
         { ob with sick := false } else ob }
+
+/-! ## Loops -/
+
+/-- What an object looks like, with other objects given by their places in a list. -/
+def Env.sight (e : Env) (places : List ObjId) (o : ObjId) : Sight :=
+  let ob := e.g.obj o
+  let c := e.chars o
+  let at_ (o : ObjId) : Option Nat := places.idxOf? o
+  let aim (t : Target) : Option Nat := match t with | .object o => at_ o | .player p => some (100000 + p)
+  { name := c.name, controller := e.controller o, owner := ob.owner, power := c.power, toughness := c.toughness
+    types := c.types, subtypes := c.subtypes, colors := c.colors, abilities := c.abilities.map (·.ability)
+    counters := ob.counters, damage := ob.damage
+    flags := [ob.tapped, ob.faceDown, ob.back, ob.phasedOut, ob.sick, ob.deathtouched]
+    designations := ob.designations
+    others := (ob.attachedTo.toList.map aim) ++ ob.linked.map at_
+      ++ (ob.cast.modes.flatMap (·.targets)).flatten.map aim ++ [ob.text.bind fun t => at_ t.ctx.source]
+    body := ob.text.map (·.body) }
+
+@[cr "104.4b" "733.4"]
+def Game.snapshot (g : Game) : Snapshot :=
+  let e := g.env
+  -- permanents in timestamp order
+  let places := (g.battlefield.mergeSort fun a b => (g.obj a).timestamp ≤ (g.obj b).timestamp) ++ g.stack ++ g.exile
+  { turn := g.turn, step := g.step, objects := places.map (e.sight places)
+    cards := g.players.toList.flatMap fun p => [p.library, p.hand, p.graveyard].map fun l =>
+      l.map fun o => (g.obj o).card.name
+    lives := g.players.toList.map (·.life), playerCounters := g.players.toList.map (·.counters)
+    sizes := [g.command.length, g.lasting.length, g.combat.attackers.length, g.upcoming.length, g.extraTurns.length]
+      ++ g.players.toList.flatMap fun p => [p.mana.length, p.designations.length, if p.lost then 1 else 0]
+    waiting := g.pending.map (·.body) }
+
+/-- After a spell or ability has resolved: if the same position has come back five times, with nobody
+doing anything but pass and nothing to choose, then the game is in a loop of mandatory actions and is a
+draw.  Positions aren't compared before twenty resolutions in a row. -/
+@[cr "104.4b" "733.4"]
+def watchForLoop : M Unit := do
+  let g ← get
+  if g.outcome.isSome then return
+  let g := { g with idle := g.idle + 1 }
+  if g.idle < 20 then set g else
+  let s := g.snapshot
+  if g.seen.count s ≥ 4 then set { g with outcome := some .draw }
+  else set { g with seen := (s :: g.seen).take 200 }
+
+/-- Give a player a card outside the game, as in a sideboard. -/
+@[cr "108.3b" "400.11" "400.11a"]
+def Game.addOutside (g : Game) (p : PlayerId) (card : Card) : Game :=
+  let (g, id) := g.newObj fun id => { id, owner := p, controller := p, zone := .outside, card, timestamp := g.clock }
+  g.modifyPlayer p fun q => { q with outside := q.outside ++ [id] }
+
+/-! ## Restarting the game (728) -/
+
+/-- Every card in a zone of the game, including those that are part of a merged or melded permanent. -/
+def Game.cardsInPlay (g : Game) : List ObjId :=
+  let zones := g.battlefield ++ g.stack ++ g.exile ++ g.command ++
+    g.players.toList.flatMap fun p => p.library ++ p.hand ++ p.graveyard
+  (zones ++ zones.flatMap fun o => (g.obj o).components).eraseDups.filter fun o =>
+    (g.obj o).kind == .card && !(g.obj o).card.front.line.types.contains .dungeon
+
+/-- The new game after a restart.  Nobody has won, lost or drawn the old one.  All cards that took part in it
+are in their owners' decks, except those that the effect leaves out: they are in exile. -/
+@[cr "104.6" "728.1" "728.1a" "728.2" "728.3" "728.4" "728.5" "728.5a"]
+def Game.restarted (g : Game) (without : List ObjId) (c : Ctx) (eff : Effect) : Game :=
+  let fresh : Game := {
+    format := g.format, oracle := g.oracle, first := some c.you
+    players := g.players.map fun p =>
+      { life := p.startingLife, startingLife := p.startingLife, lost := p.lost } }
+  let playing (o : ObjId) : Bool := !(g.player (g.obj o).owner).lost
+  let fresh := g.players.toList.zipIdx.foldl (init := fresh) fun f (p, i) =>
+    p.outside.foldl (init := f) fun f o => f.addOutside i (g.obj o).card
+  let (fresh, kept) := (g.cardsInPlay.filter playing).foldl (init := (fresh, [])) fun (f, kept) o =>
+    let ob := g.obj o
+    let zone : ZoneKind := if without.contains o then .exile else if ob.isCommander then .command else .library
+    let (f, new) := f.newObj fun id =>
+      { id, owner := ob.owner, controller := ob.owner, zone, card := ob.card, isCommander := ob.isCommander
+        origin := ob.origin, timestamp := f.clock }
+    (f, if without.contains o then kept ++ [new] else kept)
+  { fresh with beforeFirst := [({ you := c.you, source := fresh.objs.size, it := kept }, eff)] }
 
 /-! ## Playing -/
 
@@ -805,6 +895,7 @@ def setupStage (n : Nat) : M Unit := do
 def advance : M Unit := do
   let g ← get
   if g.outcome.isSome then set { g with stage := .over } else
+  if let some (.restart without c e) := g.request then set (g.restarted without c e) else
   match g.stage with
   | .setup n => setupStage n
   | .stepBegins => beginStep
@@ -812,6 +903,7 @@ def advance : M Unit := do
   | .priority p passed => takePriority p passed
   | .resolveTop => do
     resolveTop
+    watchForLoop
     modify fun g => if g.outcome.isSome then g else
       { g with stage := .settle (if (g.player g.active).lost then g.nextPlayer g.active else g.active) }
   | .stepEnds => finishStep
@@ -840,14 +932,8 @@ def Game.play {τ : Type} (agent : Prog.Agent Game τ) : Nat → Game → τ →
     | (.ok g', t') => play agent fuel g' t'
     | (.error e, t') => (.error e, t')
 
-/-- Give a player a card outside the game, as in a sideboard. -/
-@[cr "108.3b" "400.11" "400.11a"]
-def Game.addOutside (g : Game) (p : PlayerId) (card : Card) : Game :=
-  let (g, id) := g.newObj fun id => { id, owner := p, controller := p, zone := .outside, card, timestamp := g.clock }
-  g.modifyPlayer p fun q => { q with outside := q.outside ++ [id] }
-
 /-- A game about to begin, with a deck (and perhaps a commander) for each player (103). -/
-@[cr "103.2c" "103.3" "103.4" "103.4c" "100.2" "108.3" "401.1" "903.3" "903.6" "903.7"]
+@[cr "702.124b" "103.2c" "103.3" "103.4" "103.4c" "100.2" "108.3" "401.1" "903.3" "903.6" "903.7"]
 def Game.start (decks : List (List Card × List Card)) (format : Format := {})
     (sideboards : List (List Card) := []) : Game :=
   let life : Int := if format.commander then 40 else format.startingLife

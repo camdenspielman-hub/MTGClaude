@@ -23,7 +23,7 @@ rule	class	declarations or note
 101.2a	impl	abilities are added and removed in layer 6, so 101.2 never sees them
 101.3	cited	MTG.execWith
 101.4	cited	MTG.Game.turnOrderFrom MTG.Game.apnap MTG.execWith MTG.putPending MTG.Game.mem_turnOrderFrom MTG.Game.apnap_starts_with_active
-101.4a	gap	players choose one after another and see each other's choices, even hidden ones
+101.4a	impl	the position shown to a player who chooses doesn't contain what earlier players chose until everyone has
 101.4b	impl	choices are made one at a time in APNAP order (`Game.apnap`)
 101.4c	impl	choices are made one at a time in APNAP order (`Game.apnap`)
 101.4d	gap	players choose one after another and see each other's choices, even hidden ones
@@ -84,7 +84,7 @@ rule	class	declarations or note
 104.3k	out	decks, sideboards, formats and tournaments
 104.4	cited	MTG.Outcome
 104.4a	cited	MTG.playersLeave
-104.4b	gap	a loop of mandatory actions isn't recognized as a draw; the game just goes on
+104.4b	partial	only a position that comes back exactly counts as a loop, not one in which a number keeps growing
 104.4c	cited	MTG.execWith
 104.4d	out	teams, emperors and limited range of influence
 104.4e	out	teams, emperors and limited range of influence
@@ -93,7 +93,7 @@ rule	class	declarations or note
 104.4h	out	teams, emperors and limited range of influence
 104.4i	out	decks, sideboards, formats and tournaments
 104.5	cited	MTG.playersLeave
-104.6	gap	restarting the game
+104.6	cited	MTG.Game.restarted MTG.Cards.karnLiberated
 105.1	cited	MTG.Color
 105.2	cited	MTG.ManaCost.colors MTG.Face.colors
 105.2a	impl	filters count the colors of `Chars.colors`
@@ -112,7 +112,7 @@ rule	class	declarations or note
 106.4b	info	what mana is
 106.5	cited	MTG.ManaSpec MTG.addMana
 106.6	cited	MTG.ManaRider MTG.ManaUnit MTG.Env.mayUse MTG.spendMana MTG.colored_needs_color
-106.6a	gap	effects that change how much mana is produced, and mana given by hybrid, Phyrexian or generic symbols
+106.6a	cited	MTG.addMana
 106.7	cited	MTG.addMana
 106.8	cited	MTG.manaOfSymbol
 106.9	cited	MTG.manaOfSymbol
@@ -120,7 +120,7 @@ rule	class	declarations or note
 106.11	cited	MTG.activateMana
 106.12	cited	MTG.activateMana
 106.12a	cited	MTG.Trigger.matches
-106.12b	gap	effects that change how much mana is produced, and mana given by hybrid, Phyrexian or generic symbols
+106.12b	cited	MTG.addMana
 106.13	cited	MTG.execWith
 107.1	impl	amounts are integers and unknown values are 0 (`getD 0`)
 107.1a	cited	MTG.Env.amount
@@ -510,13 +510,13 @@ rule	class	declarations or note
 200.3	info	parts of the card that are printed for people
 201.1	info	parts of the card that are printed for people
 201.2	info	parts of the card that are printed for people
-201.2a	cited	MTG.Chars.names
-201.2b	cited	MTG.Env.sat
+201.2a	cited	MTG.Chars.names MTG.Chars.sameName
+201.2b	cited	MTG.Chars.sameName MTG.Env.sat
 201.2c	cited	MTG.Env.sat
-201.3	gap	interchangeable names
-201.3a	gap	interchangeable names
-201.3b	gap	interchangeable names
-201.3c	gap	interchangeable names
+201.3	cited	MTG.Chars.names
+201.3a	cited	MTG.Chars.names
+201.3b	cited	MTG.Chars.names
+201.3c	cited	MTG.Chars.names
 201.4	cited	MTG.Game.knownCards MTG.Game.cardNames
 201.4a	cited	MTG.Game.cardNames MTG.execWith
 201.4b	cited	MTG.Card.parts
@@ -524,7 +524,7 @@ rule	class	declarations or note
 201.4d	cited	MTG.Card.parts
 201.4e	cited	MTG.Card.parts
 201.4f	cited	MTG.Card.parts
-201.4g	gap	interchangeable names
+201.4g	cited	MTG.Chars.names
 201.5	impl	`Ref.self` and `Ref.granter`
 201.5a	impl	`Ref.self` and `Ref.granter`
 201.5b	impl	`Ref.self` and `Ref.granter`
@@ -587,10 +587,10 @@ rule	class	declarations or note
 205.4h	out	types of nontraditional cards
 206.1	info	parts of the card that are printed for people
 206.2	info	parts of the card that are printed for people
-206.3	gap	cards originally printed in a certain set
-206.3a	gap	cards originally printed in a certain set
-206.3b	gap	cards originally printed in a certain set
-206.3c	gap	cards originally printed in a certain set
+206.3	cited	MTG.Cards.arabianNights MTG.Cards.antiquities MTG.Cards.homelands
+206.3a	cited	MTG.Cards.arabianNights MTG.Cards.cityInABottle
+206.3b	cited	MTG.Cards.antiquities MTG.Cards.golgothianSylex
+206.3c	cited	MTG.Cards.homelands MTG.Cards.apocalypseChime
 206.4	out	which printings are legal
 206.5	info	parts of the card that are printed for people
 207.1	info	parts of the card that are printed for people
@@ -601,7 +601,7 @@ rule	class	declarations or note
 207.2d	info	parts of the card that are printed for people
 207.3	info	parts of the card that are printed for people
 207.4	out	types of nontraditional cards
-207.5	gap	Cryptic Spires
+207.5	cited	MTG.Cards.crypticSpires
 208.1	cited	MTG.Env.readStat
 208.2	impl	`Static.defines`
 208.2a	impl	`Static.defines`
@@ -962,7 +962,7 @@ rule	class	declarations or note
 508.4b	cited	MTG.attackPlace
 508.4c	impl	a creature put onto the battlefield attacking wasn't declared
 508.4d	impl	a creature put onto the battlefield attacking wasn't declared
-508.4e	gap	conflicting statements about what a creature attacks
+508.4e	cited	MTG.replaceEntering
 508.5	cited	MTG.Env.defendingPlayer
 508.5a	cited	MTG.Env.defendingPlayer
 508.6	cited	MTG.declareAttackers
@@ -1150,7 +1150,7 @@ rule	class	declarations or note
 607.2e	cited	MTG.Env.amount
 607.2f	cited	MTG.chooseAs
 607.2g	cited	MTG.chooseAs
-607.2h	gap	linked abilities of other kinds: replacement effects that exile, created objects, noted information, anchor words, costs paid on entering
+607.2h	cited	MTG.drawOne
 607.2i	impl	linked abilities share the lists of their object (`Obj.linked`, `chosenColor`, `CastInfo.tags`)
 607.2j	impl	linked abilities share the lists of their object (`Obj.linked`, `chosenColor`, `CastInfo.tags`)
 607.2k	impl	linked abilities share the lists of their object (`Obj.linked`, `chosenColor`, `CastInfo.tags`)
@@ -1302,8 +1302,8 @@ rule	class	declarations or note
 614.12b	cited	MTG.replaceEntering
 614.12c	cited	MTG.chooseAs
 614.13	cited	MTG.replaceEntering
-614.13a	gap	one permanent's entering effects affecting another that enters at the same time
-614.13b	gap	one permanent's entering effects affecting another that enters at the same time
+614.13a	cited	MTG.replaceEntering
+614.13b	partial	only cards that the permanent's own effect exiles; nothing else mills cards while a permanent enters
 614.14	cited	MTG.replaceMove
 614.15	cited	MTG.execWith
 614.16	impl	`Replacement.createTokens` and `Replacement.putCounters`
@@ -2178,19 +2178,19 @@ rule	class	declarations or note
 702.123a	cited	MTG.Keyword.expand
 702.123b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.124	cited	MTG.Partner
-702.124a	cited	MTG.Partner
-702.124b	gap	two commanders
-702.124c	gap	two commanders
-702.124d	gap	two commanders
-702.124e	gap	two commanders
-702.124f	gap	two commanders
-702.124g	gap	two commanders
-702.124h	gap	two commanders
-702.124i	cited	MTG.Partner
-702.124j	gap	two commanders
-702.124k	gap	two commanders
-702.124m	gap	two commanders
-702.124n	gap	two commanders
+702.124a	cited	MTG.Partner MTG.Card.canPartner MTG.canLead
+702.124b	cited	MTG.Game.start
+702.124c	cited	MTG.Game.commanderColors
+702.124d	cited	MTG.Player
+702.124e	cited	MTG.Ability.withYourCommander
+702.124f	cited	MTG.Card.canPartner
+702.124g	cited	MTG.Card.canPartner MTG.canLead
+702.124h	cited	MTG.Card.canPartner
+702.124i	cited	MTG.Partner MTG.Card.canPartner
+702.124j	cited	MTG.Card.canPartner MTG.Ability.partnerWith
+702.124k	cited	MTG.Card.canPartner MTG.canLead
+702.124m	cited	MTG.Card.canPartner
+702.124n	cited	MTG.Env.sat
 702.125	info	title
 702.125a	cited	MTG.Keyword.expand
 702.125b	impl	players who left aren't opponents any more
@@ -2331,7 +2331,7 @@ rule	class	declarations or note
 702.165a	cited	MTG.Ability.backup
 702.165b	cited	MTG.Ability.backup
 702.165c	cited	MTG.Ability.backup
-702.165d	partial	backup grants the abilities printed on the card, not those it has when the ability is put on the stack
+702.165d	cited	MTG.Effect.settleBackup
 702.166	info	title
 702.166a	cited	MTG.Keyword.expand
 702.166b	impl	`Cond.kicked`, `Cond.paid` and `CastInfo.tags` record which costs were paid
@@ -2785,7 +2785,7 @@ rule	class	declarations or note
 724.5	cited	MTG.Game.decider
 724.5a	cited	MTG.Game.decider
 724.5b	impl	`Game.decider` changes who answers, not what is asked
-724.6	partial	nobody can make a controlled player concede, but that player can't concede either until the control ends
+724.6	cited	MTG.takePriority
 724.7	partial	an effect can give control of a player while something happens, but can't restrict what they do
 724.8	cited	MTG.Game.decider
 724.9	cited	MTG.Game.decider
@@ -2814,33 +2814,33 @@ rule	class	declarations or note
 727.3	cited	MTG.execWith
 727.4	cited	MTG.playersLeave
 727.5	cited	MTG.execWith
-728.1	gap	restarting the game
-728.1a	gap	restarting the game
-728.2	gap	restarting the game
-728.3	gap	restarting the game
-728.4	gap	restarting the game
-728.5	gap	restarting the game
-728.5a	gap	restarting the game
-728.6	gap	restarting the game
-728.7	gap	restarting the game
+728.1	cited	MTG.Game.restarted MTG.Game.restarted_fresh MTG.Cards.karnLiberated
+728.1a	cited	MTG.Game.restarted MTG.Game.restarted_fresh
+728.2	cited	MTG.Game.restarted
+728.3	cited	MTG.Game.restarted
+728.4	cited	MTG.Game.restarted
+728.5	cited	MTG.Game.restarted
+728.5a	cited	MTG.Game.restarted
+728.6	cited	MTG.resumeAfter
+728.7	out	limited range of influence
 729.1	cited	MTG.execWith MTG.beginStep
 729.1a	cited	MTG.execWith
-730.1	gap	subgames
-730.1a	gap	subgames
-730.1b	gap	subgames
-730.2	gap	subgames
-730.2a	gap	subgames
-730.2b	gap	subgames
-730.2c	gap	subgames
-730.3	gap	subgames
-730.4	gap	subgames
-730.4a	gap	subgames
-730.4b	gap	subgames
-730.5	gap	subgames
-730.5a	gap	subgames
-730.5b	gap	subgames
-730.5c	gap	subgames
-730.6	gap	subgames
+730.1	cited	MTG.Game.subgame MTG.Cards.shahrazad
+730.1a	cited	MTG.Game.subgame MTG.Session.tick MTG.Session.tick_plain
+730.1b	cited	MTG.Game.subgame
+730.2	cited	MTG.Game.subgame
+730.2a	out	planes, vanguards and other supplementary decks
+730.2b	out	planes, vanguards and other supplementary decks
+730.2c	cited	MTG.Game.subgame
+730.3	cited	MTG.Game.subgame
+730.4	cited	MTG.Game.subgame
+730.4a	cited	MTG.resumeAfter
+730.4b	cited	MTG.Game.subgame
+730.5	cited	MTG.resumeAfter
+730.5a	out	planes, vanguards and other supplementary decks
+730.5b	out	planes, vanguards and other supplementary decks
+730.5c	cited	MTG.resumeAfter
+730.6	cited	MTG.Session.tick
 731.1	cited	MTG.merge
 731.2	cited	MTG.merge
 731.2a	cited	MTG.Game.remerge MTG.merge
@@ -2874,7 +2874,7 @@ rule	class	declarations or note
 733.2b	info	taking shortcuts is an agreement between people; here every action is taken
 733.2c	info	taking shortcuts is an agreement between people; here every action is taken
 733.3	info	taking shortcuts is an agreement between people; here every action is taken
-733.4	gap	a loop of mandatory actions isn't recognized as a draw
+733.4	partial	only a position that comes back exactly counts as a loop, not one in which a number keeps growing
 733.5	info	taking shortcuts is an agreement between people; here every action is taken
 733.6	info	taking shortcuts is an agreement between people; here every action is taken
 734.1	cited	MTG.M.attempt MTG.askAttack MTG.askBlocks MTG.takePriority MTG.M.attempt_rewinds

@@ -430,6 +430,11 @@ def attackPlace (c : Ctx) : M (Option Defender) := do
     let opts := (g.opponents c.you).map fun p => (Choice.player p, Defender.player p)
     chooseOne c.you (.choose c.source) opts
 
+/-- Did nothing say which player a creature that enters attacking is attacking? -/
+def attackIsFree (g : Game) (c : Ctx) : Bool :=
+  !(g.combat.departed.any fun a => c.cast.paid.contains a.obj) &&
+    !(g.combat.attackers.any (·.obj == c.source)) && c.currentPlayer.isNone
+
 /-- Create a copy of a card outside the game, which the player may cast.  A copy of a split card has both
 halves, and either can be cast (709.3c). -/
 @[cr "707.12" "707.13" "707.14" "709.3c"]
@@ -650,6 +655,20 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     for p in ps do c := { ← execWith act { c with you := p } e with you }
     return c
   | .note i => return { c with notes := (i, c.it) :: c.notes.filter (·.1 != i) }
+  | .oneOf s => do
+    let os := ((← get).env.withCtx c).select s
+    let o ← chooseOne c.you (.choose c.source) (os.map fun o => (.object o, o))
+    return { c with it := o.toList, num := o.toList.length }
+  | .backup below => do
+    addLasting (.modify (((← get).env.withCtx c).refs (.target 0)) (below.map .addAbility)) c .endOfTurn
+    return c
+  | .restartGame s e => do
+    let os := ((← get).env.withCtx c).select s
+    modify fun g => { g with request := some (.restart os c e) }
+    return c
+  | .playSubgame e => do
+    modify fun g => { g with request := some (.subgame c e) }
+    return c
   | .consider s => do
     let os := ((← get).env.withCtx c).select s
     return { c with it := os, num := os.length }
@@ -933,6 +952,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
   | .putOnto s how => do
     let e := (← get).env.withCtx c
     let os := (e.acting s).filter fun o => how.faceDown || (e.chars o).isPermanentCard
+    let free := attackIsFree (← get) c
     let attacking ← if how.attacking then attackPlace c else pure none
     let counters := how.counters.map fun (k, n) => (k, e.nat n)
     let under := if how.underYou then some c.you else none
@@ -940,7 +960,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
       { obj := o, dest := .battlefield, under, tapped := how.tapped, counters, mods := how.mods
         attachTo := (how.attachedTo.bind fun r => (e.refs r).head?).map .object
         back := how.back && (e.g.obj o).card.back.isSome, faceDown := how.faceDown
-        marks := how.marks, attacking })
+        marks := how.marks, attacking, attackFree := free })
     if let some which := how.blocking then
       for o in r.filterMap id do startBlocking o (which.map e.refs)
     return { c with it := r.filterMap id, num := os.length }

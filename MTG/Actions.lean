@@ -395,9 +395,20 @@ def classLevel (n : Nat) (cost : List Cost) (as : List Ability) : List Ability :
 def backup (n : Nat) (below : List Ability) : List Ability :=
   .triggered { event := .enters .self
                body := Body.of (.putCounters (.ref (.target 0)) .p1p1 n >>
-                 .whenC (.isA (.target 0) (~~~.self))
-                   (.modify (.ref (.target 0)) (below.map .addAbility)))
+                 .whenC (.isA (.target 0) (~~~.self)) (.backup below))
                  [{ filter := some (.type .creature) }] } :: below
+
+/-- "Partner with [name]" also helps to find the partner (702.124j). -/
+@[cr "702.124j"]
+def partnerWith (name : String) : List Ability := [
+  .static (.partner (.with name)),
+  .triggered { event := .enters .self
+               body := Body.of (.mayDo (.target 0) (.search (.target 0) (.named name) 1 .hand) .skip .skip) [{ players := some .each }] }]
+
+/-- "Your commander" as something that an instruction affects: with two commanders, you choose one as the
+effect is applied (702.124e). -/
+@[cr "702.124e"]
+def withYourCommander (e : Effect) : Effect := .oneOf (.ref .yourCommander) >> e
 
 /-- What a gift is (702.174d–i); `Who.current` is the player who gets it. -/
 @[cr "702.174d"]

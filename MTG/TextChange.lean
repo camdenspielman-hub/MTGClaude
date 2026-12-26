@@ -248,6 +248,8 @@ def PlayerQuality.walk (h : Words m) : Nat → PlayerQuality → m PlayerQuality
     return PlayerQuality.flashFor (← (Filter.walk h n) a0)
   | n + 1, .cantCast a0 => do
     return PlayerQuality.cantCast (← (Filter.walk h n) a0)
+  | n + 1, .cantPlayLand a0 => do
+    return PlayerQuality.cantPlayLand (← (Filter.walk h n) a0)
   | n + 1, .anyManaFor a0 => do
     return PlayerQuality.anyManaFor (← (Filter.walk h n) a0)
   | n + 1, .dieModifier a0 a1 => do
@@ -332,6 +334,10 @@ def Effect.walk (h : Words m) : Nat → Effect → m Effect
     return Effect.controlDuring a0 (← (Effect.walk h n) a1)
   | n + 1, .dilemma a0 => do
     return Effect.dilemma (← (Effect.walk h n) a0)
+  | n + 1, .restartGame a0 a1 => do
+    return Effect.restartGame (← (Sel.walk h n) a0) (← (Effect.walk h n) a1)
+  | n + 1, .playSubgame a0 => do
+    return Effect.playSubgame (← (Effect.walk h n) a0)
   | n + 1, .seq a0 a1 => do
     return Effect.seq (← (Effect.walk h n) a0) (← (Effect.walk h n) a1)
   | n + 1, .ite a0 a1 a2 => do
@@ -354,6 +360,8 @@ def Effect.walk (h : Words m) : Nat → Effect → m Effect
     return Effect.as a0 (← (Effect.walk h n) a1)
   | n + 1, .consider a0 => do
     return Effect.consider (← (Sel.walk h n) a0)
+  | n + 1, .oneOf a0 => do
+    return Effect.oneOf (← (Sel.walk h n) a0)
   | n + 1, .damage a0 a1 a2 a3 => do
     return Effect.damage a0 (← (fun z0 => z0.mapM (Sel.walk h n)) a1) a2 (← (Amount.walk h n) a3)
   | n + 1, .gainLife a0 a1 => do
@@ -402,6 +410,8 @@ def Effect.walk (h : Words m) : Nat → Effect → m Effect
     return Effect.wish a0 (← (Filter.walk h n) a1) a2 a3
   | n + 1, .exchangeCards a0 a1 a2 a3 => do
     return Effect.exchangeCards (← (Sel.walk h n) a0) a1 (← (Sel.walk h n) a2) a3
+  | n + 1, .backup a0 => do
+    return Effect.backup (← (fun z0 => z0.mapM (Ability.walk h n)) a0)
   | n + 1, .toHand a0 => do
     return Effect.toHand (← (Sel.walk h n) a0)
   | n + 1, .toLibrary a0 a1 => do
@@ -610,6 +620,12 @@ def Replacement.walk (h : Words m) : Nat → Replacement → m Replacement
     return Replacement.entersAsCopy (← (Filter.walk h n) a0) (← (fun z0 => z0.mapM (Mod.walk h n)) a1) (← (fun z0 => z0.mapM (CopyExtra.walk h n)) a2)
   | n + 1, .devour a0 a1 => do
     return Replacement.devour (← (Filter.walk h n) a0) a1
+  | n + 1, .entersExiling a0 => do
+    return Replacement.entersExiling (← (Filter.walk h n) a0)
+  | n + 1, .entersExilingTop a0 => do
+    return Replacement.entersExilingTop (← (Amount.walk h n) a0)
+  | n + 1, .entersAttacking a0 a1 => do
+    return Replacement.entersAttacking (← (Filter.walk h n) a0) a1
   | n + 1, .goesElsewhere a0 a1 a2 a3 a4 => do
     return Replacement.goesElsewhere (← (Filter.walk h n) a0) a1 a2 a3 a4
   | n + 1, .damage a0 a1 a2 a3 a4 => do
@@ -715,8 +731,8 @@ def Ability.walk (h : Words m) : Nat → Ability → m Ability
 
 def Face.walk (h : Words m) : Nat → Face → m Face
   | 0, same => pure same
-  | n + 1, ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9⟩ => do
-    return Face.mk a0 (← (fun z0 => z0.mapM (fun z1 => z1.mapM (h.symbol))) a1) (← (fun z0 => z0.mapM (h.color)) a2) (← (fun z0 => z0.mapM (fun z1 => z1.mapM (h.color))) a3) (← (TypeLine.walk h n) a4) (← (fun z0 => z0.mapM (Ability.walk h n)) a5) a6 a7 a8 a9
+  | n + 1, ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10⟩ => do
+    return Face.mk a0 a1 (← (fun z0 => z0.mapM (fun z1 => z1.mapM (h.symbol))) a2) (← (fun z0 => z0.mapM (h.color)) a3) (← (fun z0 => z0.mapM (fun z1 => z1.mapM (h.color))) a4) (← (TypeLine.walk h n) a5) (← (fun z0 => z0.mapM (Ability.walk h n)) a6) a7 a8 a9 a10
 
 end
 

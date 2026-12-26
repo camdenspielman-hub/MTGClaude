@@ -193,9 +193,23 @@ inductive Who where
   | chosen
   /-- the opponent promised a gift as this was cast (702.174) -/
   | promised
+  /-- everyone who played in the subgame that just ended and didn't win it (730.1) -/
+  | losers
   deriving DecidableEq, Repr, Inhabited
 
 /-! ## Amounts, conditions, filters and selections -/
+
+/-- The variants of partner (702.124). -/
+@[cr "702.124" "702.124a" "702.124i"]
+inductive Partner where
+  | partner
+  /-- "partner—[text]", such as "Friends forever" -/
+  | group (text : String)
+  /-- "partner with [name]" -/
+  | with (name : String)
+  | doctorsCompanion
+  | chooseABackground
+  deriving DecidableEq, Repr, Inhabited
 
 mutual
 
@@ -351,6 +365,8 @@ inductive Filter where
   | sameNameAs (r : Ref)
   /-- has one of these names, like "a name originally printed in the … expansion" (206.3) -/
   | namedAmong (names : List String)
+  /-- has a partner ability: this one, or else "partner", "partner with" or "partner—" anything (702.124n) -/
+  | hasPartner (p : Option Partner)
   | sharesColorWith (r : Ref)
   | sharesTypeWith (r : Ref)
   /-- of the type / color / name chosen for the source as it entered -/
@@ -657,6 +673,7 @@ inductive PlayerQuality where
   | extraLands (n : Nat)
   | flashFor (f : Filter)
   | cantCast (f : Filter)
+  | cantPlayLand (f : Filter)
   | cantDraw
   | lookAtTop
   | anyManaFor (f : Filter)
@@ -884,20 +901,6 @@ inductive WordKind where
   | color | basicLand | creature
   deriving DecidableEq, Repr, Inhabited
 
-/-- The variants of partner (702.124). -/
-@[cr "702.124" "702.124a" "702.124i"]
-inductive Partner where
-  | partner
-  /-- "partner—[text]" -/
-  | group (text : String)
-  /-- "partner with [name]" -/
-  | with (name : String)
-  | friendsForever
-  | characterSelect
-  | doctorsCompanion
-  | chooseABackground
-  deriving DecidableEq, Repr, Inhabited
-
 mutual
 
 /-- Instructions carried out during resolution (608.2c). -/
@@ -911,6 +914,11 @@ inductive Effect where
   /-- the current player faces a villainous choice, perhaps more than once (701.55c) -/
   | dilemma (e : Effect)
   | skip
+  /-- the game ends and starts again without these cards; after that, `e` happens, and `it` is those cards
+  (728) -/
+  | restartGame (without : Sel) (e : Effect)
+  /-- the players play a subgame with their libraries as their decks; after that, `e` happens (730) -/
+  | playSubgame (e : Effect)
   | seq (a b : Effect)
   | ite (c : Cond) (a b : Effect)
   /-- `w` may do `e`; if they do, `yes`, otherwise `no` (118.12, 608.2d) -/
@@ -931,6 +939,8 @@ inductive Effect where
   | note (slot : Nat)
   /-- make a selection the current "it" -/
   | consider (s : Sel)
+  /-- choose one of these objects as the current "it" -/
+  | oneOf (s : Sel)
   /- life, damage and cards -/
   | damage (src : Ref) (objs : Option Sel) (players : Option Who) (n : Amount)
   /-- damage divided as chosen when target slot `i` was chosen -/
@@ -987,6 +997,8 @@ inductive Effect where
   | chooseParty (w : Who)
   /-- the card discarded for madness goes to the graveyard, where other effects can find it (400.7k) -/
   | giveUpMadness
+  /-- the chosen creature gains the abilities printed below "backup" (702.165) -/
+  | backup (below : List Ability)
   | toHand (s : Sel)
   | toLibrary (s : Sel) (pos : LibraryPos)
   | toGraveyard (s : Sel)
@@ -1171,7 +1183,7 @@ inductive Effect where
   | winGame (w : Who)
   | loseGame (w : Who)
   /-- some players win and others lose at the same moment; doing both means losing (104.3f) -/
-  | winAndLose (winners losers : Who)
+  | winAndLose (winning losing : Who)
   /-- what rad counters do in the main phase (729.1) -/
   | radiation
   | becomeMonarch (w : Who)
@@ -1306,6 +1318,12 @@ inductive Replacement where
   /-- as it enters, reveal any number of cards that share a creature type; `n` +1/+1 counters for each
   (702.38) -/
   | amplify (n : Nat)
+  /-- as it enters, exile any number of these cards from its controller's graveyard -/
+  | entersExiling (f : Filter)
+  /-- as it enters, exile that many cards from the top of its controller's library -/
+  | entersExilingTop (n : Amount)
+  /-- it enters attacking: a certain player, or anyone its controller chooses -/
+  | entersAttacking (f : Filter) (whom : Option Who)
   /-- as it enters, an opponent may have it enter with `n` more +1/+1 counters (702.104) -/
   | tribute (n : Nat)
   /-- something matching `f` that would go to `dest` (from `source`, or from anywhere) goes to
@@ -1452,6 +1470,8 @@ inductive Ability where
 it (109.3, 111.3). -/
 structure Face where
   name : String := ""
+  /-- names that are interchangeable with that one (201.3) -/
+  alsoNamed : List String := []
   /-- `none` is the absence of a mana cost, an unpayable cost (118.6) -/
   manaCost : Option ManaCost := none
   colorIndicator : List Color := []

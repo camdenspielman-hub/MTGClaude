@@ -395,6 +395,12 @@ structure Move where
   marks : List String := []
   /-- permanents sacrificed as this enters (702.82) -/
   devours : List ObjId := []
+  /-- cards that are exiled as this enters -/
+  exiles : List ObjId := []
+  /-- everything else that changes zones at the same time (614.13a) -/
+  along : List ObjId := []
+  /-- which player or permanent it attacks was left to its controller -/
+  attackFree : Bool := false
   cause : Cause := .effect
   /-- the player whose spell or ability is responsible -/
   by_ : Option PlayerId := none
@@ -423,7 +429,7 @@ def Game.move (g : Game) (v : View) (m : Move) : Game × ObjId :=
       chosenPlayer := m.chosenPlayer, chosenWord := m.chosenWord, devoured := m.devours
       cast := if resolving then old.cast else {}
       exiledBy := m.exiledBy, exiledVia := m.exiledVia, isCommander := old.isCommander, noted := m.noted
-      chosenEarly := old.chosenEarly, notedFace := m.notedFace
+      chosenEarly := old.chosenEarly, notedFace := m.notedFace, origin := old.origin
       hidden := if m.dest == .exile then m.hidden else none
       -- the half of a Room that was cast is unlocked (709.5d)
       designations := m.marks ++ if resolving && old.card.layout == .room then
@@ -594,7 +600,7 @@ def _root_.MTG.Game.canTurnOver (g : Game) (o : ObjId) : Bool :=
 
 /-- Apply everything that modifies how a permanent enters the battlefield.  To find out which effects
 apply, the permanent is looked at as it would exist on the battlefield (614.12). -/
-@[cr "707.9e" "707.9f" "707.9g" "616.1d" "702.155a" "702.155b" "702.150a" "702.82a" "702.82c" "702.38a" "702.104a" "614.12b" "614.1c" "614.1d" "614.12" "614.12a" "614.13" "616.1" "616.1b" "616.1c" "616.1e" "616.2"
+@[cr "508.4e" "614.13a" "707.9e" "707.9f" "707.9g" "616.1d" "702.155a" "702.155b" "702.150a" "702.82a" "702.82c" "702.38a" "702.104a" "614.12b" "614.1c" "614.1d" "614.12" "614.12a" "614.13" "616.1" "616.1b" "616.1c" "616.1e" "616.2"
      "707.5" "122.6" "122.6a" "113.6i" "208.2b" "702.82b"]
 def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
   | 0, _, m => return m
@@ -606,10 +612,11 @@ def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
     let ws := e'.waiting.filter fun w => !done.contains w.id &&
       match w.r with
       | .entersTapped f => w.covers e' f id
+      | .entersAttacking f _ => w.covers e' f id && g.step.isCombat && who == g.active
       | .entersBackUp f => w.covers e' f id && !m.back && g.canTurnOver m.obj
       | .entersWithCounters f _ _ => w.covers e' f id
       | .mayEnterWithCounters .. | .asEnters _ | .asEntersBecomes _ | .entersAsCopy .. | .devour .. | .amplify _
-      | .tribute _ | .entersDesignated _ => w.c.source == id
+      | .tribute _ | .entersDesignated _ | .entersExiling _ | .entersExilingTop _ => w.c.source == id
       | _ => false
     -- copy effects come before the rest (616.1c)
     let copies := ws.filter fun w => w.r matches .entersAsCopy ..
@@ -664,15 +671,35 @@ def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
         | .entersDesignated tag => pure { m with marks := tag :: m.marks }
         | .devour f n => do
           let opts := (outside.visible .battlefield).filter fun o =>
-            outside.controller o == who && outside.sat f o && !m.devours.contains o
+            outside.controller o == who && outside.sat f o && !m.devours.contains o && !m.along.contains o
           let os ← choose who .asEnters (opts.map fun o => (.object o, o)) 0 opts.length
           pure { m with devours := m.devours ++ os
                         counters := addCount m.counters .p1p1 (n * os.length) }
         | .amplify n => do
           let opts := (g.player who).hand.filter fun o =>
-            o != m.obj && e'.sat (.sharesTypeWith .self) o
+            o != m.obj && !m.along.contains o && e'.sat (.sharesTypeWith .self) o
           let os ← choose who .asEnters (opts.map fun o => (.object o, o)) 0 opts.length
           pure { m with counters := addCount m.counters .p1p1 (n * os.length) }
+        | .entersExiling f => do
+          let opts := (g.player who).graveyard.filter fun o =>
+            o != m.obj && !m.along.contains o && !m.exiles.contains o && outside.sat f o
+          let os ← choose who .asEnters (opts.map fun o => (.object o, o)) 0 opts.length
+          pure { m with exiles := m.exiles ++ os }
+        | .entersExilingTop n => do
+          -- cards that are entering the battlefield from that library are passed over (614.13b)
+          let lib := (g.player who).library.filter fun o =>
+            o != m.obj && !m.along.contains o && !m.exiles.contains o
+          pure { m with exiles := m.exiles ++ lib.take (outside.nat n) }
+        | .entersAttacking _ whom => do
+          -- what one effect says about whom it attacks goes for all of them (508.4e)
+          match whom.bind outside.player? with
+          | some p =>
+            pure { m with attackFree := false
+                          attacking := if m.attacking.isSome && !m.attackFree then m.attacking else some (.player p) }
+          | none =>
+            if m.attacking.isSome then pure m else
+            let d ← chooseOne who .asEnters ((g.opponents who).map fun p => (.player p, Defender.player p))
+            pure { m with attacking := d, attackFree := true }
         | .tribute n => do
           match ← chooseOne who .asEnters ((g.opponents who).map fun p => (.player p, p)) with
           | none => pure m
@@ -855,21 +882,26 @@ def moveAllAux : Nat → List Move → M (List (Option ObjId))
   | depth, ms => do
     let g₀ ← get
     let e₀ : Env := { g₀.env with c := { you := g₀.active, source := g₀.objs.size } }
-    let ms ← ms.mapM fun m => do
-      let ob := g₀.obj m.obj
-      -- a token that has left the battlefield can't move again (111.8)
-      let brought := (g₀.player ob.owner).outside.contains m.obj
-      let gone := !(ob.live || brought || (ob.kind == .token && ob.movedTo.isNone))
-      if gone || (ob.kind == .token && ob.zone != .battlefield && ob.zone != .outside) then return none
-      let m ← replaceMove e₀ 16 [] m
-      if m.dest == ob.zone && m.dest != .library && m.dest != .exile then return none
-      if m.dest == .battlefield && e₀.barred m then return none
-      -- instants and sorceries can't enter the battlefield (304.4, 307.4)
-      if m.dest == .battlefield && !m.faceDown && m.copyOf.isNone && ob.copyOf.isNone then
-        let f := if m.back || ob.back && ob.zone == .stack then ob.card.back.getD ob.card.front
-          else ob.card.front
-        if f.line.types.contains .instant || f.line.types.contains .sorcery then return none
-      chooseHost m
+    let movers := ms.map (·.obj)
+    let ms ← ms.foldlM (init := []) fun (done : List (Option Move)) m => do
+      let one : M (Option Move) := do
+        let ob := g₀.obj m.obj
+        let taken := (done.filterMap id).flatMap fun m => m.devours ++ m.exiles
+        let m := { m with along := movers.filter (· != m.obj) ++ taken }
+        -- a token that has left the battlefield can't move again (111.8)
+        let brought := (g₀.player ob.owner).outside.contains m.obj
+        let gone := !(ob.live || brought || (ob.kind == .token && ob.movedTo.isNone))
+        if gone || (ob.kind == .token && ob.zone != .battlefield && ob.zone != .outside) then return none
+        let m ← replaceMove e₀ 16 [] m
+        if m.dest == ob.zone && m.dest != .library && m.dest != .exile then return none
+        if m.dest == .battlefield && e₀.barred m then return none
+        -- instants and sorceries can't enter the battlefield (304.4, 307.4)
+        if m.dest == .battlefield && !m.faceDown && m.copyOf.isNone && ob.copyOf.isNone then
+          let f := if m.back || ob.back && ob.zone == .stack then ob.card.back.getD ob.card.front
+            else ob.card.front
+          if f.line.types.contains .instant || f.line.types.contains .sorcery then return none
+        chooseHost m
+      return done ++ [← one]
     -- permanents that something devours are sacrificed as it enters
     let devoured := (ms.filterMap id).flatMap (·.devours)
     if let depth + 1 := depth then
@@ -916,6 +948,9 @@ def moveAllAux : Nat → List Move → M (List (Option ObjId))
         for body in m.after do modify fun g => { g with pending := g.pending ++ [{
           body, key := { obj := id, index := 995 }
           ctx := { you := (g'.obj id).controller, source := id, event := { object := some id, newObject := some id } } }] }
+        if let depth + 1 := depth then
+          if !m.exiles.isEmpty then
+            let _ ← moveAllAux depth (m.exiles.map fun o => { obj := o, dest := .exile, exiledBy := some id })
         -- entering with counters counts as its controller putting them on it (122.6, 122.6a)
         if m.dest == .battlefield then
           facts := facts ++ m.counters.map fun (k, n) => .countersPut (g'.obj id).controller id k 0 n
@@ -1431,7 +1466,7 @@ def mill (p : PlayerId) (n : Nat) : M (List ObjId) := do
   return os
 
 /-- Draw one card (121.1), or do something else instead. -/
-@[cr "603.11" "702.94a" "702.94b" "121.1" "121.2" "121.4" "121.6" "121.6b" "702.52a" "704.5b" "614.11"]
+@[cr "603.11" "607.2h" "702.94a" "702.94b" "121.1" "121.2" "121.4" "121.6" "121.6b" "702.52a" "704.5b" "614.11"]
 def drawOne (p : PlayerId) : M (List ObjId) := do
   let e₀ := (← get).env
   let g := e₀.g

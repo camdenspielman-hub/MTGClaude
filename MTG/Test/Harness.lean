@@ -1,3 +1,4 @@
+import MTG.Session
 import MTG.Agent
 import MTG.Cards.Prelude
 
@@ -55,18 +56,19 @@ structure Result where
 /-- Run until the scripts are used up and nothing is on the stack, or `extra` holds. -/
 def runScript (g : Game) (lines : List (List Say)) (lastTurn : Option Nat := none)
     (fuel : Nat := 3000) : Result :=
-  let rec go : Nat → Game → Script → Result
-    | 0, g, st => { game := g, left := st.lines, error := some "out of fuel" }
-    | fuel + 1, g, st =>
-      if g.stage == .over then { game := g, left := st.lines } else
+  let rec go : Nat → Session → Script → Result
+    | 0, { game := g, .. }, st => { game := g, left := st.lines, error := some "out of fuel" }
+    | fuel + 1, s, st =>
+      let g := s.game
+      if g.stage == .over && s.suspended.isEmpty then { game := g, left := st.lines } else
       let quiet := g.stack.isEmpty && g.pending.isEmpty && match g.stage with
         | .priority _ 0 => true | _ => false
       if quiet && st.lines.all (·.isEmpty) then { game := g, left := [] } else
       if lastTurn.any (g.turn > ·) then { game := g, left := st.lines } else
-      match g.tick.run Script.agent st with
-      | (.ok g', st') => go fuel g' st'
+      match s.tick.run Script.agent st with
+      | (.ok s', st') => go fuel s' st'
       | (.error e, st') => { game := g, left := st'.lines, error := some (reprStr e) }
-  go fuel g { lines := lines ++ List.replicate (g.numPlayers - lines.length) [] }
+  go fuel { game := g } { lines := lines ++ List.replicate (g.numPlayers - lines.length) [] }
 
 /-! ## Questions about the result -/
 
@@ -114,19 +116,20 @@ def Test.result (t : Test) : Result := runScript (t.start ()) t.script (if t.unf
 
 /-- Print every question that came up in a scenario, and its answer. -/
 def Test.trace (t : Test) (fuel : Nat := 400) : IO Unit := do
-  let mut g := t.start ()
-  let mut st : Script := { lines := t.script ++ List.replicate (g.numPlayers - t.script.length) [] }
+  let mut s' : Session := { game := t.start () }
+  let mut st : Script := { lines := t.script ++ List.replicate (s'.game.numPlayers - t.script.length) [] }
   for _ in List.range fuel do
-    if g.stage == .over || (st.lines.all (·.isEmpty) && g.stack.isEmpty) then break
+    let g := s'.game
+    if (g.stage == .over && s'.suspended.isEmpty) || (st.lines.all (·.isEmpty) && g.stack.isEmpty) then break
     let agent : Prog.Agent Game (Script × List String) := fun g q (s, l) =>
       let (a, s') := Script.agent g q s
       (a, (s', l ++ [q.describe g (Script.core g q s).1]))
     IO.println s!"-- turn {g.turn} {reprStr g.step} {reprStr g.stage}"
-    let (r, (s, l)) := g.tick.run agent (st, [])
+    let (r, (s, l)) := s'.tick.run agent (st, [])
     for x in l do IO.println s!"  {x}"
     st := s
     match r with
-    | .ok g' => g := g'
+    | .ok g' => s' := g'
     | .error e => IO.println s!"stopped: {reprStr e}"; break
 
 /-- Describe the position, for failed tests. -/
