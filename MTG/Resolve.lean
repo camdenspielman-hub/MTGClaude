@@ -207,6 +207,9 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
   | .mayPay w cost yes no => do
     let who := ((← get).env.withCtx c).player? w |>.getD c.you
     if !(← yesNo who (.may c.source)) then execWith act c no else
+    -- "you may pay {X}": the player chooses X
+    let c ← if cost.any (fun | .mana m => m.hasX | _ => false) then
+        pure { c with cast := { c.cast with x := ← number who (.valueOfX c.source) 0 99 } } else pure c
     match ← attempt (payAll act who { c with you := who } cost .other) with
     | .ok p => execWith act { c with it := p.objs } yes
     | .error _ => execWith act c no
@@ -237,6 +240,12 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     let who := ((← get).env.withCtx c).player? w |>.getD c.you
     let first ← choose who (.choose c.source) [(.label la, true), (.label lb, false)] 1 1
     if first.headD true then execWith act c a else execWith act c b
+  | .choosePlayer w e => do
+    let ps := ((← get).env.withCtx c).players w
+    match ← chooseOne c.you (.choose c.source) (ps.map fun p => (.player p, p)) with
+    | some p => return { ← execWith act { c with currentPlayer := some p } e with
+        currentPlayer := c.currentPlayer }
+    | none => return c
   | .as w e => do
     let ps := ((← get).env.withCtx c).players w
     let mut c := c
@@ -379,7 +388,8 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     for p in e.players w do
       let opts := (e.g.player p).library.filter (e.sat f)
       let picked ← choose p .search (opts.map fun o => (.object o, o)) 0 (e.nat n)
-      let r ← moveAll (picked.map fun o => { obj := o, dest, tapped })
+      let r ← moveAll (picked.map fun o =>
+        { obj := o, dest, tapped, exiledBy := if dest == .exile then some c.source else none })
       found := found ++ r.filterMap id
       shuffleLibrary p
     return { c with it := found, num := found.length }

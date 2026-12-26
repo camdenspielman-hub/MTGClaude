@@ -62,7 +62,8 @@ def Env.compatible (e : Env) (spec : TargetSpec) (chosen : List Target) (t : Tar
 def chooseTargets (src about : ObjId) (slot : Nat) (spec : TargetSpec) (c : Ctx) :
     M (Option (List Target)) := do
   let e := (← get).env.withCtx c
-  let opts := e.legalTargets src about spec
+  let opts := (e.legalTargets src about spec).filter fun t =>
+    !spec.distinct || !c.targets.any (·.contains t)
   let lo := e.nat spec.lo
   let hi := e.nat spec.hi
   if opts.length < lo then return none
@@ -659,6 +660,7 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
                                      faceDown := q.faceDown, cause := .cast }
   let info : CastInfo := {
     wasCast := true, caster := some who, zone := some fromZone, exileAfter := q.exileAfter
+    earlier := ((← get).player who).stats.instantsAndSorceriesCast
     tags := if q.tag == "" then [] else [q.tag] }
   set (g'.modifyObj s fun o => { o with cast := info, controller := who })
   notice e₀ [.moved card s fromZone .stack]
@@ -709,7 +711,10 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
   require (!banned) "can't cast this"
   -- (f)–(h) costs
   let (more, less) := e.costChanges who s
-  let paid ← payAll act who (ctx info) costs (.cast s) (more + tax) less q.anyMana
+  let anyMana := q.anyMana || (e.playerQualities who).any fun (x, cx) => match x with
+    | .anyManaFor h => (e.withCtx cx).sat h s
+    | _ => false
+  let paid ← payAll act who (ctx info) costs (.cast s) (more + tax) less anyMana
   info := { info with manaSpent := paid.mana.map (·.type), paid := paid.objs }
   setInfo info
   -- (i) the spell has been cast

@@ -27,6 +27,10 @@ def legendary : Filter := .supertype .legendary
 def yours : Filter := .controlledBy .you
 /-- "an opponent controls" -/
 def theirs : Filter := .controlledBy .opponents
+/-- "creatures you control" -/
+def mine : Filter := .creature &&& .yours
+/-- "creatures your opponents control" -/
+def enemy : Filter := .creature &&& .theirs
 /-- "you own", for cards in graveyards and hands -/
 def owned : Filter := .ownedBy .you
 /-- "another", "other" -/
@@ -109,6 +113,8 @@ def tgt (f : Filter) (lo hi : Amount := 1) : TargetSpec := { filter := some f, l
 def upTo (n : Amount) (f : Filter) : TargetSpec := { filter := some f, lo := 0, hi := n }
 def tgtIn (z : ZoneKind) (f : Filter) (lo hi : Amount := 1) : TargetSpec :=
   { zone := z, filter := some f, lo, hi }
+/-- "target spell" -/
+def tgtSpell (f : Filter := .any) : TargetSpec := { zone := .stack, filter := some (.spell &&& f) }
 def tgtPlayer : TargetSpec := { players := some .each }
 def tgtOpponent : TargetSpec := { players := some .opponents }
 
@@ -219,6 +225,27 @@ def cantBeCountered : Ability := .static (.modifySelf [.quality .cantBeCountered
 /-- "Threshold": seven or more cards are in your graveyard. -/
 def threshold : Cond := .cmp (countYard .any) .ge 7
 
+/-- "if you control …" -/
+def youControl (f : Filter) (n : Amount := 1) : Cond := .cmp (countField (f &&& .yours)) .ge n
+
+/-- "for the first time each turn" for life gain, checked as the life is gained -/
+def firstGain : Cond := .cmp (.thisTurn .lifeGainEvents .you) .eq 1
+/-- "your second card each turn" -/
+def secondDraw : Cond := .cmp (.thisTurn .cardsDrawn .you) .eq 2
+
+/-- "This creature has …" / "is …" -/
+def selfHas (ms : List Mod) (cond : Cond := .always) : Ability := static (.modifySelf ms) cond
+def attachedHas (ms : List Mod) (cond : Cond := .always) : Ability := static (.modifyAttached ms) cond
+def teamHas (f : Filter) (ms : List Mod) (cond : Cond := .always) : Ability := static (.modify f ms) cond
+
+/-- "This creature enters with n counters on it." -/
+def entersWith (n : Amount) (k : CounterKind := .p1p1) (cond : Cond := .always) : Ability :=
+  static (.replacement (.entersWithCounters .self k n)) cond
+
+/-- "Landfall — Whenever a land you control enters, …" -/
+def landfall (e : Effect) (targets : List TargetSpec := []) : Ability :=
+  whenever (.enters (.land &&& .yours)) e targets
+
 /-- An ordinary creature token; see `Token.creature`. -/
 def tok (name : String) (colors : List Color) (ts : List CreatureType) (p t : Int)
     (keywords : List KeywordKind := []) (abilities : List Ability := []) : Face :=
@@ -238,6 +265,13 @@ def damageTo (s : Sel) (n : Amount) : Effect := .damage .self (some s) none n
 def damageAny (n : Amount) (slot : Nat := 0) : Effect :=
   .damage .self (some (.ref (.target slot))) (some (.target slot)) n
 def damageEach (w : Who) (n : Amount) : Effect := .damage .self none (some w) n
+/-- "Put n +1/+1 counters on …" -/
+def grow (s : Sel) (n : Amount := 1) : Effect := .putCounters s .p1p1 n
+/-- "Each opponent loses n life and you gain n life." -/
+def drain (n : Amount) : Effect := .loseLife .opponents n >> .gainLife .you n
+def surveil (n : Amount) : Effect := .surveil n
+/-- the permission in "you may play that card" -/
+def playIt : Permission := { zone := .exile, lands := true }
 /-- "Draw a card, then discard a card." -/
 def loot : Effect := .draw .you 1 >> .discard .you 1
 

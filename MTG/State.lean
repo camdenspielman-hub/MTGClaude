@@ -58,6 +58,8 @@ structure CastInfo where
   paid : List ObjId := []
   /-- exile this instead of putting it anywhere else when it leaves the stack -/
   exileAfter : Bool := false
+  /-- how many instant and sorcery spells its caster had already cast this turn -/
+  earlier : Nat := 0
   deriving Repr, BEq, Inhabited
 
 /-- What a triggered ability remembers about the event that triggered it. -/

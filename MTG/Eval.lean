@@ -103,6 +103,7 @@ def follow (e : Env) (o : ObjId) : ObjId :=
 @[cr "109.5" "608.2k" "607.1" "607.2"]
 def refs (e : Env) : Ref → List ObjId
   | .self => [e.c.source]
+  | .selfCard => [((e.g.obj e.c.source).movedTo).getD e.c.source]
   | .target i => (e.c.targets.getD i []).filterMap fun | .object o => some o | .player _ => none
   | .event => e.c.event.object.toList
   | .eventCard => e.c.event.newObject.toList
@@ -200,6 +201,7 @@ def amount (e : Env) : Amount → Int
   | .playerCounters k w => (e.players w).foldl (fun n p => n + getCount (e.g.player p).counters k) 0
   | .colorsOf r => ((e.refs r).map fun o => (e.chars o).colors.length).headD 0
   | .manaSpent => e.c.cast.manaSpent.length
+  | .spellsBefore r => ((e.refs r).map fun o => (e.g.obj o).cast.earlier).headD 0
   | .colorsSpent => (e.c.cast.manaSpent.eraseDups.filter (· != .colorless)).length
   | .life w => (e.players w).foldl (fun n p => n + (e.g.player p).life) 0
   | .startingLife w => (e.players w).foldl (fun n p => n + (e.g.player p).startingLife) 0

@@ -99,6 +99,8 @@ inductive Ref where
   | self
   /-- everything chosen for the `i`-th instance of the word "target" -/
   | target (i : Nat := 0)
+  /-- "this card", even if it has gone to the graveyard since (400.7f) -/
+  | selfCard
   /-- the object in the trigger event, as it was when the event happened -/
   | event
   /-- the new object that the event's object became, e.g. the card in the graveyard (400.7e) -/
@@ -169,6 +171,8 @@ inductive Amount where
   | playerCounters (k : CounterKind) (w : Who)
   | colorsOf (r : Ref)
   | manaSpent
+  /-- how many instant and sorcery spells its caster had cast before this spell that turn -/
+  | spellsBefore (r : Ref)
   | colorsSpent
   | life (w : Who)
   | startingLife (w : Who)
@@ -371,6 +375,8 @@ structure TargetSpec where
   singleOwner : Bool := false
   /-- "divided as you choose among" -/
   divide : Option Amount := none
+  /-- "other targets": different from everything chosen for earlier instances of "target" -/
+  distinct : Bool := false
   deriving Repr, BEq, Inhabited
 
 /-- Events that triggered abilities watch for. -/
@@ -595,6 +601,8 @@ inductive Effect where
   | times (n : Amount) (e : Effect)
   /-- `w` chooses one of two options -/
   | choose (w : Who) (labelA : String) (a : Effect) (labelB : String) (b : Effect)
+  /-- you choose one of these players, who is `Who.current` while `e` is carried out -/
+  | choosePlayer (w : Who) (e : Effect)
   /-- carry out `e` as though `w` controlled it: "its controller creates …" -/
   | as (w : Who) (e : Effect)
   /-- store the current "it" so that later instructions can refer to it -/
