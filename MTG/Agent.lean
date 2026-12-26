@@ -40,44 +40,48 @@ def riderOf : Effect → ManaRider
 
 /-- Mana abilities `p` could use right now for this purpose. -/
 def sources (e : Env) (p : PlayerId) (pu : Purpose) : List Source :=
+  -- the permanent whose ability is being activated is probably needed for its own cost
+  let busy := e.g.stack.head?.bind fun s => (e.g.obj s).text.map (·.ctx.source)
   (e.activatable p true).flatMap fun (i, a) =>
     let ea := e.ofObj i.key.obj i.granter
     let effect := (a.body.modes.head?.map (·.effect)).getD .skip
     let price := a.cost.foldl (fun n c => match c with
       | .tap => n
       | .mana _ => n + 100
-      | _ => n + 10) (if (e.chars i.key.obj).isCreature then 1 else 0)
+      | _ => n + 10) ((if (e.chars i.key.obj).isCreature then 1 else 0) +
+        if busy == some i.key.obj then 50 else 0)
     let ok := e.mayUse pu { type := .colorless, source := some i.key.obj, rider := riderOf effect }
     if price ≥ 100 || !ok then [] else
     (possibleMana ea effect).map fun mana => { key := i.key, mana, price }
 
 /-- Find sources that, together with the pool, pay for the symbols.  Symbols that few sources can pay
-come first; `budget` bounds the search. -/
+come first; `budget` bounds the search.  Sources with other uses are saved: those that cost more, make
+more colors, or make a color that is scarce. -/
 def solve : Nat → List ManaSymbol → Nat → List ManaUnit → List Source → Option (List Source)
   | 0, _, _, _, _ => none
-  | budget + 1, [], generic, pool, srcs =>
-    if pool.length ≥ generic then some [] else
-    match srcs with
-    | [] => none
-    | s :: rest =>
-      (solve budget [] generic (pool ++ s.mana.map fun m => { type := m })
-        (rest.filter (·.key.obj != s.key.obj))).map (s :: ·)
-  | budget + 1, sym :: syms, generic, pool, srcs =>
-    match pool.find? (·.pays false sym) with
-    | some u => solve budget syms generic (pool.erase u) srcs
-    | none =>
-      let able := srcs.filter fun s => s.mana.any fun m => ({ type := m } : ManaUnit).pays false sym
-      -- prefer the source that is useful for the fewest colors
-      let breadth (s : Source) := (srcs.filter (·.key.obj == s.key.obj)).length
-      let able := able.mergeSort fun a b => a.price * 100 + breadth a ≤ b.price * 100 + breadth b
-      able.head?.bind fun s =>
-        (solve budget (sym :: syms) generic (pool ++ s.mana.map fun m => { type := m })
-          (srcs.filter (·.key.obj != s.key.obj))).map (s :: ·)
+  | budget + 1, syms, generic, pool, srcs =>
+    let score (s : Source) : Nat :=
+      let breadth := (srcs.filter (·.key.obj == s.key.obj)).length
+      let common := if s.mana.contains .colorless then 90 else
+        min 90 (srcs.filter fun t => t.mana.any s.mana.contains).length
+      s.price * 10000 + breadth * 100 + (90 - common)
+    let best (l : List Source) : Option Source :=
+      l.foldl (init := none) fun b s => match b with
+        | some b => if score s < score b then some s else some b
+        | none => some s
+    let use (s : Source) := (solve budget syms generic
+      (pool ++ s.mana.map fun m => { type := m }) (srcs.filter (·.key.obj != s.key.obj))).map (s :: ·)
+    match syms with
+    | [] => if pool.length ≥ generic then some [] else (best srcs).bind use
+    | sym :: rest => match pool.find? (·.pays false sym) with
+      | some u => solve budget rest generic (pool.erase u) srcs
+      | none => (best (srcs.filter fun s =>
+          s.mana.any fun m => ({ type := m } : ManaUnit).pays false sym)).bind use
 
 /-- A plan for paying a plain cost, or `none`. -/
 def planMana (e : Env) (p : PlayerId) (cost : ManaCost) (pu : Purpose) : Option (List Source) :=
   let symbols := cost.filter fun | .generic _ => false | _ => true
-  let srcs := (sources e p pu).mergeSort fun a b => a.price ≤ b.price
+  let srcs := sources e p pu
   let rare := symbols.mergeSort fun a b =>
     let n (s : ManaSymbol) := (srcs.filter fun x =>
       x.mana.any fun m => ({ type := m } : ManaUnit).pays false s).length
@@ -117,6 +121,7 @@ def affordable (g : Game) (p : PlayerId) (a : Action) : Bool :=
         | _ => []
       let mana := (costs ++ extra ++ q.additional).flatMap fun | .mana m => m | _ => []
       let (more, less) := e.costChanges p o
+      let mana := if e.anyManaFor p q o then ManaCost.anyType mana else mana
       (planMana e p (ManaCost.reduce (.generic more :: roughCost mana) less) (.cast o)).isSome
   | .activate k => match (e.activatable p).find? (·.1.key == k) with
     | none => false
@@ -221,6 +226,19 @@ def Choice.describe (g : Game) : Choice → String
     | .turnFaceUp o => s!"turn up {nameOf g o}"
     | .concede => "concede"
 
+/-- A question and the answer it got, for traces. -/
+def Query.describe (g : Game) (q : Query) (a : Option (List Nat)) : String :=
+  let shown (l : List String) := ", ".intercalate l
+  match q with
+  | .choose who why opts lo hi =>
+    let names := opts.map (Choice.describe g)
+    let answer := match a with
+      | some l => shown (l.map fun i => names.getD i "?")
+      | none => "default"
+    s!"P{who} {reprStr why} ({lo}–{hi}) [{shown names}] → {answer}"
+  | .number who why lo hi => s!"P{who} {reprStr why} ({lo}–{hi}) → {a}"
+  | _ => "random"
+
 /-- A simple linear congruential generator. -/
 def lcg (s : Nat) : Nat := (s * 6364136223846793005 + 1442695040888963407) % 2 ^ 64
 
@@ -233,7 +251,13 @@ def Script.core (g : Game) (q : Query) (st : Script) : Option (List Nat) × Scri
       | none => pickAll left ls opts
   match q with
   | .choose who why opts _ _ =>
-    let queue := (st.lines[who]?).getD []
+    -- lines that only wait are dropped as soon as what they wait for has happened
+    let waited : Say → Bool := fun
+      | .resolve => (why matches .priority) && g.stack.isEmpty
+      | .wait s mine => g.step == s && (!mine || g.active == who)
+      | _ => false
+    let queue := ((st.lines[who]?).getD []).dropWhile waited
+    let st := { st with lines := st.lines.set who queue }
     let pop (l : List Nat) (rest : List Say) :=
       (some l, { st with lines := st.lines.set who rest })
     match why with
@@ -258,17 +282,19 @@ def Script.core (g : Game) (q : Query) (st : Script) : Option (List Nat) × Scri
             if nameOf g key.obj == n && !mana then some i else none
           | _ => none
         act idx[k]? rest
-      | .resolve :: rest => if g.stack.isEmpty then
-          -- look at the next line right away
-          (some [0], { st with lines := st.lines.set who rest }) else (some [0], st)
-      | .wait s mine :: rest =>
-        if g.step == s && (!mine || g.active == who) then
-          (some [0], { st with lines := st.lines.set who rest }) else (some [0], st)
       | _ => (some [0], st)
     | .attackers => match queue with
       | .attack ns :: rest =>
-        pop (pickAll (List.range opts.length) ns
-          (opts.map fun | .attack a _ => nameOf g a | _ => "").toArray) rest
+        let names := (opts.map fun | .attack a _ => nameOf g a | _ => "").toArray
+        let full := (opts.map (Choice.describe g)).toArray
+        -- "Bear" attacks the first possible defender; "Bear attacks Kaito" is explicit
+        let picks := ns.foldl (init := ([] : List Nat)) fun acc n =>
+          let free := (List.range opts.length).filter fun i => !acc.any fun j =>
+            j == i || (match opts[i]?, opts[j]? with
+              | some (.attack a _), some (.attack b _) => a == b
+              | _, _ => false)
+          acc ++ ((free.find? fun i => names[i]? == some n || full[i]? == some n).toList)
+        pop picks rest
       | _ => (some [], st)
     | .blockers => match queue with
       | .block ps :: rest =>
@@ -277,11 +303,19 @@ def Script.core (g : Game) (q : Query) (st : Script) : Option (List Nat) × Scri
       | _ => (some [], st)
     | _ => match payAnswer g q with
       | some l => (some l, st)
-      | none => match queue with
-        | .pick ns :: rest => pop (pickAll (List.range opts.length) ns
-            (opts.map (Choice.describe g)).toArray) rest
-        | .yes :: rest => pop [1] rest
-        | .no :: rest => pop [0] rest
+      | none =>
+        -- a line that doesn't fit the question stays, and the question gets its default answer
+        let labels := (opts.map (Choice.describe g)).toArray
+        match queue with
+        | .pick ns :: rest => match pickAll (List.range opts.length) ns labels with
+          | [] => if ns.isEmpty then pop [] rest else (none, st)
+          | l => pop l rest
+        | .yes :: rest => match opts.idxOf? .yes with
+          | some i => pop [i] rest
+          | none => (none, st)
+        | .no :: rest => match opts.idxOf? .no with
+          | some i => pop [i] rest
+          | none => (none, st)
         | _ => (none, st)
   | .number who _ _ _ => match (st.lines[who]?).getD [] with
     | .num n :: rest => (some [n], { st with lines := st.lines.set who rest })

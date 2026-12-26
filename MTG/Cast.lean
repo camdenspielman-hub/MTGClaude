@@ -320,6 +320,10 @@ def gatherMana (act : ManaActivator) (who : PlayerId) (cost : ManaCost) : Nat �
     | [k] => act who k; gatherMana act who cost fuel
     | _ => return
 
+/-- The cost with every requirement on the type of mana dropped. -/
+def ManaCost.anyType (m : ManaCost) : ManaCost :=
+  m.map fun | .colored _ | .colorless => .generic 1 | s => s
+
 /-- Spend mana from the pool on a plain cost.  The player chooses among different kinds of mana, but is
 only offered choices that leave the rest of the cost payable. -/
 @[cr "118.3" "118.3a" "601.2h" "106.4" "106.6"]
@@ -522,9 +526,7 @@ def payAll (act : ManaActivator) (who : PlayerId) (c : Ctx) (costs : List Cost) 
   let m ← match pu with | .cast o => payWithHelp who o m | _ => pure m
   let mut paid : Payment := {}
   if m.manaValue > 0 then
-    let pool := ((← get).player who).mana
-    let _ := pool
-    gatherMana act who m 100
+    gatherMana act who (if anyType then m.anyType else m) 100
     paid := { paid with mana := ← spendMana who m pu anyType }
   if life > 0 then let _ ← payOther who c (.life life)
   let isLast : Cost → Bool | .sacrificeSelf | .exileSelf | .discardSelf => true | _ => false
@@ -638,6 +640,13 @@ def Env.costChanges (e : Env) (p : PlayerId) (s : ObjId) : Nat × Nat :=
     | .more n => (more + ec.nat n, less)
     | .less n => (more, less + ec.nat n)
 
+/-- May `who` spend mana as though it were mana of any type for this? -/
+@[cr "609.4" "609.4b"]
+def Env.anyManaFor (e : Env) (who : PlayerId) (q : Permission) (o : ObjId) : Bool :=
+  q.anyMana || (e.playerQualities who).any fun (x, cx) => match x with
+    | .anyManaFor h => (e.withCtx cx).sat h o
+    | _ => false
+
 /-- Cast a card (601.2).  The steps follow the rule: put it on the stack (a); choose modes, costs and X
 (b); targets (c); divisions (d); determine the total cost (f); activate mana abilities (g); pay (h).
 Then it has been cast (i). -/
@@ -711,10 +720,7 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
   require (!banned) "can't cast this"
   -- (f)–(h) costs
   let (more, less) := e.costChanges who s
-  let anyMana := q.anyMana || (e.playerQualities who).any fun (x, cx) => match x with
-    | .anyManaFor h => (e.withCtx cx).sat h s
-    | _ => false
-  let paid ← payAll act who (ctx info) costs (.cast s) (more + tax) less anyMana
+  let paid ← payAll act who (ctx info) costs (.cast s) (more + tax) less (e.anyManaFor who q s)
   info := { info with manaSpent := paid.mana.map (·.type), paid := paid.objs }
   setInfo info
   -- (i) the spell has been cast

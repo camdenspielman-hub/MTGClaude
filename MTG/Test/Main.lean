@@ -1,35 +1,64 @@
-import MTG.Test.Harness
-open MTG MTG.Test MTG.Cards
+import MTG.Test.Foundations
+import MTG.Test.EveryCard
 
-def bolt : Card := card "Bolt" (mana! "{R}") (types! "Instant") [spell (damageAny 3) [anyTarget]]
-def growth : Card := card "Growth" (mana! "{G}") (types! "Instant") [spell (pump T 3 3) [tgt .creature]]
+/-!
+# The test driver
 
-def basics : List Test := [
-  { name := "bolt a player"
-    result := fun _ => runScript (position [{ field := [mountain], hand := [bolt] }, {}])
-      [[.cast "Bolt", .pick ["player 1"]]]
-    checks := fun r => [("life", r.life 1 == 17), ("graveyard", r.count .graveyard "Bolt" == 1),
-      ("land tapped", r.tapped "Mountain")] },
-  { name := "growth saves a bolted bear"
-    result := fun _ => runScript (position [{ field := [mountain], hand := [bolt] },
-        { field := [bear, forest], hand := [growth] }])
-      [[.cast "Bolt", .pick ["Bear"]], [.cast "Growth", .pick ["Bear"]]]
-    checks := fun r => [("size", r.pt "Bear" == some (5, 5)), ("alive", r.count .battlefield "Bear" == 1)] },
-  { name := "bolt kills a bear"
-    result := fun _ => runScript (position [{ field := [mountain], hand := [bolt] }, { field := [bear] }])
-      [[.cast "Bolt", .pick ["Bear"]]]
-    checks := fun r => [("dead", r.count .graveyard "Bear" == 1)] },
-  { name := "attack and next turn"
-    result := fun _ => runScript (position [{ field := [bear] }, {}])
-      [[.attack ["Bear"]], [.wait .main1 true]]
-    checks := fun r => [("life", r.life 1 == 18), ("turn", r.game.turn == 6), ("drew", r.handSize 1 == 1)] },
-  { name := "cast a creature"
-    result := fun _ => runScript (position [{ field := [forest, forest], hand := [bear, forest] }, {}])
-      [[.play "Forest", .cast "Bear"]]
-    checks := fun r => [("bear", r.count .battlefield "Bear" == 1), ("hand", r.handSize 0 == 0)] } ]
+* `lake test` runs every scenario and a few random games;
+* `lake test -- cards PART PARTS` plays each Foundations card once (one part of the list);
+* `lake test -- trace NAME` prints every question and answer of one scenario;
+* `lake test -- fuzz FIRST COUNT [PLAYERS]` plays random games with the given seeds.
+-/
 
-def main : IO UInt32 := do
+open MTG.Test
+
+def scenarios (names : List String) : IO Bool := do
+  let all := ruleTests ++ cardTests
+  let chosen := if names.isEmpty then all else all.filter fun t => names.contains t.name
   let mut ok := 0
-  for t in basics do if ← t.run then ok := ok + 1
-  IO.println s!"{ok}/{basics.length} passed"
-  return if ok == basics.length then 0 else 1
+  for t in chosen do if ← t.run then ok := ok + 1
+  IO.println s!"{ok}/{chosen.length} scenarios passed"
+  return ok == chosen.length
+
+def fuzz (first count players : Nat) (commander : Bool) : IO Bool := do
+  let mut bad := 0
+  let mut steps := 0
+  let mut finished := 0
+  let mut seen : List String := []
+  for seed in List.range' first count do
+    let r := fuzzGame seed players (commander := commander)
+    steps := steps + r.steps
+    if r.outcome.isSome then finished := finished + 1
+    seen := (seen ++ r.seen).eraseDups
+    if !r.problems.isEmpty then
+      bad := bad + 1
+      IO.println s!"seed {seed}: {r.problems}\n{({ game := r.last, left := [] } : Result).describe}"
+  IO.println s!"{count} random games ({finished} finished), {steps} steps, {bad} with problems, {
+    seen.length} different cards on the stack or battlefield"
+  return bad == 0
+
+def cards (part parts : Nat) : IO Bool := do
+  let bad := everyCard part parts
+  for (n, ps) in bad do IO.println s!"{n}: {ps}"
+  IO.println s!"cards, part {part + 1} of {parts}: {bad.length} with problems"
+  return bad.isEmpty
+
+def checker : IO Bool := do
+  for (n, ok) in corrupted do if !ok then IO.println s!"FAIL invariant checker: {n}"
+  return corrupted.all (·.2)
+
+def main (args : List String) : IO UInt32 := do
+  let ok ← match args with
+    | "fuzz" :: a :: b :: rest =>
+      fuzz (a.toNat?.getD 0) (b.toNat?.getD 10) ((rest.head?.bind (·.toNat?)).getD 2)
+        (rest.contains "commander")
+    | "trace" :: names => do
+      for t in ruleTests ++ cardTests do if names.contains t.name then t.trace
+      pure true
+    | ["cards", a, b] => cards (a.toNat?.getD 0) (b.toNat?.getD 1)
+    | [] => do
+      let a := (← scenarios []) && (← checker) && (← cards 0 1)
+      let b ← fuzz 0 5 2 false
+      pure (a && b)
+    | names => scenarios names
+  return if ok then 0 else 1

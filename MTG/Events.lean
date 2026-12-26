@@ -458,9 +458,8 @@ def replaceMove (e : Env) : Nat → List (Nat × Nat × Nat) → Move → M Move
         { m with dest := insteadTo, atBottom := pos == .bottom, shuffle := pos == .shuffled
                  under := none }
     | none =>
-      if ob.isCommander && (m.dest == .hand || m.dest == .library)
-          && (← yesNo owner .commandZone) then
-        return { m with dest := .command }
+      if ob.isCommander && (m.dest == .hand || m.dest == .library) then
+        if ← yesNo owner .commandZone then return { m with dest := .command }
       if m.dest == .battlefield then replaceEntering 64 [] m else return m
 
 /-- Shuffle a player's library (701.24). -/

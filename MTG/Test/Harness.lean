@@ -41,7 +41,8 @@ def position (sides : List Side) (format : Format := {}) : Game :=
       (g.newObj fun id => { id, owner := p, controller := p, zone := z, card, timestamp := id
                             heldBy := p, sick := false }).1
     let filler := List.replicate (20 - s.library.length) (basic "Wastes" .plains)
-    put .library (s.library ++ filler) (put .graveyard s.graveyard (put .hand s.hand
+    -- the first card listed ends up on top
+    put .library (s.library ++ filler).reverse (put .graveyard s.graveyard (put .hand s.hand
       (put .battlefield s.field g)))
   { g with turn := 5, step := .main1, upcoming := turnSteps.drop 3, stage := .settle 0, clock := 1000 }
 
@@ -101,8 +102,28 @@ def Result.won (r : Result) (p : PlayerId) : Bool := r.game.outcome == some (.wi
 
 structure Test where
   name : String
-  result : Unit → Result
+  start : Unit → Game
+  script : List (List Say)
   checks : Result → List (String × Bool)
+
+def Test.result (t : Test) : Result := runScript (t.start ()) t.script
+
+/-- Print every question that came up in a scenario, and its answer. -/
+def Test.trace (t : Test) (fuel : Nat := 400) : IO Unit := do
+  let mut g := t.start ()
+  let mut st : Script := { lines := t.script ++ List.replicate (g.numPlayers - t.script.length) [] }
+  for _ in List.range fuel do
+    if g.stage == .over || (st.lines.all (·.isEmpty) && g.stack.isEmpty) then break
+    let agent : Prog.Agent Game (Script × List String) := fun g q (s, l) =>
+      let (a, s') := Script.agent g q s
+      (a, (s', l ++ [q.describe g (Script.core g q s).1]))
+    IO.println s!"-- turn {g.turn} {reprStr g.step} {reprStr g.stage}"
+    let (r, (s, l)) := g.tick.run agent (st, [])
+    for x in l do IO.println s!"  {x}"
+    st := s
+    match r with
+    | .ok g' => g := g'
+    | .error e => IO.println s!"stopped: {reprStr e}"; break
 
 /-- Describe the position, for failed tests. -/
 def Result.describe (r : Result) : String :=
@@ -120,7 +141,7 @@ def Result.describe (r : Result) : String :=
     reprStr r.left}\n" ++ "\n".intercalate ((List.range g.numPlayers).map side)
 
 def Test.run (t : Test) : IO Bool := do
-  let r := t.result ()
+  let r := t.result
   let mut bad := (t.checks r).filterMap fun (n, ok) => if ok then none else some n
   if let some e := r.error then bad := bad ++ [e]
   if r.left.any (!·.isEmpty) then bad := bad ++ ["script not finished"]
