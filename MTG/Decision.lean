@@ -44,6 +44,8 @@ inductive Action where
   | turnFaceUp (o : ObjId)
   /-- exile a card from hand with suspend, foretell or plot -/
   | setAside (o : ObjId) (method : Nat)
+  /-- pay to unlock the left or the right door of a Room (709.5e) -/
+  | unlock (o : ObjId) (right : Bool)
   | concede
   deriving DecidableEq, Repr, Inhabited
 

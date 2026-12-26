@@ -353,6 +353,14 @@ def level (lo : Nat) (hi : Option Nat) (p t : Int) (as : List Ability := []) : A
       | some h => .cmp n .ge lo &&& .cmp n .le h
       | none => .cmp n .ge lo)
 
+/-- "{`n`+} [abilities]", with power and toughness if the station symbol has them. -/
+@[cr "722.2" "722.2a" "722.2b" "722.2c" "107.17"]
+def stationed (n : Nat) (as : List Ability) (pt : Option (Int × Int) := none) : Ability :=
+  .static (.modifySelf ((match pt with
+      | some (p, t) => [Mod.addTypes [.creature], .setPT (some (.lit p)) (some (.lit t))]
+      | none => []) ++ as.map .addAbility))
+    (.cmp (.counters (.named "charge") .self) .ge n)
+
 private def classTag (n : Nat) : String := s!"level {n}"
 
 /-- A class level bar: "[cost]: Level `n` — [abilities]". -/
@@ -425,6 +433,18 @@ def haunt (e : Effect) (targets : List TargetSpec := []) : List Ability := [
                  [{ filter := some (.type .creature) }] }]
 
 end Ability
+
+namespace Filter
+
+@[cr "700.12" "700.12a"]
+def outlaw : Filter := .subtype (.creature .assassin) ||| .subtype (.creature .mercenary) |||
+  .subtype (.creature .pirate) ||| .subtype (.creature .rogue) ||| .subtype (.creature .warlock)
+
+@[cr "700.16"]
+def worthy : Filter := .type .creature &&& .supertype .legendary &&&
+  ~~~(.subtype (.creature .villain)) &&& (.color .red ||| .color .white)
+
+end Filter
 
 namespace Token
 

@@ -89,7 +89,7 @@ inductive Stat where
 @[cr "608.2i"]
 inductive TurnStat where
   | lifeGained | lifeGainEvents | lifeLost | cardsDrawn | spellsCast | instantsAndSorceriesCast
-  | landsPlayed | attackers | descended | damageTaken | dilemmas
+  | landsPlayed | attackers | descended | damageTaken | dilemmas | crimes | manaOnSpells
   deriving DecidableEq, Repr, Inhabited
 
 /-- Noun phrases in card text that pick out particular objects. -/
@@ -121,6 +121,8 @@ inductive Ref where
   | linked
   /-- objects used to pay the cost: "the sacrificed creature" -/
   | paid
+  /-- the creature this one is paired with (702.95) -/
+  | partner
   deriving DecidableEq, Repr, Inhabited
 
 /-- Noun phrases that pick out players. -/
@@ -256,6 +258,10 @@ inductive Filter where
   /-- hasn't been under its controller's control since their turn began, and doesn't have haste -/
   | sick
   | faceDown
+  /-- paired with another creature (702.95) -/
+  | paired
+  /-- has a counter, is equipped, or is enchanted by an Aura its controller controls (700.9) -/
+  | modified
   | attachedTo (r : Ref)
   | stat (s : Stat) (c : Cmp) (n : Amount)
   | counter (k : CounterKind)
@@ -368,6 +374,8 @@ inductive Cost where
   | putCountersOnOne (k : CounterKind) (n : Nat) (f : Filter)
   /-- this won't untap during your next untap step (701.43) -/
   | exertSelf
+  /-- reveal a matching card from your hand or choose a matching permanent you control (701.4) -/
+  | behold (f : Filter)
   /-- `a` or `b`, chosen as the cost is announced -/
   | either (a b : Cost)
   | both (a b : Cost)
@@ -453,6 +461,15 @@ inductive Trigger where
   | turnedFaceUp (f : Filter)
   | playsLand (w : Who)
   | losesGame (w : Who)
+  /-- "When you unlock this door", for the left or the right door of this Room (709.5h) -/
+  | unlocks (right : Bool)
+  /-- "Whenever you fully unlock a Room" (709.5i) -/
+  | fullyUnlocks (w : Who)
+  | mutates (f : Filter)
+  /-- commits a crime (700.13) -/
+  | commitsCrime (w : Who)
+  /-- "Whenever you expend `n`" (700.14) -/
+  | expends (w : Who) (n : Nat)
   /-- a state trigger (603.8) -/
   | state (c : Cond)
   /-- a chapter ability of a Saga (715.2) -/
@@ -496,6 +513,8 @@ inductive PlayerQuality where
   | cantDraw
   | lookAtTop
   | anyManaFor (f : Filter)
+  /-- skips this step; skipping the beginning of combat step skips the whole combat phase -/
+  | skips (s : Step)
   deriving Repr, BEq, Inhabited
 
 @[cr "601.2f" "118.7"]
@@ -540,6 +559,8 @@ structure Permission where
   cond : Cond := .always
   /-- only during your main phase while the stack is empty, even for an instant (702.170d) -/
   sorcerySpeed : Bool := false
+  /-- cast both halves of a split card (702.102) -/
+  fused : Bool := false
   deriving Repr, BEq, Inhabited
 
 @[cr "611.2a" "611.2b" "500.5" "514.2"]
@@ -720,6 +741,16 @@ inductive Effect where
   | tap (s : Sel)
   | untap (s : Sel)
   | attach (what : Ref) (to : Ref)
+  /-- pair two creatures you control (702.95) -/
+  | pair (a b : Ref)
+  /-- exile `a` and the first of `b`, which you own and control, then put them onto the battlefield as
+  one permanent: the back face of `a` (701.42) -/
+  | meld (a : Ref) (b : Sel)
+  /-- unlock a door of each of these Rooms (709.5f) -/
+  | unlockDoor (s : Sel)
+  | exchangeControl (a b : Ref)
+  /-- you and this player exchange life totals (701.12c) -/
+  | exchangeLife (w : Who)
   | regenerate (s : Sel)
   | transform (s : Sel)
   | removeFromCombat (s : Sel)
@@ -735,6 +766,14 @@ inductive Effect where
   /-- these creatures block this attacker this turn if able -/
   | mustBlock (s : Sel) (attacker : Ref)
   | playerDesignate (w : Who) (tag : String)
+  /-- you control this player during their next turn (724) -/
+  | controlNextTurn (w : Who)
+  /-- skips the next occurrence of this step, or the whole combat phase for the first step of it -/
+  | skipNext (w : Who) (s : Step)
+  | skipTurn (w : Who)
+  /-- venture into the dungeon, or into the dungeon with this name (701.49) -/
+  | venture (into : Option String)
+  | takeInitiative (w : Who)
   /- continuous and delayed effects -/
   | modify (s : Sel) (mods : List Mod) (d : Duration := .endOfTurn)
   /-- "creatures you control get …" applies to a set fixed on resolution (611.2c); this one instead
@@ -768,6 +807,8 @@ inductive Effect where
   | extraTurn (w : Who)
   | extraCombat (withMain : Bool)
   | endTheTurn
+  /-- end the combat phase (725.2) -/
+  | endCombat
   /-- each player votes for one of two things; what happens depends on which gets more votes, and a tie
   counts for the second (701.38) -/
   | vote (labelA : String) (a : Effect) (labelB : String) (b : Effect)
@@ -861,6 +902,8 @@ inductive Replacement where
   /-- you may have it enter with counters; if you don't, it gets `otherwise` -/
   | mayEnterWithCounters (k : CounterKind) (n : Amount) (otherwise : List Mod)
   | asEnters (c : AsEnters)
+  /-- enters with a designation, such as "prepared" -/
+  | entersDesignated (tag : String)
   | entersAsCopy (f : Filter) (mods : List Mod)
   /-- as it enters, sacrifice any number of these; `n` +1/+1 counters for each (702.82) -/
   | devour (f : Filter) (n : Nat)
@@ -918,6 +961,16 @@ inductive Static where
   while it's exiled its owner may cast it as `later` says (702.62, 702.143, 702.170) -/
   | setAside (name : String) (cost : List Cost) (when : SetAsideTiming)
       (counters : List (CounterKind × Nat)) (later : Option Permission)
+  /-- creatures matching `f` can't attack (you, if `onlyYou`) unless their controller pays this for each
+  of them (508.1h) -/
+  | attackCost (f : Filter) (onlyYou : Bool) (cs : List Cost)
+  /-- … and the same for blocking (509.1d) -/
+  | blockCost (f : Filter) (cs : List Cost)
+  /-- if `cause` causes a triggered ability of a permanent you control matching `f` to trigger, it
+  triggers an additional time (603.2d) -/
+  | extraTrigger (cause : Trigger) (f : Filter)
+  /-- damage from these sources can't be prevented (615.12) -/
+  | cantPrevent (f : Filter)
   /-- you may begin the game with this on the battlefield (103.6a) -/
   | beginOnBattlefield
   /-- a deck can have any number of this card -/
@@ -1000,6 +1053,12 @@ inductive Layout where
   | flip
   /-- the "back" is the card cast for its prototype cost: a smaller version of itself (719) -/
   | prototype
+  /-- a split card that becomes a permanent whose halves are unlocked separately (709.5) -/
+  | room
+  /-- the back face is the permanent that this card and its counterpart meld into (713) -/
+  | meld
+  /-- the "back" is the prepare spell (723) -/
+  | preparation
   deriving DecidableEq, Repr, Inhabited
 
 /-- A Magic card (108). -/
@@ -1011,6 +1070,31 @@ structure Card where
   deriving Inhabited
 
 def Card.name (c : Card) : String := c.front.name
+
+private def TypeLine.union (a b : TypeLine) : TypeLine :=
+  { supertypes := (a.supertypes ++ b.supertypes).eraseDups, types := (a.types ++ b.types).eraseDups
+    subtypes := (a.subtypes ++ b.subtypes).eraseDups }
+
+/-- The characteristics of both halves of a split card together. -/
+@[cr "709.4" "709.4a" "709.4b" "709.4c" "709.4d" "702.102b" "202.3d"]
+def Face.combine (a b : Face) : Face :=
+  { name := s!"{a.name} // {b.name}", line := a.line.union b.line
+    manaCost := match a.manaCost, b.manaCost with
+      | some m, some n => some (m ++ n)
+      | m, n => m.orElse fun _ => n
+    colorIndicator := (a.colorIndicator ++ b.colorIndicator).eraseDups
+    abilities := a.abilities ++ b.abilities }
+
+/-- A Room on the battlefield has only the name, mana cost and abilities of its unlocked halves.  The
+abilities of a locked left half keep their places, so that those of the right half stay the same. -/
+@[cr "709.5" "709.5a"]
+def Face.room (a b : Face) (left right : Bool) : Face :=
+  let locked := a.abilities.map fun _ => Ability.static (.modifySelf [])
+  match left, right with
+  | true, true => { a.combine b with line := a.line }
+  | true, false => a
+  | false, true => { b with line := a.line, abilities := locked ++ b.abilities }
+  | false, false => { line := a.line }
 
 /-! ## Shorthand used by card definitions -/
 

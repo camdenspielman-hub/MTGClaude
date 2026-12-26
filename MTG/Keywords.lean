@@ -45,7 +45,7 @@ private def germ (t : Face) : Ability :=
      "702.45a" "702.46a" "702.48a" "702.49a" "702.49b" "702.49d" "702.59a" "702.60a" "702.62a"
      "702.64a" "702.68a" "702.69a" "702.71a" "702.72a" "702.72b" "702.72c" "702.75a" "702.76a"
      "702.103a" "702.103b" "702.105a" "702.116a" "702.117a" "702.119b" "702.141a" "702.143c"
-     "702.144a" "702.154a" "702.162a" "702.170d" "702.173a" "702.188a" "702.190a" "702.196a"]
+     "702.144a" "702.154a" "702.162a" "702.170d" "702.173a" "702.188a" "702.190a" "702.196a" "702.95a" "702.95b" "702.140a"]
 def expand (k : Keyword) : List Ability :=
   let n : Amount := k.n
   match k.kind with
@@ -89,6 +89,10 @@ def expand (k : Keyword) : List Ability :=
       { zone := .graveyard, exileAfter := true }]
   | .mayhem => [casting k.cost "mayhem" { zone := .graveyard }]
   | .overload | .cleave | .awaken => [casting k.cost "alternative text"]
+  | .mutate => [casting k.cost "mutating",
+      .static (.modifySelf [.addAbility (.spell (Body.of .skip [{
+          filter := some (creature &&& ~~~(.subtype (.creature .human)) &&& .ownedBy .you) }]))])
+        (.paid "mutating") [.stack]]
   | .surge => [casting k.cost "surged" { cond := .cmp (.thisTurn .spellsCast .you) .ge 1 }]
   | .prowl => [casting k.cost "prowl" { cond := .cmp (.count (.all .battlefield
       (yours &&& .hitPlayerThisTurn &&& .sharesTypeWith .self))) .ge 1 }]
@@ -275,6 +279,12 @@ def expand (k : Keyword) : List Ability :=
         .cmp .eventAmount .gt (.least .toughness (.ref .self)))]
   | .exploit => [when (.enters self) (Effect.may (.sacrifice .you 1 creature))]
   | .graft => [.static (.replacement (.entersWithCounters self .p1p1 n))]
+  | .soulbond =>
+    let other : Filter := creature &&& yours &&& ~~~self &&& ~~~.paired
+    [when (.enters self) (.chooseObjects .you .battlefield other 0 1 >> .pair .self .it)
+        (cond := ~~~(.isA .self .paired) &&& .cmp (.count (.all .battlefield other)) .ge 1),
+      when (.enters (creature &&& yours &&& ~~~self)) (Effect.may (.pair .self .event))
+        (cond := ~~~(.isA .self .paired) &&& .isA .event (~~~.paired))]
   | .recover => [when (.dies (creature &&& .ownedBy .you))
       (.mayPay .you k.cost (.toHand (.ref .self)) (.exile (.ref .self))) (zones := [.graveyard])]
   | .hideaway => [when (.enters self)

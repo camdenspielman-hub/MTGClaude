@@ -185,6 +185,12 @@ structure Obj where
   usedModes : List (AbilityKey × Nat) := []
   regenerationShields : Nat := 0
   isCommander : Bool := false
+  /-- the creature this is paired with (702.95) -/
+  pairedWith : Option ObjId := none
+  /-- the other cards that represent this permanent, if it is merged or melded (731, 713) -/
+  components : List ObjId := []
+  /-- the room of a dungeon card its owner is in (309.4) -/
+  room : Nat := 0
   /-- the object this became when it changed zones -/
   movedTo : Option ObjId := none
   /-- its characteristics as it last existed in its zone -/
@@ -232,6 +238,8 @@ structure TurnStats where
   descended : Nat := 0
   damageTaken : Nat := 0
   dilemmas : Nat := 0
+  crimes : Nat := 0
+  manaOnSpells : Nat := 0
   deriving Repr, BEq, Inhabited, DecidableEq
 
 @[cr "102.1" "119.1" "402.1" "106.4"]
@@ -255,6 +263,11 @@ structure Player where
   commanderDamage : List ((PlayerId × String) × Nat) := []
   /-- how many times this player has cast each commander from the command zone -/
   commanderCasts : List (String × Nat) := []
+  /-- steps this player will skip the next time they come (614.10) -/
+  skips : List Step := []
+  skipTurns : Nat := 0
+  /-- who will control this player during their next turn (724.1) -/
+  nextController : Option PlayerId := none
   deriving Repr, BEq, Inhabited
 
 /-! ## Combat -/
@@ -309,6 +322,12 @@ inductive Fact where
   | playedLand (p : PlayerId) (o : ObjId)
   | lostGame (p : PlayerId)
   | createdToken (p : PlayerId) (o : ObjId)
+  /-- a door of a Room was unlocked; `full` if that was the last locked one -/
+  | unlocked (p : PlayerId) (o : ObjId) (right full : Bool)
+  | mutated (o : ObjId)
+  | crime (p : PlayerId)
+  /-- the mana this player has spent on spells this turn went from `before` to `after` -/
+  | spentOnSpells (p : PlayerId) (before after : Nat)
   deriving Repr, BEq, Inhabited, DecidableEq
 
 /-- A triggered ability that has triggered but isn't on the stack yet (603.3). -/
@@ -371,6 +390,10 @@ structure Game where
   /-- the rest of this turn -/
   upcoming : List Step := []
   extraTurns : List PlayerId := []
+  /-- whose turn it was last, not counting extra turns -/
+  regularTurn : PlayerId := 0
+  /-- during this turn, the choices of the first player are made by the second (724) -/
+  control : Option (PlayerId × PlayerId) := none
   stage : Stage := .setup 0
   combat : Combat := {}
   lasting : List Lasting := []
@@ -417,9 +440,18 @@ def faceDownFace (ward : Bool := false) : Face :=
     abilities := if ward then [.keyword { kind := .ward, cost := [.mana [.generic 2]] }] else [] }
 
 /-- The face whose characteristics are in use, before copy effects. -/
-@[cr "709.4" "712.8" "712.8a" "715.4"]
+@[cr "709.3b" "709.4" "709.5" "709.5c" "712.6" "712.6a" "712.6c" "712.6d" "712.6e" "712.8" "712.8a" "715.4"
+     "716.3b" "716.4" "721.3b" "721.4" "723.4"]
 def printedFace (o : Obj) : Face :=
-  if o.back then o.card.back.getD o.card.front else o.card.front
+  let face := if o.back then o.card.back.getD o.card.front else o.card.front
+  match o.card.layout, o.card.back with
+  | .split, some b => if o.zone == .stack then face else o.card.front.combine b
+  | .room, some b =>
+    if o.zone == .stack then face
+    else if o.zone == .battlefield then o.card.front.room b
+      (o.designations.contains "left unlocked") (o.designations.contains "right unlocked")
+    else o.card.front.combine b
+  | _, _ => face
 
 /-- Copiable values: printed values as modified by copy effects and face-down status (707.2). -/
 @[cr "707.2" "707.3" "613.2" "613.2a" "613.2b" "613.2c"]
@@ -451,6 +483,13 @@ def modifyPlayer (g : Game) (p : PlayerId) (f : Player → Player) : Game :=
   { g with players := g.players.modify p f }
 
 def numPlayers (g : Game) : Nat := g.players.size
+
+/-- Who makes the choices of this player: someone else while they are being controlled (724). -/
+@[cr "724.1" "724.3" "724.5" "724.5a" "724.8" "724.9"]
+def decider (g : Game) (p : PlayerId) : PlayerId :=
+  match g.control with
+  | some (q, by_) => if p == q then by_ else p
+  | none => p
 
 /-- Players still in the game. -/
 def livingPlayers (g : Game) : List PlayerId :=

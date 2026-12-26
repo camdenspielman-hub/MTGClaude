@@ -110,7 +110,14 @@ def checkSBA : M Bool := do
       && (g.obj o).counter .lore ≥ c.finalChapter && !g.hasUnfinishedTrigger o && !dying.contains o
   -- tokens and copies where they can't exist
   let ghosts := (g.zone .graveyard ++ g.zone .hand ++ g.zone .library ++ g.exile ++ g.command).filter
-    fun o => (g.obj o).kind == .token || (g.obj o).kind == .copy
+    fun o => let ob := g.obj o
+      (ob.kind == .token || ob.kind == .copy) &&
+        -- the copy of a prepare spell stays while its permanent is prepared (723.3c)
+        !(ob.kind == .copy && ob.zone == .exile && ob.exiledBy.any fun x =>
+          (g.obj x).live && (g.obj x).designations.contains "prepared")
+  let finished := g.command.filter fun o => match Dungeon.ofCard (g.obj o).card with
+    | some d => ((d.rooms[(g.obj o).room]?).map (·.next)).getD [] == [] && !g.hasUnfinishedTrigger o
+    | none => false
   let loose := e.sbaUnattach
   -- a bestowed Aura that isn't attached to anything legal is a creature again
   let fallen := field.filter fun o => (g.obj o).cast.tags.contains "bestowed" && (e.chars o).isAura
@@ -127,6 +134,7 @@ def checkSBA : M Bool := do
   for o in loose do modify fun g => g.modifyObj o fun ob => { ob with attachedTo := none }
   for o in fallen do modify fun g => g.modifyObj o fun ob => ob.unbestow
   for o in ghosts do cease o
+  for o in finished do completeDungeon o
   let moves : List Move :=
     dying.map (fun o => { obj := o, dest := .graveyard, cause := .rule }) ++
     dead.map (fun o => { obj := o, dest := .graveyard, cause := .destroy }) ++
@@ -170,7 +178,7 @@ def checkSBA : M Bool := do
       putPlayerCounters p (.named "speed") 1
       other := true
   return other || !losers.isEmpty || !moves.isEmpty || saved || !ghosts.isEmpty || !loose.isEmpty
-    || !opposed.isEmpty || !fallen.isEmpty
+    || !opposed.isEmpty || !fallen.isEmpty || !finished.isEmpty
 
 /-! ## Putting triggered abilities on the stack -/
 
@@ -204,7 +212,7 @@ def noticeStates : M Unit := do
 
 /-- Notice changes of control: a creature that changes controllers is summoning sick again and leaves
 combat.  Effects that last only while their source remains end here too. -/
-@[cr "302.6" "506.4" "611.2b" "702.145b" "702.145c" "702.145d" "702.145e" "702.145f" "702.145g"]
+@[cr "702.95e" "723.3" "723.3a" "723.3c" "302.6" "506.4" "611.2b" "702.145b" "702.145c" "702.145d" "702.145e" "702.145f" "702.145g"]
 def noteChanges : M Unit := do
   let e := (← get).env
   for o in e.g.battlefield do
@@ -219,6 +227,25 @@ def noteChanges : M Unit := do
     for b in a.blockers do if !(e.chars b).isCreature then removeFromCombat b
   modify fun g => { g with lasting := g.lasting.filter fun l =>
     l.duration != .whileSourceRemains || (g.obj l.ctx.source).live }
+  -- creatures stop being paired if either isn't a creature you control any more (702.95e)
+  for o in e.g.battlefield do
+    if let some x := (e.g.obj o).pairedWith then
+      let fine := (e.g.obj x).live && (e.chars o).isCreature && (e.chars x).isCreature &&
+        e.controller o == e.controller x
+      if !fine then
+        for y in [o, x] do modify fun g => g.modifyObj y fun ob => { ob with pairedWith := none }
+  -- a prepared permanent has a copy of its prepare spell in exile that may be cast (723.3c)
+  for o in e.g.battlefield do
+    let ob := e.g.obj o
+    if ob.designations.contains "prepared" && !ob.phasedOut &&
+        !(e.g.exile.any fun x => (e.g.obj x).kind == .copy && (e.g.obj x).exiledBy == some o) then
+      if let (.preparation, some spell) := (ob.card.layout, ob.card.back) then
+        let who := e.controller o
+        let (g, x) := (← get).newObj fun id => { id, kind := .copy, owner := who, controller := who
+                                                 zone := .exile, card := { front := spell }
+                                                 exiledBy := some o, timestamp := id }
+        set g
+        addLasting (.permission [x] { zone := .exile }) { you := who, source := o } .forever
   -- day and night
   let dn := e.g.battlefield.filter fun o => (e.chars o).hasKeyword .dayboundAndNightbound
   if !dn.isEmpty then
@@ -290,10 +317,16 @@ def cleanupStep : M Unit := do
 /-- What happens as a step begins, before anyone gets priority. -/
 @[cr "500.2" "500.3" "500.6" "503.1" "503.1a" "504.1" "504.2" "505.4" "505.6" "507.1" "507.2" "508.2"
      "508.8" "509.2" "510.3" "511.1" "511.2" "513.1" "513.1a" "514.3" "514.3a" "703.4d" "703.4f"
-     "103.8a" "103.8c" "715.3c" "726.2" "729.1" "506.1"]
+     "103.8a" "103.8c" "715.3c" "726.2" "729.1" "506.1" "614.10" "614.10a" "727.2"]
 def beginStep : M Unit := do
   let g ← get
   let p := g.active
+  if (g.player p).skips.contains g.step || g.env.playerHas p (.skips g.step) then
+    let later := if g.step == Step.beginCombat then
+        (g.upcoming.dropWhile (· != Step.endCombat)).drop 1 else g.upcoming
+    let g := g.modifyPlayer p fun q => { q with skips := q.skips.erase g.step }
+    set { g with stage := .stepEnds, upcoming := later }
+    return
   let go : M Unit := modify fun g => if g.outcome.isSome then g else { g with stage := .settle p }
   let announce (s : Step) : M Unit := do notice (← get).env [.began s]
   match g.step with
@@ -307,6 +340,8 @@ def beginStep : M Unit := do
       if ob.zone == .battlefield && ob.live && ob.heldBy == p
         && !ob.designations.contains "held since upkeep" then
         { ob with designations := "held since upkeep" :: ob.designations } else ob }
+    if (g.player p).designations.contains "initiative" then
+      inherent p (.venture (some Dungeon.undercity.name))
     go
   | .draw =>
     announce .draw
@@ -354,16 +389,32 @@ def beginStep : M Unit := do
     else set { g with stage := .stepEnds }
   | s => announce s; go
 
+/-- The player who takes the next turn: extra turns come first (500.7), then turn order goes on from
+the last player who had a regular turn.  A player who is to skip a turn does so now (614.10). -/
+@[cr "500.7" "614.10" "614.10a" "724.1b"]
+def Game.whoIsNext (g : Game) : Nat → Game × PlayerId
+  | 0 => (g, g.nextPlayer g.regularTurn)
+  | fuel + 1 =>
+    let extra := g.extraTurns.filter fun p => !(g.player p).lost
+    let (g, p) := match extra with
+      | p :: ps => ({ g with extraTurns := ps }, p)
+      | [] => let p := g.nextPlayer g.regularTurn
+        ({ g with extraTurns := [], regularTurn := p }, p)
+    if (g.player p).skipTurns > 0 then
+      (g.modifyPlayer p fun q => { q with skipTurns := q.skipTurns - 1 }).whoIsNext fuel
+    else (g, p)
+
 /-- Whose turn is next (500.7), and a clean slate for everything that is counted per turn. -/
 @[cr "500.7" "102.1" "302.6" "800.4k" "305.2"]
 def nextTurn (g : Game) : Game :=
-  let extra := g.extraTurns.filter fun p => !(g.player p).lost
-  let (p, rest) := match extra with
-    | p :: ps => (p, ps)
-    | [] => (g.nextPlayer g.active, [])
+  let spells := (g.player g.active).stats.spellsCast
+  let (g, p) := g.whoIsNext 100
+  -- someone may control this player during the turn (724.1)
+  let control := (g.player p).nextController.bind fun c => if (g.player c).lost then none else some (p, c)
+  let g := g.modifyPlayer p fun q => { q with nextController := none }
   { g with
-    lastTurnSpells := (g.player g.active).stats.spellsCast
-    active := p, extraTurns := rest, turn := g.turn + 1, step := .untap, upcoming := turnSteps
+    lastTurnSpells := spells, control
+    active := p, turn := g.turn + 1, step := .untap, upcoming := turnSteps
     stage := .stepBegins, combat := {}, damageLog := [], creaturesDied := 0, permanentsDied := 0
     uses := []
     resolutions := [], typesPlayed := [], endingTurn := false
@@ -433,10 +484,15 @@ def Env.actions (e : Env) (p : PlayerId) : List Action :=
     if e.controller o == p && !(e.faceUpCosts o).isEmpty then some (Action.turnFaceUp o) else none
   let asides := (g.player p).hand.flatMap fun o =>
     (List.range (e.asides p o).length).map fun i => Action.setAside o i
-  .pass :: plays ++ acts ++ ups ++ asides ++ [.concede]
+  let doors := if !g.sorceryTiming p then [] else (e.visible .battlefield).flatMap fun o =>
+    let ob := g.obj o
+    if e.controller o != p || ob.card.layout != .room || ob.faceDown then [] else
+    (if ob.designations.contains "left unlocked" then [] else [Action.unlock o false]) ++
+      if ob.designations.contains "right unlocked" then [] else [.unlock o true]
+  .pass :: plays ++ acts ++ ups ++ asides ++ doors ++ [.concede]
 
 /-- Do what the player chose. -/
-@[cr "116.2b" "702.37e" "708.7" "708.8" "104.3a" "116.2a" "116.2f" "116.2h" "116.2k" "701.40b" "701.40c"
+@[cr "116.2m" "709.5e" "116.2b" "702.37e" "708.7" "708.8" "104.3a" "116.2a" "116.2f" "116.2h" "116.2k" "701.40b" "701.40c"
      "701.58b" "701.58c" "702.62a" "702.143a" "702.143b" "702.170a" "702.170b" "702.37b"]
 def perform (p : PlayerId) : Action → M Unit
   | .pass => return
@@ -469,6 +525,12 @@ def perform (p : PlayerId) : Action → M Unit
     let r ← moveAll [{ obj := o, dest := .exile, counters, marks := [name], cause := .rule, by_ := some p }]
     if let (some q, [some n]) := (later, r) then
       addLasting (.permission [n] q) { you := p, source := n } .forever
+  | .unlock o right => do
+    let ob := (← get).obj o
+    let f := if right then ob.card.back.getD {} else ob.card.front
+    let some m := f.manaCost | illegal "no mana cost"
+    let _ ← payAll manaAct p (ctxFor (← get) p o) [.mana m] .other
+    unlockHalf p o right
   | .concede => playersLeave [p]
 
 /-- The player with priority acts or passes (117.3, 117.4).  After an action that player gets priority
@@ -499,7 +561,7 @@ def settle (next : PlayerId) : M Unit := do
   if (← get).outcome.isSome then return
   noticeStates
   let g ← get
-  if g.endingTurn then set { g with pending := [], stage := .stepEnds }
+  if g.endingTurn then set { g with pending := [], stage := .stepEnds, endingTurn := false }
   else if !g.pending.isEmpty then putPending
   else
     let next := if (g.player next).lost then g.nextPlayer next else next
@@ -539,7 +601,7 @@ def setupStage (n : Nat) : M Unit := do
   | 0 =>
     -- decide who goes first, and shuffle
     let some p ← randomOne g.livingPlayers | return
-    set { g with active := p, stage := .setup 1 }
+    set { g with active := p, regularTurn := p, stage := .setup 1 }
     for q in g.livingPlayers do shuffleLibrary q
   | 1 =>
     for p in g.apnap do let _ ← draw p g.format.handSize

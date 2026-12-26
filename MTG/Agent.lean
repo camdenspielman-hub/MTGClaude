@@ -199,6 +199,8 @@ inductive Say where
   | use (name : String) (n : Nat := 0)
   /-- exile a card from hand with suspend, foretell or plot -/
   | aside (name : String)
+  /-- unlock the door with this name -/
+  | unlock (name : String)
   | faceUp (name : String)
   /-- do nothing until this step (of any turn, or of this player's turn) -/
   | wait (s : Step) (mine : Bool := false)
@@ -250,6 +252,7 @@ def Choice.describe (g : Game) : Choice → String
     | .activate k => s!"use {nameOf g k.obj}"
     | .turnFaceUp o => s!"turn up {nameOf g o}"
     | .setAside o i => s!"set aside {nameOf g o} ({i})"
+    | .unlock o right => s!"unlock {(if right then (g.obj o).card.back.getD {} else (g.obj o).card.front).name}"
     | .concede => "concede"
 
 /-- A question and the answer it got, for traces. -/
@@ -276,11 +279,13 @@ def Script.core (g : Game) (q : Query) (st : Script) : Option (List Nat) × Scri
       | some i => i :: pickAll (left.filter (· != i)) ls opts
       | none => pickAll left ls opts
   match q with
-  | .choose who why opts _ _ =>
+  | .choose asked why opts _ _ =>
+    -- another player may be making this player's choices
+    let who := g.decider asked
     -- lines that only wait are dropped as soon as what they wait for has happened
     let waited : Say → Bool := fun
       | .resolve => (why matches .priority) && g.stack.isEmpty
-      | .wait s mine => g.step == s && (!mine || g.active == who)
+      | .wait s mine => g.step == s && (!mine || g.active == who || g.decider g.active == who)
       | _ => false
     let queue := ((st.lines[who]?).getD []).dropWhile waited
     let st := { st with lines := st.lines.set who queue }
@@ -294,16 +299,21 @@ def Script.core (g : Game) (q : Query) (st : Script) : Option (List Nat) × Scri
         | some i => pop [i] rest
         | none => (some [0], st)
       match queue with
-      | .cast n way :: rest => act (find fun | .cast o i => nameOf g o == n && i == way | _ => false) rest
+      | .cast n way :: rest => act (find fun
+          | .cast o i => (nameOf g o == n || (g.env.chars o).names.contains n) && i == way
+          | _ => false) rest
       | .play n :: rest => act (find fun | .playLand o _ => nameOf g o == n | _ => false) rest
       | .faceUp n :: rest => act (find fun
           | .turnFaceUp o => (g.obj o).card.name == n | _ => false) rest
+      | .unlock n :: rest => act (find fun
+          | .unlock o r => (if r then (g.obj o).card.back.getD {} else (g.obj o).card.front).name == n
+          | _ => false) rest
       | .aside n :: rest => act (find fun | .setAside o _ => nameOf g o == n | _ => false) rest
       | .use n k :: rest =>
         let e := g.env
         let idx := opts.zipIdx.filterMap fun (c, i) => match c with
           | .action (.activate key) =>
-            let mana := match (e.activatable who).find? (·.1.key == key) with
+            let mana := match (e.activatable asked).find? (·.1.key == key) with
               | some (_, a) => a.isMana
               | none => true
             if nameOf g key.obj == n && !mana then some i else none
@@ -344,7 +354,9 @@ def Script.core (g : Game) (q : Query) (st : Script) : Option (List Nat) × Scri
           | some i => pop [i] rest
           | none => (none, st)
         | _ => (none, st)
-  | .number who _ _ _ => match (st.lines[who]?).getD [] with
+  | .number asked _ _ _ =>
+    let who := g.decider asked
+    match (st.lines[who]?).getD [] with
     | .num n :: rest => (some [n], { st with lines := st.lines.set who rest })
     | _ => (none, st)
   | _ => (none, st)

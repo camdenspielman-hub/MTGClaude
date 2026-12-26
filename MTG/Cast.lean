@@ -121,7 +121,7 @@ def Env.modeFeasible (e : Env) (src about : ObjId) (m : Mode) : Bool :=
 def chooseModes (src about : ObjId) (key : AbilityKey) (b : Body) (c : Ctx) : M (Option (List Nat)) := do
   let e := (← get).env.withCtx c
   if !b.modal then
-    return if (b.modes.head?.map (e.modeFeasible src about)).getD true then
+    return if b.modes.all (e.modeFeasible src about) then
       some (List.range b.modes.length) else none
   let used := (e.g.obj key.obj).usedModes
   let ok := (List.range b.modes.length).filter fun i =>
@@ -495,6 +495,8 @@ def payOther (who : PlayerId) (c : Ctx) (cost : Cost) : M (List ObjId) := do
     let os ← pickFrom (mine.filter (e.sat f)) 1 "put counters on"
     putCounters os k n
     return os
+  | .behold f =>
+    pickFrom (mine ++ ((e.g.player who).hand.filter (· != me)) |>.filter (e.sat f)) 1 "behold"
   | .exertSelf =>
     require (ob.live && ob.zone == .battlefield) "can't exert this"
     modify fun g => g.modifyObj me fun ob =>
@@ -506,8 +508,9 @@ def payOther (who : PlayerId) (c : Ctx) (cost : Cost) : M (List ObjId) := do
 
 /-- Pay by tapping creatures (convoke), tapping artifacts (improvise) or exiling cards from the
 graveyard (delve). -/
-@[cr "702.51a" "702.51b" "702.51c" "702.66a" "702.66b" "702.126a" "702.126b"]
-def payWithHelp (who : PlayerId) (src : ObjId) (cost : ManaCost) : M ManaCost := do
+@[cr "702.132a" "702.51a" "702.51b" "702.51c" "702.66a" "702.66b" "702.126a" "702.126b"]
+def payWithHelp (act : ManaActivator) (who : PlayerId) (src : ObjId) (cost : ManaCost) :
+    M ManaCost := do
   let e := (← get).env
   let c := e.chars src
   let mut cost := cost
@@ -536,6 +539,14 @@ def payWithHelp (who : PlayerId) (src : ObjId) (cost : ManaCost) : M ManaCost :=
       ((e.g.player who).graveyard.map fun o => (.object o, o)) 0 cost.genericPart
     let _ ← moveAll (os.map fun o => { obj := o, dest := .exile })
     cost := payGeneric os.length cost
+  -- another player may pay for some of the generic mana (702.132)
+  if c.hasKeyword .assist && cost.genericPart > 0 then
+    if let [p] ← choose who (.costObjects src "assist") ((e.g.opponents who).map fun p => (.player p, p)) 0 1 then
+      let n ← number p (.valueOfX src) 0 cost.genericPart
+      if n > 0 then
+        gatherMana act p [.generic n] 100
+        let _ ← spendMana p [.generic n] (.cast src) false
+        cost := payGeneric n cost
   return cost
 
 /-- What was paid. -/
@@ -580,7 +591,7 @@ def payAll (act : ManaActivator) (who : PlayerId) (c : Ctx) (costs : List Cost) 
   let (m, life) ← settleSymbols who c.cast.x printed
   let m := ManaCost.reduce (if more > 0 then .generic more :: m else m) less
   let m := m.reduceBy lessBy
-  let m ← match pu with | .cast o => payWithHelp who o m | _ => pure m
+  let m ← match pu with | .cast o => payWithHelp act who o m | _ => pure m
   let mut paid : Payment := { life }
   if m.manaValue > 0 then
     gatherMana act who (if anyType then m.anyType else m) 100
@@ -597,13 +608,14 @@ def payAll (act : ManaActivator) (who : PlayerId) (c : Ctx) (costs : List Cost) 
 /-- The face a card is cast or played with. -/
 @[cr "601.3a" "712.11b" "709.3" "709.3a" "716.3"]
 def Obj.faceFor (o : Obj) (q : Permission) : Face :=
-  if q.faceDown then Obj.faceDownFace
+  if q.fused then o.card.front.combine (o.card.back.getD {})
+  else if q.faceDown then Obj.faceDownFace
   else if q.back then o.card.back.getD o.card.front else o.card.front
 
 /-- Every permission that currently lets `p` play the card `o`, normal or unusual.  The position in
 this list identifies the way the card is played. -/
 @[cr "601.3" "601.3b" "604.6" "118.9" "305.1" "903.8" "116.2a" "709.3" "712.11b"
-     "702.127a" "702.160a" "719.3"]
+     "702.127a" "702.160a" "719.3" "702.102a" "721.3"]
 def Env.permissions (e : Env) (p : PlayerId) (o : ObjId) : List Permission :=
   let ob := e.g.obj o
   let owner := ob.owner == p
@@ -613,10 +625,15 @@ def Env.permissions (e : Env) (p : PlayerId) (o : ObjId) : List Permission :=
   -- a half with aftermath can be cast only from a graveyard
   let aftermath := ob.card.layout == .split && backKeyword .aftermath
   let twoWays := !aftermath &&
-    (ob.card.layout matches .split | .modalDoubleFaced | .adventure | .omen | .prototype)
+    (ob.card.layout matches .split | .room | .modalDoubleFaced | .adventure | .omen | .prototype)
   let base : Permission := { zone := ob.zone, lands := true }
   let normal := if owner && (ob.zone == .hand || (ob.zone == .command && ob.isCommander)) then
-      if twoWays then [base, { base with back := true }] else [base]
+      let fuse := ob.card.layout == .split && ob.zone == .hand &&
+        (backKeyword .fuse || ob.card.front.abilities.any fun
+          | .keyword k => k.kind == .fuse
+          | _ => false)
+      (if twoWays then [base, { base with back := true }] else [base]) ++
+        if fuse then [{ base with fused := true, tag := "fused" }] else []
     else []
   let ok (c : Ctx) (q : Permission) (needFilter : Bool) : Bool :=
     let ec := e.withCtx c
@@ -649,7 +666,7 @@ def Env.canPlayLand (e : Env) (p : PlayerId) (o : ObjId) (q : Permission) : Bool
     && (e.g.player p).stats.landsPlayed < 1 + extra
 
 /-- The text followed when a spell resolves. -/
-@[cr "608.2c" "112.1" "113.3a"]
+@[cr "608.2c" "112.1" "113.3a" "702.102d" "702.47b"]
 def Chars.spellBody (c : Chars) : Body :=
   let bs := c.abilities.filterMap fun a => match a.ability with | .spell b => some b | _ => none
   -- an Aura spell has a target because of its enchant ability (303.4a)
@@ -661,17 +678,18 @@ def Chars.spellBody (c : Chars) : Body :=
       else some (ks.foldl (fun f k => f &&& k.quality) .any)
     [{ targets := [{ filter, players }], effect := .skip }]
   match bs with
-  | b :: _ => b
+  -- the texts of a fused spell or of cards spliced onto it are followed one after another
+  | b :: _ => if bs.any (·.modal) then b else { b with modes := bs.flatMap (·.modes) }
   | [] => { modes := if aura.isEmpty then [{ effect := .skip }] else aura }
 
 /-- May `p` begin to cast `o` this way now? -/
-@[cr "601.3" "601.3a" "601.3e" "117.1a" "307.1" "304.1" "702.8a" "118.6" "118.6a" "101.2" "601.5"]
+@[cr "601.3" "601.3a" "601.3e" "117.1a" "307.1" "304.1" "702.8a" "118.6" "118.6a" "101.2" "601.5" "205.4e" "709.3a" "716.3a" "721.3a" "712.8b" "712.8c"]
 def Env.canCast (e : Env) (p : PlayerId) (o : ObjId) (q : Permission) (anyTime : Bool := false) :
     Bool :=
   let ob := e.g.obj o
   let f := ob.faceFor q
   let qs := e.playerQualities p
-  let plain := !q.back && !q.faceDown
+  let plain := !q.back && !q.faceDown && !(ob.card.layout matches .split | .room)
   let c := if plain then e.chars o else { e.chars o with
     types := f.line.types, abilities := ({ ob with copyOf := some f, faceDown := false }.baseChars).abilities }
   let fast := f.line.types.contains .instant || c.hasKeyword .flash || q.asFlash ||
@@ -682,11 +700,25 @@ def Env.canCast (e : Env) (p : PlayerId) (o : ObjId) (q : Permission) (anyTime :
     | .cantCast h => (e.withCtx cx).sat h o
     | _ => false
   let ctx := ctxFor e.g p o
-  q.spells && !f.line.types.contains .land && !f.line.types.isEmpty && !banned && !e.splitSecond
+  -- text that the spell will have because it's cast this way, such as "enchant creature" for bestow
+  let c := (c.allAbilities o).foldl (init := c) fun c a => match a.ability with
+    | .static (.modifySelf ms) (.paid t) _ => if t != q.tag then c else
+      ms.foldl (init := c) fun c m => match m with
+        | .addAbility b => { c with abilities := c.abilities ++ [{ ability := b, key := { obj := o } }] }
+        | .addSubtypes ts => { c with subtypes := c.subtypes ++ ts }
+        | _ => c
+    | _ => c
+  -- a legendary instant or sorcery needs a legendary creature or planeswalker (205.4e)
+  let grand := f.line.supertypes.contains .legendary &&
+    (f.line.types.contains .instant || f.line.types.contains .sorcery)
+  let patron := !grand || (e.visible .battlefield).any fun x => e.controller x == p &&
+    (e.chars x).isLegendary && ((e.chars x).isCreature || (e.chars x).hasType .planeswalker)
+  q.spells && patron && !f.line.types.contains .land && !f.line.types.isEmpty && !banned && !e.splitSecond
     && (if q.sorcerySpeed then e.g.sorceryTiming p else anyTime || fast || e.g.sorceryTiming p)
     && (f.manaCost.isSome || !(q.cost matches .normal) || q.faceDown)
     && (let b := c.spellBody
-        b.modes.isEmpty || b.modes.any ((e.withCtx ctx).modeFeasible e.g.objs.size o))
+        let ok := (e.withCtx ctx).modeFeasible e.g.objs.size o
+        b.modes.isEmpty || if b.modal then b.modes.any ok else b.modes.all ok)
 
 /-! ## Casting -/
 
@@ -713,11 +745,21 @@ def Env.anyManaFor (e : Env) (who : PlayerId) (q : Permission) (o : ObjId) : Boo
     | .anyManaFor h => (e.withCtx cx).sat h o
     | _ => false
 
+/-- What happens when a spell or ability gets its targets.  Targeting an opponent, something they
+control, or a card in their graveyard is a crime (700.13). -/
+@[cr "700.13"]
+def targetFacts (e : Env) (who : PlayerId) (s : ObjId) (ts : List Target) : List Fact :=
+  let hostile : Target → Bool
+    | .player p => p != who
+    | .object o => if (e.g.obj o).zone == .graveyard then (e.g.obj o).owner != who
+        else e.controller o != who
+  ts.map (Fact.targeted · s) ++ if ts.any hostile then [.crime who] else []
+
 /-- Cast a card (601.2).  The steps follow the rule: put it on the stack (a); choose modes, costs and X
 (b); targets (c); divisions (d); determine the total cost (f); activate mana abilities (g); pay (h).
 Then it has been cast (i). -/
 @[cr "601.2" "601.2a" "601.2b" "601.2c" "601.2d" "601.2e" "601.2f" "601.2g" "601.2h" "601.2i"
-     "702.119a" "702.119c" "702.48a" "702.48b" "702.120a" "601.4" "107.3a" "107.3b" "107.3c" "112.1" "112.2" "405.2" "702.33b" "702.33d" "903.8" "708.4"]
+     "702.119a" "702.119c" "702.48a" "702.48b" "702.120a" "601.4" "107.3a" "107.3b" "107.3c" "112.1" "112.2" "405.2" "702.33b" "702.33d" "903.8" "708.4" "702.47a" "702.47c" "702.47d" "702.47e" "702.102c" "612.10" "723.3c"]
 def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permission) : M ObjId := do
   let e₀ := (← get).env
   let fromZone := (e₀.g.obj card).zone
@@ -737,12 +779,28 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
     wasCast := true, caster := some who, zone := some fromZone, exileAfter := q.exileAfter
     earlier := ((← get).player who).stats.instantsAndSorceriesCast
     tags := if q.tag == "" then [] else [q.tag] }
-  set (g'.modifyObj s fun o => { o with cast := info, controller := who })
+  let copyOf := if q.fused then some ((e₀.g.obj card).faceFor q) else (g'.obj s).copyOf
+  set (g'.modifyObj s fun o => { o with cast := info, controller := who, copyOf })
   notice e₀ [.moved card s fromZone .stack]
   -- (b) optional costs, modes, X
-  let e := (← get).env
+  let mut e := (← get).env
   let mut info := info
   let mut costs : List Cost := q.additional
+  -- cards spliced onto this add their text and their cost (702.47)
+  let mut spliced : List Ability := []
+  for o in (e.g.player who).hand do
+    for k in (e.chars o).keywords do
+      if k.kind == .splice && (e.ofObj o).sat k.quality s then
+        if ← yesNo who (.optionalCost "splice") then
+          costs := costs ++ k.cost
+          spliced := spliced ++ (e.chars o).abilities.filterMap fun a => match a.ability with
+            | .spell b => some (.spell b)
+            | _ => none
+  if !spliced.isEmpty then
+    let text := ((← get).obj s).copiable
+    modify fun g => g.modifyObj s fun o =>
+      { o with copyOf := some { text with abilities := text.abilities ++ spliced } }
+    e := (← get).env
   let printed := (e.chars s).manaCost
   match q.cost with
   | .normal =>
@@ -782,7 +840,7 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
   info := { info with modes := chosen }
   setInfo info
   -- (e) is it still legal to cast this?
-  let e := (← get).env
+  e := (← get).env
   let banned := (e.playerQualities who).any fun (x, cx) => match x with
     | .cantCast h => (e.withCtx cx).sat h s
     | _ => false
@@ -816,7 +874,8 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
   modify fun g => g.modifyPlayer who fun p => { p with
     stats := { p.stats with
       spellsCast := p.stats.spellsCast + 1
-      instantsAndSorceriesCast := p.stats.instantsAndSorceriesCast + if quick then 1 else 0 }
+      instantsAndSorceriesCast := p.stats.instantsAndSorceriesCast + if quick then 1 else 0
+      manaOnSpells := p.stats.manaOnSpells + paid.mana.length }
     commanderCasts := if fromZone == .command then
         addCount p.commanderCasts (e₀.g.obj card).card.name 1 else p.commanderCasts }
   -- riders on the mana that was spent (106.6)
@@ -834,8 +893,14 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
       modify fun g => { g with pending := g.pending ++ [{
         body := Body.of (.copySpell .event 1), key := { obj := src, index := 998 }
         ctx := { you := who, source := src, event := { object := some s, player := some who } } }] }
+  -- casting the copy of a prepare spell makes the permanent unprepared (723.3c)
+  let old := e₀.g.obj card
+  if let (.copy, some o) := (old.kind, old.exiledBy) then
+    modify fun g => g.modifyObj o fun ob =>
+      { ob with designations := ob.designations.filter (· != "prepared") }
   let targeted := (chosen.flatMap fun m => m.targets.flatten).eraseDups
-  notice e₁ (.cast who s :: targeted.map fun t => .targeted t s)
+  let spent := (e₁.g.player who).stats.manaOnSpells
+  notice e₁ (.cast who s :: .spentOnSpells who spent (spent + paid.mana.length) :: targetFacts e₁ who s targeted)
   return s
 
 /-- Play a land: a special action that doesn't use the stack (116.2a). -/
@@ -895,7 +960,7 @@ def activateAbility (act : ManaActivator) (who : PlayerId) (i : AbilityInst) (a 
     | some { ability := .keyword k, .. } => k.kind == .cycling
     | _ => false
   let targeted := (chosen.flatMap fun m => m.targets.flatten).eraseDups
-  notice e ((if cycling then [Fact.cycled who o] else []) ++ targeted.map fun t => .targeted t s)
+  notice e ((if cycling then [Fact.cycled who o] else []) ++ targetFacts e who s targeted)
   return s
 
 /-- Put a triggered ability that has triggered on the stack (603.3).  If it needs targets or modes and
@@ -920,7 +985,8 @@ def putTriggered (t : Pending) : M Unit := do
       chosen := chosen ++ [mc]
   modify fun g => g.modifyObj s fun ob => { ob with cast := { t.ctx.cast with modes := chosen } }
   let targeted := (chosen.flatMap fun m => m.targets.flatten).eraseDups
-  notice (← get).env (targeted.map fun x => .targeted x s)
+  let e := (← get).env
+  notice e (targetFacts e who s targeted)
 
 /-! ## Changing and copying -/
 

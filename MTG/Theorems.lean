@@ -176,21 +176,47 @@ theorem Game.turnOrder_nodup (g : Game) (p : PlayerId) : (g.turnOrderFrom p).Nod
 theorem turnSteps_eq : turnSteps = [.upkeep, .draw, .main1, .beginCombat, .declareAttackers,
     .declareBlockers, .combatDamage, .endCombat, .main2, .endStep, .cleanup] := rfl
 
+/-- Finding out whose turn is next doesn't change the number of turns there have been. -/
+theorem Game.whoIsNext_turn (g : Game) (n : Nat) : (g.whoIsNext n).1.turn = g.turn := by
+  induction n generalizing g with
+  | zero => rfl
+  | succ n ih =>
+    simp only [Game.whoIsNext]
+    split <;> split <;> simp_all [Game.modifyPlayer]
+
 /-- Each new turn starts with the untap step. -/
 theorem nextTurn_starts (g : Game) : (nextTurn g).step = .untap ∧ (nextTurn g).turn = g.turn + 1 ∧
-    (nextTurn g).upcoming = turnSteps := ⟨rfl, rfl, rfl⟩
+    (nextTurn g).upcoming = turnSteps := by
+  refine ⟨rfl, ?_, rfl⟩
+  show ((g.whoIsNext 100).1.modifyPlayer _ _).turn + 1 = g.turn + 1
+  simp [Game.modifyPlayer, Game.whoIsNext_turn]
 
 /-- 500.7: the most recently created extra turn is taken first. -/
 @[cr "500.7"]
 theorem nextTurn_extra (g : Game) (p : PlayerId) (ps : List PlayerId)
-    (h : g.extraTurns = p :: ps) (hl : (g.player p).lost = false) : (nextTurn g).active = p := by
-  simp [nextTurn, h, hl]
+    (h : g.extraTurns = p :: ps) (hl : (g.player p).lost = false)
+    (hs : (g.player p).skipTurns = 0) : (nextTurn g).active = p := by
+  simp only [Game.player] at hl hs
+  simp [nextTurn, Game.whoIsNext, h, hl, hs, Game.player]
 
 /-- 102.1: without extra turns, the turn passes to the next player who is still in the game. -/
 @[cr "102.1"]
-theorem nextTurn_passes (g : Game) (h : g.extraTurns = []) :
-    (nextTurn g).active = g.nextPlayer g.active := by
-  simp [nextTurn, h]
+theorem nextTurn_passes (g : Game) (h : g.extraTurns = [])
+    (hs : (g.player (g.nextPlayer g.regularTurn)).skipTurns = 0) :
+    (nextTurn g).active = g.nextPlayer g.regularTurn := by
+  simp only [Game.player] at hs
+  simp [nextTurn, Game.whoIsNext, h, hs, Game.player]
+
+/-- 614.10: a player who is to skip a turn doesn't get an extra turn either; one skip is used up. -/
+@[cr "614.10"]
+theorem Game.whoIsNext_skips (g : Game) (p : PlayerId) (ps : List PlayerId) (n : Nat)
+    (h : g.extraTurns = p :: ps) (hl : (g.player p).lost = false)
+    (hs : 0 < (g.player p).skipTurns) :
+    g.whoIsNext (n + 1) =
+      (({ g with extraTurns := (ps.filter fun q => !(g.player q).lost) } : Game).modifyPlayer p
+        fun q => { q with skipTurns := q.skipTurns - 1 }).whoIsNext n := by
+  simp only [Game.player] at hl hs
+  simp [Game.whoIsNext, h, hl, hs, Game.player]
 
 /-- The next player is somebody who is still in the game. -/
 theorem Game.nextPlayer_alive (g : Game) (p q : PlayerId) (hq : q ∈ g.livingPlayers) :
@@ -553,7 +579,7 @@ end Targets
 
 Nothing above rests on `sorry` or on trusting compiled code: only on Lean's three standard axioms. -/
 
-/-- info: 'MTG.Game.outcome_never_changes' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'MTG.Game.outcome_never_changes' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Game.outcome_never_changes
 
 end MTG

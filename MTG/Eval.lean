@@ -33,6 +33,10 @@ def isLand (c : Chars) : Bool := c.hasType .land
 def isPermanentCard (c : Chars) : Bool := c.types.any (·.isPermanent)
 def isAura (c : Chars) : Bool := c.hasSubtype (.enchantment .aura)
 def isEquipment (c : Chars) : Bool := c.hasSubtype (.artifact .equipment)
+/-- The names of an object: two for a split card, none for a face-down permanent. -/
+@[cr "201.2a" "709.4a"]
+def names (c : Chars) : List String := (c.name.splitOn " // ").filter (· != "")
+
 def isLegendary (c : Chars) : Bool := c.supertypes.contains .legendary
 
 def quality (c : Chars) (q : Quality) : Bool := c.qualities.any (·.1 == q)
@@ -117,6 +121,7 @@ def refs (e : Env) : Ref → List ObjId
   | .granter => e.c.granter.toList
   | .linked => (e.g.obj e.c.source).linked.filter fun o => (e.g.obj o).live
   | .paid => e.c.cast.paid
+  | .partner => (e.g.obj e.c.source).pairedWith.toList
 
 /-- The players a noun phrase refers to, in turn order starting with the active player. -/
 @[cr "102.2" "109.5" "608.2f"]
@@ -167,6 +172,8 @@ def readTurnStat (s : TurnStats) : TurnStat → Nat
   | .descended => s.descended
   | .damageTaken => s.damageTaken
   | .dilemmas => s.dilemmas
+  | .crimes => s.crimes
+  | .manaOnSpells => s.manaOnSpells
 
 /-- Objects in a zone that effects can see; phased-out permanents are treated as though they don't
 exist (702.26d). -/
@@ -264,7 +271,7 @@ def cond (e : Env) : Cond → Bool
   | .targetLegal i => !(e.c.targets.getD i []).isEmpty
 
 /-- Whether an object fits a description. -/
-@[cr "109.2" "115.9b" "700.6" "701.60b"]
+@[cr "109.2" "115.9b" "700.6" "700.9" "701.60b" "201.2b" "201.2c"]
 def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
   match f with
   | .any => true
@@ -292,6 +299,10 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
       && e.g.combat.attackers.any fun a => a.obj == o && !a.blocked
   | .sick => (e.g.obj o).sick && !(e.chars o).hasKeyword .haste
   | .faceDown => (e.g.obj o).faceDown
+  | .paired => (e.g.obj o).pairedWith.isSome
+  | .modified => (e.g.obj o).counters.any (·.2 > 0) || (e.visible .battlefield).any fun a =>
+      (e.g.obj a).attachedTo == some (.object o) &&
+        ((e.chars a).isEquipment || (e.chars a).isAura && e.controller a == e.controller o)
   | .attachedTo r => match (e.g.obj o).attachedTo with
     | some (.object a) => (e.refs r).contains a
     | _ => false
@@ -300,8 +311,8 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
     | none => false
   | .counter k => (e.g.obj o).counter k > 0
   | .anyCounter => (e.g.obj o).counters.any (·.2 > 0)
-  | .named s => (e.chars o).name == s
-  | .sameNameAs r => (e.refs r).any fun a => (e.chars a).name == (e.chars o).name
+  | .named s => (e.chars o).names.contains s
+  | .sameNameAs r => (e.refs r).any fun a => (e.chars a).names.any (e.chars o).names.contains
   | .sharesColorWith r => (e.refs r).any fun a =>
       (e.chars a).colors.any (e.chars o).colors.contains
   | .sharesTypeWith r => (e.refs r).any fun a =>
@@ -316,7 +327,7 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
     | some c => (e.chars o).colors.contains c
     | none => false
   | .chosenName => match (e.g.obj e.c.source).chosenName with
-    | some n => (e.chars o).name == n
+    | some n => (e.chars o).names.contains n
     | none => false
   | .spell => (e.g.obj o).zone == .stack && (e.g.obj o).kind != .ability
   | .ability => (e.g.obj o).kind == .ability

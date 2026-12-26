@@ -31,7 +31,7 @@ def Trigger.looksBack : Trigger → Bool
 `before` and `after` are the two positions seen by the ability's source. -/
 @[cr "603.2" "603.2c" "603.2e" "603.2g" "603.6" "603.6a" "603.6b" "603.6c" "603.6d" "508.3a"
      "508.3b" "508.3c" "508.3d" "509.3a" "509.3b" "509.3c" "509.3d" "120.3" "119.9" "121.2"
-     "700.4" "715.2b" "603.7a"]
+     "700.4" "700.13" "700.14" "709.5h" "709.5i" "702.140d" "715.2b" "603.7a"]
 def Trigger.matches (before after : Env) (t : Trigger) (fact : Fact) : List EventInfo :=
   match t, fact with
   | .enters f, .moved _ new _ .battlefield =>
@@ -115,6 +115,15 @@ def Trigger.matches (before after : Env) (t : Trigger) (fact : Fact) : List Even
   | .cycles f, .cycled p o => if after.sat f o then [{ object := some o, player := some p }] else []
   | .playsLand w, .playedLand p o =>
     if (after.players w).contains p then [{ player := some p, object := some o }] else []
+  | .unlocks right, .unlocked p o r _ =>
+    if o == after.c.source && r == right then [{ object := some o, player := some p }] else []
+  | .fullyUnlocks w, .unlocked p o _ full =>
+    if full && (after.players w).contains p then [{ object := some o, player := some p }] else []
+  | .mutates f, .mutated o => if after.sat f o then [{ object := some o }] else []
+  | .commitsCrime w, .crime p =>
+    if (after.players w).contains p then [{ player := some p }] else []
+  | .expends w n, .spentOnSpells p old new =>
+    if (after.players w).contains p && old < n && n ≤ new then [{ player := some p }] else []
   | .chapter ns, .countersPut o .lore old n =>
     if o == after.c.source then
       (ns.filter fun i => old < i && i ≤ old + n).map fun i => { object := some o, amount := (i : Nat) }
@@ -135,9 +144,12 @@ def Env.triggers (e : Env) : List (AbilityInst × Ctx × Triggered) :=
 
 /-- Find the abilities that trigger on a batch of simultaneous facts.  They will be put on the stack
 the next time a player would receive priority. -/
-@[cr "702.179c" "702.179d" "603.2" "603.2a" "603.2c" "603.3" "603.4" "603.7" "603.7b" "603.10"]
+@[cr "702.179c" "702.179d" "603.2" "603.2a" "603.2c" "603.2d" "603.3" "603.4" "603.7" "603.7b" "603.10"]
 def notice (before : Env) (facts : List Fact) : M Unit := do
   if facts.isEmpty then return
+  for f in facts do
+    if let .crime p := f then
+      modify fun g => g.modifyPlayer p fun q => { q with stats.crimes := q.stats.crimes + 1 }
   let g ← get
   let after : Env := { g, v := g.view, c := before.c }
   let try1 (a : AbilityInst) (c : Ctx) (t : Triggered) (part : Trigger) : M Unit := do
@@ -148,10 +160,15 @@ def notice (before : Env) (facts : List Fact) : M Unit := do
         let g ← get
         let used := getCount g.uses a.key
         if e.cond t.whenever && e.cond t.cond && t.perTurn.all (used < ·) then
+          -- effects that make it trigger additional times (603.2d)
+          let extra := (after.g.statics after.v).filter fun (_, c₂, s) => match s with
+            | .extraTrigger cause h => c₂.you == c.you && (after.withCtx c₂).sat h c.source &&
+                cause.parts.any fun p => !(p.matches (before.withCtx c₂) (after.withCtx c₂) f).isEmpty
+            | _ => false
+          let one : Pending := { body := t.body, ctx := c', condition := t.cond, key := a.key }
           set { g with
             uses := if t.perTurn.isSome then setCount g.uses a.key (used + 1) else g.uses
-            pending := g.pending ++
-              [{ body := t.body, ctx := c', condition := t.cond, key := a.key : Pending }] }
+            pending := g.pending ++ one :: extra.map fun _ => one }
   for (a, c, t) in after.triggers do
     for part in t.event.parts do
       if !part.looksBack then try1 a c t part
@@ -264,7 +281,7 @@ structure Move where
 /-- Carry out a zone change: the object leaves its zone and a new object with no memory of it appears
 in the destination (400.7), except for what rules 400.7a–d let it keep. -/
 @[cr "400.3" "400.7" "400.7a" "400.7d" "110.2" "110.2a" "110.5b" "111.7" "302.6" "506.4" "707.10f"
-     "903.3"]
+     "903.3" "709.5d" "712.10" "712.11"]
 def Game.move (g : Game) (v : View) (m : Move) : Game × ObjId :=
   let old := g.obj m.obj
   let chars := (v.map[m.obj]?).getD old.baseChars
@@ -274,7 +291,7 @@ def Game.move (g : Game) (v : View) (m : Move) : Game × ObjId :=
   let mk (id : ObjId) : Obj :=
     { id, owner := old.owner, controller, zone := m.dest, card := old.card
       kind := if resolving && old.kind == .copy then .token else old.kind
-      back := m.back || (resolving && old.back && old.card.layout != .adventure)
+      back := m.back || (resolving && old.back && !(old.card.layout matches .adventure | .room))
       copyOf := m.copyOf.orElse fun _ =>
         if resolving || old.kind == .token || old.kind == .copy then old.copyOf else none
       faceDown := m.faceDown || (resolving && old.faceDown)
@@ -283,7 +300,10 @@ def Game.move (g : Game) (v : View) (m : Move) : Game × ObjId :=
       chosenColor := m.chosenColor, chosenType := m.chosenType, chosenName := m.chosenName
       chosenPlayer := m.chosenPlayer
       cast := if resolving then old.cast else {}
-      exiledBy := m.exiledBy, isCommander := old.isCommander, designations := m.marks }
+      exiledBy := m.exiledBy, isCommander := old.isCommander
+      -- the half of a Room that was cast is unlocked (709.5d)
+      designations := m.marks ++ if resolving && old.card.layout == .room then
+        [if old.back then "right unlocked" else "left unlocked"] else [] }
   let (g, id) := g.newObj mk m.atBottom
   let g := g.modifyObj m.obj fun o => { o with movedTo := some id, lki := some chars }
   let g := if resolving then
@@ -393,7 +413,7 @@ def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
       | .entersTapped f => w.covers e' f id
       | .entersWithCounters f _ _ => w.covers e' f id
       | .mayEnterWithCounters .. | .asEnters _ | .entersAsCopy .. | .devour .. | .amplify _
-      | .tribute _ => w.c.source == id
+      | .tribute _ | .entersDesignated _ => w.c.source == id
       | _ => false
     -- copy effects come before the rest (616.1c)
     let copies := ws.filter fun w => w.r matches .entersAsCopy ..
@@ -424,6 +444,7 @@ def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
           match (← chooseObjects who .asEnters opts 0 1).head? with
           | some o => pure { m with copyOf := some ((g.obj o).copiable.except mods) }
           | none => pure m
+        | .entersDesignated tag => pure { m with marks := tag :: m.marks }
         | .devour f n => do
           let opts := (outside.visible .battlefield).filter fun o =>
             outside.controller o == who && outside.sat f o && !m.devours.contains o
@@ -522,9 +543,22 @@ def chooseHost (m : Move) : M (Option Move) := do
   | some t => return some { m with attachTo := some t }
   | none => return none
 
-/-- Perform several zone changes at the same time.  Returns the new objects.  `depth` is how many
+/-- The other cards of a merged or melded permanent that has just moved go to the same zone, as separate
+objects. -/
+@[cr "713.8" "713.8a" "713.8b" "713.8d" "731.3" "731.3a" "731.3b" "731.3d"]
+def Game.separate (g : Game) (parts : List ObjId) (m : Move) : Game × List ObjId :=
+  parts.foldl (init := (g, [])) fun (g, new) o =>
+    let c := g.obj o
+    let (g, id) := g.newObj (fun id => { id, owner := c.owner, controller := c.owner, zone := m.dest
+                                         card := c.card, kind := c.kind, isCommander := c.isCommander
+                                         timestamp := g.clock, arrivedTurn := g.turn
+                                         exiledBy := m.exiledBy }) m.atBottom
+    (g, new ++ [id])
+
+/-- Perform several zone changes at the same time.  Returns the new objects, followed by the other
+parts of merged and melded permanents (713.8c).  `depth` is how many
 times objects may come back because the exile effect that removed them has ended (610.3). -/
-@[cr "400.6" "401.4" "603.3" "603.6" "610.3" "610.3a" "610.3b" "610.3c" "704.3"]
+@[cr "400.6" "401.4" "603.3" "603.6" "610.3" "610.3a" "610.3b" "610.3c" "704.3" "713.8c" "731.3c"]
 def moveAllAux : Nat → List Move → M (List (Option ObjId))
   | depth, ms => do
     let g₀ ← get
@@ -545,17 +579,24 @@ def moveAllAux : Nat → List Move → M (List (Option ObjId))
     let mut facts : List Fact := []
     let mut result : List (Option ObjId) := []
     let mut owners : List PlayerId := []
+    let mut parts : List (Option ObjId) := []
     for m? in ms do
       if let some m := m? then
         let g ← get
         let ob := g.obj m.obj
         let (g', id) := g.move e₀.v m
         set g'
+        if ob.zone == .battlefield && !ob.components.isEmpty then
+          let (g', new) := g'.separate ob.components m
+          set g'
+          parts := parts ++ new.map some
         facts := facts ++ [.moved m.obj id ob.zone m.dest]
         result := result ++ [some id]
         -- entering with counters counts as having them put on it (122.6)
         if m.dest == .battlefield then
           facts := facts ++ m.counters.map fun (k, n) => .countersPut id k 0 n
+        if m.dest == .battlefield && ob.zone == .stack && ob.card.layout == .room then
+          facts := facts ++ [.unlocked (g'.obj id).controller id ob.back false]
         if m.shuffle then owners := owners ++ [ob.owner]
         if m.cause == .sacrifice then
           facts := facts ++ [.sacrificed (e₀.controller m.obj) m.obj id]
@@ -563,6 +604,7 @@ def moveAllAux : Nat → List Move → M (List (Option ObjId))
         if ob.kind == .token && ob.zone == .outside then
           facts := facts ++ [.createdToken ob.owner id]
       else result := result ++ [none]
+    result := result ++ parts
     for p in owners.eraseDups do shuffleLibrary p
     notice e₀ facts
     match depth with
@@ -697,9 +739,9 @@ def Env.protectedFrom (e : Env) (t : Target) (src : ObjId) : Bool :=
       | _ => false
 
 /-- Run one packet of damage through all prevention and replacement effects.  Each applies at most
-once (614.5). -/
-@[cr "120.4b" "614.5" "615.7" "615.10" "616.1"]
-def replaceDamage (e : Env) : Nat → List (Nat × Nat × Nat) → Damage → M Damage
+once (614.5).  `sure` damage can't be prevented. -/
+@[cr "615.12" "615.12a" "120.4b" "614.5" "615.7" "615.10" "616.1"]
+def replaceDamage (e : Env) (sure : Bool) : Nat → List (Nat × Nat × Nat) → Damage → M Damage
   | 0, _, d => return d
   | fuel + 1, done, d => do
     if d.n == 0 then return d
@@ -717,6 +759,8 @@ def replaceDamage (e : Env) : Nat → List (Nat × Nat × Nat) → Damage → M 
     match pick with
     | none => return d
     | some (w, c) =>
+      -- damage that can't be prevented uses up nothing (615.12)
+      let c := if sure && !(c matches .change _) then .reduce 0 else c
       let d' ← match c with
         | .prevent => pure { d with n := 0 }
         | .reduce k => pure { d with n := d.n - k }
@@ -731,7 +775,7 @@ def replaceDamage (e : Env) : Nat → List (Nat × Nat × Nat) → Damage → M 
               else some { l with kind := .replacement os (.damage s o p cb (.preventNext (k - used))) }
             | _ => some l }
           pure { d with n := d.n - used }
-      replaceDamage e fuel (w.id :: done) d'
+      replaceDamage e sure fuel (w.id :: done) d'
 
 /-- Damage that would be enough to destroy a creature, or remove all loyalty or defense. -/
 @[cr "120.6" "120.10" "702.2c" "510.1c"]
@@ -748,7 +792,7 @@ def Env.lethal (e : Env) (o : ObjId) (deathtouch : Bool) : Nat :=
 /-- Deal damage simultaneously.  Returns the total amount dealt and the total excess damage. -/
 @[cr "120.2" "120.3" "120.3a" "120.3b" "120.3c" "120.3d" "120.3e" "120.3f" "120.3g" "120.3h"
      "120.4a" "120.4c" "120.5" "120.6" "120.8" "120.10" "702.2b" "702.2e" "702.15b" "702.15e"
-     "702.80a" "702.90b" "702.90c" "702.164c" "903.10a" "122.1c" "726.2"]
+     "702.80a" "702.90b" "702.90c" "702.164c" "903.10a" "122.1c" "726.2" "727.2"]
 def dealDamage (ds : List Damage) : M (Nat × Nat) := do
   let e := (← get).env
   let g := e.g
@@ -757,8 +801,12 @@ def dealDamage (ds : List Damage) : M (Nat × Nat) := do
     | .player p => !(g.player p).lost
     | .object o => (g.obj o).live && (g.obj o).zone == .battlefield && !(g.obj o).phasedOut &&
         ((e.chars o).isCreature || (e.chars o).hasType .planeswalker || (e.chars o).hasType .battle)
-  let ds ← ds.mapM fun d => if e.protectedFrom d.to d.src then pure { d with n := 0 }
-    else replaceDamage e 32 [] d
+  let sure (d : Damage) : Bool := (g.statics e.v).any fun (_, c, s) => match s with
+    | .cantPrevent f => (e.withCtx c).sat f d.src
+    | _ => false
+  let ds ← ds.mapM fun d => do
+    let sure := sure d
+    if !sure && e.protectedFrom d.to d.src then pure { d with n := 0 } else replaceDamage e sure 32 [] d
   let mut shielded : List ObjId := []
   for d in ds do
     if let .object o := d.to then
@@ -809,6 +857,11 @@ def dealDamage (ds : List Damage) : M (Nat × Nat) := do
       modify fun g => { g with pending := g.pending ++ [{
         body := Body.of (.becomeMonarch .you), key := { obj := g.objs.size }
         ctx := { you := e.controller d.src, source := g.objs.size } }] }
+    if let .player p := d.to then
+      if d.combat && (e.chars d.src).isCreature && (g.player p).designations.contains "initiative" then
+        modify fun g => { g with pending := g.pending ++ [{
+          body := Body.of (.takeInitiative .you), key := { obj := g.objs.size }
+          ctx := { you := e.controller d.src, source := g.objs.size } }] }
   return (ds.foldl (fun n d => n + d.n) 0, excess)
 
 /-! ## Tapping, attaching, transforming -/

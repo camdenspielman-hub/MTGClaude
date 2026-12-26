@@ -37,15 +37,32 @@ def Env.goaders (e : Env) (o : ObjId) : List PlayerId :=
 def Env.mustAttackPlayers (e : Env) (o : ObjId) : List PlayerId :=
   (e.chars o).qualities.filterMap fun | (.mustAttackPlayer p, _) => some p | _ => none
 
+/-- Costs that effects demand for attacking or for blocking: who has to pay for which creatures. -/
+@[cr "508.1h" "509.1d"]
+def Env.taxes (e : Env) (blocking : Bool) : List (Ctx × Filter × Bool × List Cost) :=
+  (e.g.statics e.v).filterMap fun (_, c, s) => match s with
+    | .attackCost f onlyYou cs => if blocking then none else some (c, f, onlyYou, cs)
+    | .blockCost f cs => if blocking then some (c, f, false, cs) else none
+    | _ => none
+
+/-- What has to be paid for this creature to attack `d`, or to block (`d := none`). -/
+def Env.taxOn (e : Env) (ts : List (Ctx × Filter × Bool × List Cost)) (o : ObjId)
+    (d : Option Defender) : List (Ctx × List Cost) :=
+  ts.filterMap fun (c, f, onlyYou, cs) =>
+    if (!onlyYou || d == some (.player c.you)) && (e.withCtx c).sat f o then some (c, cs) else none
+
 /-- Is this a legal declaration?  Each creature attacks one thing, and every requirement that can be
 met is met.  No attacking restriction in the formalization concerns more than one creature, so
-requirements can be checked one creature at a time (508.1d). -/
+requirements can be checked one creature at a time (508.1d).  Nobody has to pay a cost to attack in
+order to meet a requirement. -/
 @[cr "508.1c" "508.1d" "701.15" "701.15a" "701.15b"]
 def Env.attackLegal (e : Env) (p : PlayerId) (as : List (ObjId × Defender)) : Bool :=
-  let ds := e.defenders p
+  let all := e.defenders p
+  let taxes := e.taxes false
   let able := (e.visible .battlefield).filter (e.canAttack p)
-  (as.map (·.1)).Nodup && as.all (fun (o, d) => able.contains o && ds.contains d) &&
+  (as.map (·.1)).Nodup && as.all (fun (o, d) => able.contains o && all.contains d) &&
   able.all fun o =>
+    let ds := if taxes.isEmpty then all else all.filter fun d => (e.taxOn taxes o (some d)).isEmpty
     let goaders := e.goaders o
     let who := e.mustAttackPlayers o
     let must := (e.chars o).quality .mustAttack || !goaders.isEmpty || !who.isEmpty
@@ -63,7 +80,7 @@ def Env.forcedAttack (e : Env) (p : PlayerId) : List (ObjId × Defender) :=
     let goaders := e.goaders o
     let who := e.mustAttackPlayers o
     if (e.chars o).quality .mustAttack || !goaders.isEmpty || !who.isEmpty then
-      let ds := e.defenders p
+      let ds := (e.defenders p).filter fun d => (e.taxOn (e.taxes false) o (some d)).isEmpty
       let wanted := ds.filter fun | .player q => who.contains q | .object _ => false
       let good := ds.filter fun | .player q => !goaders.contains q | .object _ => true
       ((wanted ++ good ++ ds).head?).map (o, ·)
@@ -84,10 +101,22 @@ def askAttack (p : PlayerId) : Nat → M (List (ObjId × Defender))
 @[cr "508.1g" "508.1h" "508.1i" "508.1j" "701.43d" "702.154b" "702.154c" "702.154d" "508.1" "508.1a" "508.1f" "508.1k" "508.1m" "702.20b" "703.4i" "508.6"]
 def declareAttackers : M Unit := do
   let p := (← get).active
-  let as ← askAttack p 10
   let e := (← get).env
-  let toTap := (as.map (·.1)).filter fun o => !(e.chars o).hasKeyword .vigilance
-  for o in toTap do modify fun g => g.modifyObj o fun ob => { ob with tapped := true }
+  let mut as : List (ObjId × Defender) := []
+  let mut toTap : List ObjId := []
+  -- if the costs aren't paid, the whole declaration is illegal and is made again (508.1, 734.1)
+  for i in List.range 6 do
+    let new ← if i < 5 then askAttack p 10 else pure (e.forcedAttack p)
+    let tapping := (new.map (·.1)).filter fun o => !(e.chars o).hasKeyword .vigilance
+    let paid ← attempt do
+      for o in tapping do modify fun g => g.modifyObj o fun ob => { ob with tapped := true }
+      let taxes := e.taxes false
+      for (o, d) in new do
+        for (c, cs) in e.taxOn taxes o (some d) do let _ ← payAll manaAct p c cs .other
+    if let .ok _ := paid then
+      as := new
+      toTap := tapping
+      break
   modify fun g => { g with combat := {
     attackers := as.map fun (o, d) => { obj := o, defender := d } } }
   modify fun g => g.modifyPlayer p fun q =>
@@ -186,10 +215,13 @@ def Env.blocksLegal (e : Env) (p : PlayerId) (bs : List (ObjId × ObjId)) : Bool
   let mine := e.g.combat.attackers.filter fun a => e.defendingPlayer a.defender == p
   let blockersOf (a : ObjId) := (bs.filter (·.2 == a)).map (·.1)
   let used := (bs.map (·.1)).eraseDups
-  let free := (e.visible .battlefield).filter (e.canBlockAtAll p)
+  let able := (e.visible .battlefield).filter (e.canBlockAtAll p)
+  -- nobody has to pay a cost to block in order to meet a requirement
+  let taxes := e.taxes true
+  let free := if taxes.isEmpty then able else able.filter fun b => (e.taxOn taxes b none).isEmpty
   let required := (mine.map (·.obj)).filter fun a => (e.chars a).quality .mustBeBlocked
   bs.Nodup &&
-  bs.all (fun (b, a) => free.contains b && mine.any (·.obj == a) && e.canBlock b a) &&
+  bs.all (fun (b, a) => able.contains b && mine.any (·.obj == a) && e.canBlock b a) &&
   used.all (fun b => (bs.filter (·.1 == b)).length ≤ e.blockCapacity b) &&
   -- creatures that must block a certain attacker do so, unless they block another such attacker
   free.all (fun b =>
@@ -201,7 +233,8 @@ def Env.blocksLegal (e : Env) (p : PlayerId) (bs : List (ObjId × ObjId)) : Bool
 
 /-- Block as many required attackers as possible, one after another. -/
 def Env.forcedBlocks (e : Env) (p : PlayerId) : List (ObjId × ObjId) :=
-  let all := (e.visible .battlefield).filter (e.canBlockAtAll p)
+  let taxes := e.taxes true
+  let all := (e.visible .battlefield).filter fun b => e.canBlockAtAll p b && (e.taxOn taxes b none).isEmpty
   -- first the creatures that must block a certain attacker, with helpers if it has menace
   let provoked := all.filterMap fun b => (e.mustBlockWhich p b).head?.map (b, ·)
   let helpers := provoked.flatMap fun (_, a) =>
@@ -229,13 +262,22 @@ def askBlocks (p : PlayerId) : Nat → M (List (ObjId × ObjId))
     if e.blocksLegal p bs then return bs else askBlocks p fuel
 
 /-- Each defending player declares blockers (509.1, 802.4). -/
-@[cr "509.1" "509.1g" "509.1h" "509.1i" "509.2a" "703.4j" "802.4" "802.4a"]
+@[cr "509.1" "509.1d" "509.1e" "509.1f" "509.1g" "509.1h" "509.1i" "509.2a" "703.4j" "802.4" "802.4a"]
 def declareBlockers : M Unit := do
   let g ← get
   let mut all : List (ObjId × ObjId) := []
   for p in g.apnap do
     if p != g.active && g.combat.attackers.any fun a => g.env.defendingPlayer a.defender == p then
-      all := all ++ (← askBlocks p 10)
+      let e := (← get).env
+      for i in List.range 6 do
+        let new ← if i < 5 then askBlocks p 10 else pure (e.forcedBlocks p)
+        let paid ← attempt do
+          let taxes := e.taxes true
+          for o in (new.map (·.1)).eraseDups do
+            for (c, cs) in e.taxOn taxes o none do let _ ← payAll manaAct p c cs .other
+        if let .ok _ := paid then
+          all := all ++ new
+          break
   let blocks := all
   let e := (← get).env
   modify fun g => { g with combat.attackers := g.combat.attackers.map fun a =>

@@ -1,4 +1,4 @@
-import MTG.Test.Harness
+import MTG.Test.Made
 
 /-!
 # Scenarios for keywords that Foundations doesn't use
@@ -7,25 +7,7 @@ The cards here are made up, one per keyword, with as little other text as possib
 -/
 
 namespace MTG.Test
-open MTG.Cards
-
-private def g (n : Nat) : List Cost := [.mana [.generic n]]
-private def kw (k : KeywordKind) (n : Nat := 0) (cost : List Cost := []) (q : Filter := .any) : Ability :=
-  .keyword { kind := k, n, cost, quality := q }
-private def cr (name : String) (mv : Nat) (p t : Int) (as : List Ability := [])
-    (ts : List CreatureType := [.human]) : Card :=
-  creature name [.generic mv] { types := [.creature], subtypes := ts.map .creature } p t as
-private def sorcery (name : String) (mv : Nat) (as : List Ability) : Card :=
-  card name [.generic mv] { types := [.sorcery] } as
-private def instant (name : String) (mv : Nat) (as : List Ability) : Card :=
-  card name [.generic mv] { types := [.instant] } as
-private def wastes (n : Nat) : List Card := List.replicate n forest
-private def burn (n : Amount) : Ability := spell (damageEach .opponents n)
-private def bolt (name := "Bolt") (n := 3) : Card := instant name 1 [spell (damageAny n) [anyTarget]]
-private def kill : Card := instant "Kill" 1 [spell (.destroy T) [tgt .creature]]
-/-- A creature that does something for {1}. -/
-private def doer (name : String) (e : Effect) (ts : List TargetSpec := []) (p t : Int := 2) : Card :=
-  cr name 1 p t [act (g 1) e ts]
+open MTG.Cards Made
 
 private def spellFace (name : String) (mv : Nat) (as : List Ability) : Face :=
   { name, manaCost := some [.generic mv], line := { types := [.sorcery] }, abilities := as }
@@ -48,13 +30,6 @@ private def mech : Card :=
     back := some (machine "Mech" (some [.generic 1, .colored .green]) [.artifact, .creature] (some 2)
       [.trample])
     layout := .prototype }
-
-private def k (name : String) (sides : List Side) (script : List (List Say))
-    (checks : Result → List (String × Bool)) (unfinished := false) : Test :=
-  { name, start := fun _ => position sides, script, checks, unfinished }
-
-private def has (r : Result) (z : ZoneKind) (n : String) (p : Option PlayerId := none) : Bool :=
-  r.count z n p ≥ 1
 
 /-- Keywords on spells. -/
 def spellKeywordTests : List Test := [

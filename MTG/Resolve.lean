@@ -1,4 +1,5 @@
 import MTG.Cast
+import MTG.Dungeons
 
 /-!
 # Carrying out instructions
@@ -16,7 +17,7 @@ open M
 
 /-- Players leave the game: everything they own goes with them (800.4a), and the game is over when at
 most one player is left. -/
-@[cr "104.2" "104.2a" "104.3" "104.4a" "800.4" "800.4a" "800.4d" "104.5"]
+@[cr "726.4" "727.4" "104.2" "104.2a" "104.3" "104.4a" "800.4" "800.4a" "800.4d" "104.5"]
 def playersLeave (ps : List PlayerId) : M Unit := do
   if ps.isEmpty then return
   let e := (← get).env
@@ -37,6 +38,11 @@ def playersLeave (ps : List PlayerId) : M Unit := do
       extraTurns := g.extraTurns.filter fun p => !ps.contains p
       monarch := if g.monarch.any ps.contains then
           some (if ps.contains g.active then g.nextPlayer g.active else g.active) else g.monarch }
+    -- so does the initiative (727.4)
+    let g := if ps.any fun p => (g.player p).designations.contains "initiative" then
+        g.modifyPlayer (if ps.contains g.active then g.nextPlayer g.active else g.active) fun q =>
+          { q with designations := "initiative" :: q.designations }
+      else g
     match g.livingPlayers with
     | [] => { g with outcome := some .draw, stage := .over }
     | [p] => if g.numPlayers > 1 then { g with outcome := some (.winner p), stage := .over } else g
@@ -201,6 +207,96 @@ def endTheTurn : M Unit := do
     else cease o
   modify fun g => { g with combat := {}, upcoming := [.cleanup], endingTurn := true }
 
+/-- End the combat phase (725.2). -/
+@[cr "725.2" "725.2a" "725.2b" "725.2d" "725.2e" "725.2g"]
+def endCombatPhase : M Unit := do
+  let g ← get
+  if !g.step.isCombat then return
+  modify fun g => { g with pending := [] }
+  for o in g.stack do
+    if (g.obj o).kind == .card then
+      let _ ← moveAll [{ obj := o, dest := .exile }]
+    else cease o
+  let later := (splitPhase g.step g.upcoming).2
+  modify fun g => { g with
+    combat := {}, upcoming := later, endingTurn := true
+    lasting := g.lasting.filter (·.duration != .endOfCombat) }
+
+/-! ## Rooms, pairs, merged permanents, dungeons -/
+
+/-- Unlock a door of a Room. -/
+@[cr "709.5f" "709.5h" "709.5i" "709.5j"]
+def unlockHalf (p : PlayerId) (o : ObjId) (right : Bool) : M Unit := do
+  let e := (← get).env
+  let ds := (e.g.obj o).designations
+  let tag (r : Bool) := if r then "right unlocked" else "left unlocked"
+  if (e.g.obj o).card.layout != .room || ds.contains (tag right) then return
+  modify fun g => g.modifyObj o fun ob => { ob with designations := tag right :: ob.designations }
+  notice e [.unlocked p o right (ds.contains (tag !right))]
+
+/-- Can these two creatures become paired? -/
+@[cr "702.95c" "702.95d"]
+def Env.canPair (e : Env) (who : PlayerId) (a b : ObjId) : Bool :=
+  a != b && [a, b].all fun o => let ob := e.g.obj o
+    ob.live && ob.zone == .battlefield && !ob.phasedOut && ob.pairedWith.isNone &&
+      (e.chars o).isCreature && e.controller o == who
+
+/-- A mutating creature spell merges with its target (702.140c). -/
+@[cr "702.140c" "702.140d" "702.140e" "702.140f" "731.1" "731.2" "731.2a" "731.2b" "731.2c"]
+def merge (who : PlayerId) (spell target : ObjId) : M Unit := do
+  let e := (← get).env
+  let top ← choose who (.choose spell) [(.label "on top", true), (.label "on the bottom", false)] 1 1
+  let new := (e.g.obj spell).copiable
+  let old := (e.g.obj target).copiable
+  let (a, b) := if top.headD true then (new, old) else (old, new)
+  modify fun g =>
+    let g := g.removeFromZone spell (g.obj spell).owner .stack
+    let g := g.modifyObj spell fun ob => { ob with movedTo := some target, lki := some (e.chars spell) }
+    g.modifyObj target fun ob => { ob with
+      copyOf := some { a with abilities := a.abilities ++ b.abilities }
+      components := ob.components ++ [spell] }
+  notice e [.mutated target]
+
+/-- Put the venture marker of a dungeon into a room, whose ability triggers. -/
+@[cr "309.4c" "309.5"]
+def enterRoom (p : PlayerId) (o : ObjId) (d : Dungeon) (i : Nat) : M Unit := do
+  let some r := d.rooms[i]? | return
+  modify fun g =>
+    let g := g.modifyObj o fun ob => { ob with room := i }
+    { g with pending := g.pending ++
+      [{ body := r.body, ctx := { you := p, source := o }, key := { obj := o, index := i } }] }
+
+/-- Remove a dungeon card from the game, completing the dungeon. -/
+@[cr "309.7" "704.5t" "309.6"]
+def completeDungeon (o : ObjId) : M Unit := do
+  let ob := (← get).obj o
+  cease o
+  modify fun g => g.modifyPlayer ob.owner fun q => { q with
+    designations := (["completed a dungeon", s!"completed {ob.card.name}"] ++ q.designations).eraseDups }
+
+/-- Venture into the dungeon (701.49).  `into` names a dungeon to start if there isn't one in progress. -/
+@[cr "701.49a" "701.49b" "701.49c" "701.49d" "309.3" "309.4a" "309.5a" "309.5b"]
+def ventureInto (p : PlayerId) (into : Option String) : M Unit := do
+  let g ← get
+  let start : M Unit := do
+    let ds := Dungeon.all.filter fun d => match into with
+      | some n => d.name == n
+      | none => d.name != Dungeon.undercity.name
+    let some d ← chooseOne p (.choose g.objs.size) (ds.map fun d => (.label d.name, d)) | return
+    let (g, o) := (← get).newObj fun id =>
+      { id, owner := p, controller := p, zone := .command, card := d.card, timestamp := id }
+    set g
+    enterRoom p o d 0
+  let mine := g.command.find? fun o => (g.obj o).owner == p && (Dungeon.ofCard (g.obj o).card).isSome
+  match mine.bind fun o => (Dungeon.ofCard (g.obj o).card).map (o, ·) with
+  | none => start
+  | some (o, d) =>
+    let next := ((d.rooms[(g.obj o).room]?).map (·.next)).getD []
+    match ← chooseOne p (.choose o) (next.filterMap fun i =>
+        (d.rooms[i]?).map fun r => (.label r.name, i)) with
+    | some i => enterRoom p o d i
+    | none => completeDungeon o; start
+
 /-- Look at the top cards of a library: some go to the bottom or graveyard, the rest go back on top in
 any order. -/
 @[cr "701.22" "701.22a" "701.22b" "701.25" "701.25a" "701.25b" "701.25c"]
@@ -244,7 +340,8 @@ much it did, which is what "if you do" and "that much" ask about. -/
      "701.23b" "701.27" "701.34" "701.34a" "701.36" "702.26a" "114.1" "114.2" "726.1" "732.1" "500.7"
      "500.8" "610.3" "610.3b" "101.3" "101.4" "613.7b" "701.15a" "701.15c" "701.30a" "701.30b" "701.30c"
      "701.30d" "701.38a" "701.38b" "701.56a" "701.57a" "701.69a" "702.85a" "705.1" "705.2" "706.1"
-     "706.1a" "706.3a" "707.12" "707.12a" "104.4c"]
+     "706.1a" "706.3a" "707.12" "707.12a" "104.4c" "701.12a" "701.12b" "701.12c" "701.42a" "701.42b"
+     "701.42c" "713.5c" "713.6" "724.1" "724.1a" "614.10" "614.10a" "727.1" "727.2" "727.3" "727.5"]
 def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
   | .skip => return c
   | .seq a b => do execWith act (← execWith act c a) b
@@ -813,6 +910,80 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
       { g with upcoming := now ++ combatPhase ++ (if withMain then [Step.main2] else []) ++ later }
     return c
   | .endTheTurn => do endTheTurn; return c
+  | .endCombat => do endCombatPhase; return c
+  | .pair a b => do
+    let e := (← get).env.withCtx c
+    if let (some a, some b) := ((e.refs a).head?, (e.refs b).head?) then
+      if e.canPair c.you a b then
+        modify fun g => (g.modifyObj a fun ob => { ob with pairedWith := some b }).modifyObj b fun ob =>
+          { ob with pairedWith := some a }
+    return c
+  | .meld a b => do
+    let e := (← get).env.withCtx c
+    let own (o : ObjId) := (e.g.obj o).live && (e.g.obj o).owner == c.you && e.controller o == c.you
+      && (e.g.obj o).kind == .card
+    let some x := (e.refs a).find? own | return c
+    let some y := (e.select b).find? fun o => own o && o != x | return c
+    if (e.g.obj x).card.layout != .meld then return c
+    let r ← moveAll [{ obj := x, dest := .exile }, { obj := y, dest := .exile }]
+    let g ← get
+    if let [some x, some y] := r then
+      if (g.obj x).zone == .exile && (g.obj y).zone == .exile then
+        if let [some m] ← moveAll [{ obj := x, dest := .battlefield, back := true }] then
+          modify fun g => ((g.removeFromZone y (g.obj y).owner .exile).modifyObj y fun ob =>
+            { ob with movedTo := some m, lki := some ob.baseChars }).modifyObj m fun ob =>
+            { ob with components := [y] }
+          return { c with it := [m], num := 1 }
+    return c
+  | .unlockDoor s => do
+    let e := (← get).env.withCtx c
+    for o in e.acting s do
+      let ds := (e.g.obj o).designations
+      let locked := [("left door", false, "left unlocked"), ("right door", true, "right unlocked")].filter
+        fun (_, _, tag) => !ds.contains tag
+      if let some right ← chooseOne c.you (.choose o) (locked.map fun (l, r, _) => (.label l, r)) then
+        unlockHalf c.you o right
+    return c
+  | .exchangeControl a b => do
+    let e := (← get).env.withCtx c
+    if let (some a, some b) := ((e.refs a).head?, (e.refs b).head?) then
+      let ok (o : ObjId) := (e.g.obj o).live && (e.g.obj o).zone == .battlefield
+      let (p, q) := (e.controller a, e.controller b)
+      if ok a && ok b && p != q then
+        addLasting (.modify [a] [.control .you]) { c with you := q } .forever
+        addLasting (.modify [b] [.control .you]) { c with you := p } .forever
+    return c
+  | .exchangeLife w => do
+    let e := (← get).env.withCtx c
+    if let some p := e.player? w then
+      let (mine, theirs) := ((e.g.player c.you).life, (e.g.player p).life)
+      setLife c.you theirs
+      setLife p mine
+    return c
+  | .controlNextTurn w => do
+    for p in ((← get).env.withCtx c).players w do
+      modify fun g => g.modifyPlayer p fun q => { q with nextController := some c.you }
+    return c
+  | .skipNext w s => do
+    for p in ((← get).env.withCtx c).players w do
+      modify fun g => g.modifyPlayer p fun q => { q with skips := q.skips ++ [s] }
+    return c
+  | .skipTurn w => do
+    for p in ((← get).env.withCtx c).players w do
+      modify fun g => g.modifyPlayer p fun q => { q with skipTurns := q.skipTurns + 1 }
+    return c
+  | .venture into => do ventureInto c.you into; return c
+  | .takeInitiative w => do
+    if let some p := ((← get).env.withCtx c).player? w then
+      modify fun g =>
+        let g : Game := g.apnap.foldl (init := g) fun g p => g.modifyPlayer p fun q =>
+          { q with designations := q.designations.filter (· != "initiative") }
+        g.modifyPlayer p fun q => { q with designations := "initiative" :: q.designations }
+      -- "Whenever a player takes the initiative, that player ventures into Undercity"
+      modify fun g => { g with pending := g.pending ++ [{
+        body := Body.of (.venture (some Dungeon.undercity.name)), key := { obj := g.objs.size }
+        ctx := { you := p, source := g.objs.size } }] }
+    return c
   | .vote la a lb b => do
     let mut forA := 0
     let mut forB := 0
@@ -941,7 +1112,7 @@ def followBody (o about : ObjId) (b : Body) (c : Ctx) : M Bool := do
 /-- Resolve the top object of the stack (608). -/
 @[cr "608.1" "608.2" "608.2a" "608.2b" "608.2m" "608.2n" "608.3" "608.3a" "608.3b" "608.3d" "608.3e"
      "608.3f" "608.3g" "303.4a" "405.5" "603.4" "307.1" "304.1" "302.1" "301.1" "303.1" "306.1"
-     "310.1" "702.103e" "702.131a" "702.190b"]
+     "310.1" "702.103e" "702.131a" "702.190b" "702.140b"]
 def resolveTop : M Unit := do
   let g ← get
   let some o := g.stack.head? | return
@@ -972,6 +1143,11 @@ def resolveTop : M Unit := do
       else
         -- a bestowed Aura spell without a legal target resolves as a creature spell (702.103e)
         if bestowed && host.isNone then modify fun g => g.modifyObj o fun ob => ob.unbestow
+        -- a mutating creature spell with a legal target merges with it instead (702.140)
+        if ob.cast.tags.contains "mutating" then
+          if let some (.object t) := host then
+            merge ob.controller o t
+            return
         -- a spell cast with sneak enters attacking in place of the creature that was returned
         let sneak := ob.cast.tags.contains "sneak"
         let attacking ← if sneak then attackPlace c else pure none
