@@ -36,7 +36,7 @@ def Trigger.looksBack : Trigger → Bool
 
 /-- How many times a trigger condition matches what just happened, and what each match remembers.
 `before` and `after` are the two positions seen by the ability's source. -/
-@[cr "603.2" "603.2c" "603.2e" "603.2g" "603.6" "603.6a" "603.6b" "603.6c" "603.6d" "508.3a"
+@[cr "106.12a" "603.2" "603.2c" "603.2e" "603.2g" "603.6" "603.6a" "603.6b" "603.6c" "603.6d" "508.3a"
      "508.3b" "508.3c" "508.3d" "509.3a" "509.3b" "509.3c" "509.3d" "120.3" "119.9" "121.2"
      "700.4" "700.13" "700.14" "709.5h" "709.5i" "702.140d" "715.2b" "603.7a"]
 def Trigger.matches (before after : Env) (t : Trigger) (fact : Fact) : List EventInfo :=
@@ -59,7 +59,11 @@ def Trigger.matches (before after : Env) (t : Trigger) (fact : Fact) : List Even
   | .attacks f, .attacked p as =>
     as.filterMap fun (o, d) =>
       if after.sat f o then
-        let dp := match d with | .player q => q | .object x => after.controller x
+        -- the defending player: a battle is defended by its protector (508.5, 310.9d)
+        let dp := match d with
+          | .player q => q
+          | .object x => if (after.chars x).hasType .battle then
+              ((after.g.obj x).chosenPlayer).getD (after.controller x) else after.controller x
         some { object := some o, player := some dp, source := some o
                amount := ((as.map (·.2)).eraseDups.filter fun
                  | .player q => q != p
@@ -131,6 +135,9 @@ def Trigger.matches (before after : Env) (t : Trigger) (fact : Fact) : List Even
     if (after.players w).contains p then [{ player := some p }] else []
   | .expends w n, .spentOnSpells p old new =>
     if (after.players w).contains p && old < n && n ≤ new then [{ player := some p }] else []
+  | .tapsForMana w f, .tappedForMana p o n =>
+    if (after.players w).contains p && after.sat f o then
+      [{ object := some o, player := some p, amount := n }] else []
   | .chapter ns, .countersPut o .lore old n =>
     if o == after.c.source then
       -- with read ahead, only the chosen chapter triggers on the turn the Saga enters (702.155a)
@@ -486,7 +493,9 @@ def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
             let r ← chooseOne who .asEnters ((g.opponents who).map fun p => (.player p, p))
             pure { m with chosenPlayer := r }
           | .cardName | .cardNameAfterLooking => do
-            let names := (g.objs.toList.map fun o => o.card.name).eraseDups.filter (· != "")
+            -- any half or face may be named; the candidates are the names of cards in this game
+            let names := (g.objs.toList.flatMap fun o =>
+              o.card.front.name :: (o.card.back.map (·.name)).toList).eraseDups.filter (· != "")
             let r ← chooseOne who .nameCard (names.map fun s => (.cardName s, s))
             pure { m with chosenName := r }
         | _ => pure m
@@ -946,7 +955,7 @@ def transformObjs (os : List ObjId) : M (List ObjId) := do
     ob.live && ob.zone == .battlefield && ob.card.layout == .transforming && ob.card.back.isSome
       && ((ob.card.back.map (·.line.types)).getD []).all (·.isPermanent)
   for o in os do modify fun g =>
-    { g.modifyObj o (fun ob => { ob with back := !ob.back, timestamp := g.clock }) with
+    { g.modifyObj o (fun ob => { ob with back := !ob.back, timestamp := g.clock, transformedAt := some g.clock }) with
       clock := g.clock + 1 }
   notice e₀ (os.map .transformed)
   return os

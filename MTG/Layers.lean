@@ -139,6 +139,13 @@ def Face.except (f : Face) (ms : List Mod) : Face :=
 
 /-! ## Abilities in effect -/
 
+/-- "When the last defense counter is removed from this permanent, exile it, then you may cast it
+transformed without paying its mana cost." -/
+@[cr "310.12b"]
+def siegeAbility : Ability :=
+  let e : Effect := .seq (.exile (.ref .self)) (.castFree (.ref .it) 1 { cost := .free, back := true })
+  .triggered { event := .lastCounterRemoved .defense .self, body := Body.of e }
+
 /-- All abilities of an object: those in its text or granted to it, the text that its keywords stand
 for, and the mana abilities that come with basic land types. -/
 @[cr "113.3" "305.6" "702.1"]
@@ -147,11 +154,13 @@ def Chars.allAbilities (c : Chars) (o : ObjId) : List AbilityInst :=
     | .keyword k => a :: k.expand.zipIdx.map fun (b, j) =>
         { a with ability := b, key.index := 1000 + a.key.index * 20 + j }
     | _ => [a]
+  let defeated : List AbilityInst := if !c.hasSubtype (.battle .siege) then [] else
+    [{ ability := siegeAbility, key := { obj := o, index := 600 } }]
   let intrinsic := if !c.isLand then [] else c.subtypes.zipIdx.filterMap fun
     | (.land t, i) => t.basicColor?.map fun col =>
         { ability := basicLandAbility col, key := { obj := o, index := 500 + i } }
     | _ => none
-  expanded ++ intrinsic
+  expanded ++ intrinsic ++ defeated
 
 /-- The point of view of one of an object's abilities. -/
 @[cr "109.5" "113.8" "400.7d"]

@@ -65,7 +65,7 @@ def Obj.baseChars (o : Obj) : Chars :=
       | .battlefield | .stack | .command => o.controller
       | _ => o.owner }
 
-/-- The unordered pairs of party roles that can be filled by distinct creatures (700.8). -/
+/-- The most party roles that can be filled by distinct creatures (700.8). -/
 @[cr "700.8" "700.8a"]
 def partySize (roles : List Subtype) (creatures : List (ObjId × Chars)) : Nat :=
   match roles with
@@ -90,12 +90,16 @@ def controller (e : Env) (o : ObjId) : PlayerId := (e.chars o).controller
 
 /-- Mana value (202.3).  X counts only on the stack; the back face of a transforming card uses the
 front face's cost. -/
-@[cr "202.3" "202.3a" "202.3b" "202.3e" "708.2a"]
+@[cr "202.3c" "202.3" "202.3a" "202.3b" "202.3e" "708.2a"]
 def manaValue (e : Env) (o : ObjId) : Nat :=
   let ob := e.g.obj o
   let cost :=
     if ob.back && ob.card.layout == .transforming && ob.copyOf.isNone && !ob.faceDown then
       ob.card.front.manaCost
+    -- a melded permanent has the combined mana cost of the front faces (202.3c)
+    else if ob.back && ob.card.layout == .meld && ob.copyOf.isNone && !ob.faceDown then
+      some ((ob.card.front.manaCost.getD []) ++
+        ob.components.flatMap fun x => (e.g.obj x).card.front.manaCost.getD [])
     else (e.chars o).manaCost
   (cost.getD []).manaValue (if ob.zone == .stack then ob.cast.x else 0)
 

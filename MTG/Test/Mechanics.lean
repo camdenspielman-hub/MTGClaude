@@ -240,6 +240,26 @@ def turnTests : List Test := [
   k "a flip card is only its top half elsewhere"
     [{ field := monk :: wastes 2, hand := [bounce] }, {}] [[.use "Monk", .resolve, .cast "Bounce", .pick ["Sage"]]]
     fun r => [("in hand", has r .hand "Monk")],
+  k "a defeated Siege is cast transformed"
+    [{ field := wastes 2, hand := [siege, bolt] }, {}]
+    [[.cast "Invasion", .resolve, .cast "Bolt", .pick ["Invasion"], .pick ["Invasion"]]]
+    fun r => [("back face", r.pt "Titan" == some (6, 6)), ("free", has r .battlefield "Titan" (some 0))],
+  k "a Siege can be attacked by its controller, but not by its protector"
+    [{ field := cr "A" 1 3 3 :: wastes 1, hand := [siege] }, { field := [cr "B" 1 3 3] }]
+    [[.cast "Invasion"]] fun r =>
+      let can (p : PlayerId) := (r.game.env.defenders p).any fun | .object _ => true | _ => false
+      [("controller", can 0), ("protector", !can 1)],
+  k "an ability transforms its permanent only once"
+    [{ field := { front := half "Wolf" 1 [act [] (.transform me)] .creature |> body 1
+                  back := some (half "Beast" 0 [act [] (.transform me)] .creature |> body 5), layout := .transforming } :: [] }, {}]
+    [[.use "Wolf", .use "Wolf", .resolve, .resolve]] fun r => [("still transformed", r.pt "Beast" == some (5, 5))],
+  k "a triggered mana ability"
+    [{ field := card "Flare" [.generic 3] { types := [.enchantment] }
+        [.triggered { event := .tapsForMana .you (.type .land), body := Body.of (.addMana (.exactly [.color .green])) }] ::
+        wastes 1, hand := [sorcery "Big" 2 [burn 2]] }, {}]
+    [[.cast "Big"]] fun r => [("two mana from one land", r.life 1 == 18)],
+  k "the mana value of a melded permanent" [{ field := pieces.1 :: pieces.2 :: wastes 1 }, {}] [[.use "Upper"]]
+    fun r => [("sum", (r.named .battlefield "Whole").all fun o => r.game.env.manaValue o == 4)],
   k "nothing starts attacking outside combat"
     [{ field := wastes 1, hand := [sorcery "Rush" 1 [spell (.create .you 1 raider false true)]] }, {}]
     [[.cast "Rush"]] fun r => [("not attacking", r.count .battlefield "Raider" == 1 && r.game.combat.attackers.isEmpty)] ]
@@ -251,6 +271,11 @@ where
     back := some { name := "Sage", line := { supertypes := [.legendary], types := [.creature] }
                    power := some 4, toughness := some 4 }
     layout := .flip }
+  body (n : Int) (f : Face) : Face := { f with power := some n, toughness := some n }
+  siege : Card := {
+    front := { name := "Invasion", manaCost := some [.generic 1], defense := some 3
+               line := { types := [.battle], subtypes := [.battle .siege] } }
+    back := some (body 6 (half "Titan" 0 [] .creature)), layout := .transforming }
   bounce : Card := instant "Bounce" 1 [spell (.toHand T) [tgt .permanentCard]]
 
 def mechanicTests : List Test := twoPartTests ++ turnTests

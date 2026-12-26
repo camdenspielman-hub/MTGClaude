@@ -181,8 +181,8 @@ def Activated.isMana (a : Activated) : Bool :=
 
 /-- A triggered ability that triggers from a mana ability, has no target and could add mana. -/
 @[cr "605.1b"]
-def Triggered.couldBeMana (t : Triggered) : Bool :=
-  t.body.modes.any fun m => m.targets.isEmpty &&
+def Body.couldBeMana (b : Body) : Bool :=
+  b.modes.all (·.targets.isEmpty) && b.modes.any fun m =>
     m.effect.has fun | .addMana .. => true | _ => false
 
 /-! ## Timing -/

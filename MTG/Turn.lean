@@ -39,9 +39,10 @@ def Env.sbaGraveyard (e : Env) : List ObjId :=
     (c.hasType .battle && ob.counter .defense == 0 &&
       (!c.hasSubtype (.battle .siege) || !e.g.hasUnfinishedTrigger o)) ||
     (worlds.length > 1 && worlds.contains o && ob.timestamp != newest) ||
-    (c.isAura && !c.isCreature && !ob.cast.tags.contains "bestowed" && match ob.attachedTo with
+    -- a creature that's also an Aura comes off first and is put into the graveyard after that (303.4d)
+    (c.isAura && !ob.cast.tags.contains "bestowed" && match ob.attachedTo with
       | none => true
-      | some t => !e.canAttach o t) ||
+      | some t => !c.isCreature && !e.canAttach o t) ||
     (c.hasSubtype (.enchantment .role) && field.any fun o' =>
       (e.chars o').hasSubtype (.enchantment .role) && e.controller o' == c.controller
         && (e.g.obj o').attachedTo == ob.attachedTo && (e.g.obj o').timestamp > ob.timestamp)
@@ -481,7 +482,8 @@ def Env.actions (e : Env) (p : PlayerId) : List Action :=
     if e.controller o != p || ob.card.layout != .room || ob.faceDown then [] else
     (if ob.designations.contains "left unlocked" then [] else [Action.unlock o false]) ++
       if ob.designations.contains "right unlocked" then [] else [.unlock o true]
-  .pass :: plays ++ acts ++ ups ++ asides ++ doors ++ [.concede]
+  -- whoever controls another player can't make them concede (724.6)
+  .pass :: plays ++ acts ++ ups ++ asides ++ doors ++ if g.decider p == p then [.concede] else []
 
 /-- Do what the player chose. -/
 @[cr "116.2m" "709.5e" "116.2b" "702.37e" "708.7" "708.8" "104.3a" "116.2a" "116.2f" "116.2h" "116.2k" "701.40b" "701.40c"
@@ -504,8 +506,9 @@ def perform (p : PlayerId) : Action → M Unit
       | illegal "can't be turned face up"
     let _ ← payAll manaAct p (ctxFor e.g p o) cost .other
     modify fun g => g.modifyObj o fun ob => { ob with
-      faceDown := false
+      faceDown := false, timestamp := g.clock
       designations := ob.designations.filter fun d => d != "manifested" && d != "cloaked" }
+    modify fun g => { g with clock := g.clock + 1 }
     -- megamorph is written as morph with `n := 1`
     if ((← get).env.chars o).keywords.any fun k => k.kind == .morph && k.n == 1 && k.cost == cost then
       putCounters [o] .p1p1 1

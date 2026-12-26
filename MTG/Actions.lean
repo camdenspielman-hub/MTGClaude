@@ -354,7 +354,7 @@ def level (lo : Nat) (hi : Option Nat) (p t : Int) (as : List Ability := []) : A
       | none => .cmp n .ge lo)
 
 /-- "{`n`+} [abilities]", with power and toughness if the station symbol has them. -/
-@[cr "722.2" "722.2a" "722.2b" "722.2c" "107.17"]
+@[cr "722.2" "722.2a" "722.2b" "722.2c"]
 def stationed (n : Nat) (as : List Ability) (pt : Option (Int × Int) := none) : Ability :=
   .static (.modifySelf ((match pt with
       | some (p, t) => [Mod.addTypes [.creature], .setPT (some (.lit p)) (some (.lit t))]

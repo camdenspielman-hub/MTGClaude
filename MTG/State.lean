@@ -96,6 +96,8 @@ structure Ctx where
   timesResolved : Nat := 0
   /-- the clock when this began to resolve; objects that moved since then can still be found -/
   began : Nat := 0
+  /-- the clock when this activated or triggered ability was put on the stack; not for delayed ones -/
+  put : Option Nat := none
   deriving Repr, BEq, Inhabited
 
 /-- The text of an activated or triggered ability on the stack (113.7a). -/
@@ -142,7 +144,7 @@ structure Chars where
   deriving Inhabited
 
 /-- An object. -/
-@[cr "109.1" "110.5" "110.5b" "108.3" "400.7" "613.7" "701.27f"]
+@[cr "109.1" "110.5" "110.5b" "108.3" "400.7" "613.7"]
 structure Obj where
   id : ObjId
   kind : ObjKind := .card
@@ -160,6 +162,8 @@ structure Obj where
   phasedOut : Bool := false
   /-- phased out because what it's attached to did: it only phases in along with that (702.26g) -/
   phasedOutIndirectly : Bool := false
+  /-- the clock when it last transformed or converted -/
+  transformedAt : Option Nat := none
   timestamp : Nat := 0
   counters : List (CounterKind × Nat) := []
   damage : Nat := 0
@@ -330,6 +334,8 @@ inductive Fact where
   | crime (p : PlayerId)
   /-- the mana this player has spent on spells this turn went from `before` to `after` -/
   | spentOnSpells (p : PlayerId) (before after : Nat)
+  /-- a permanent's mana ability with {T} in its cost has resolved and made this much mana -/
+  | tappedForMana (p : PlayerId) (o : ObjId) (n : Nat)
   deriving Repr, BEq, Inhabited, DecidableEq
 
 /-- A triggered ability that has triggered but isn't on the stack yet (603.3). -/

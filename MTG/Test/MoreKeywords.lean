@@ -313,7 +313,75 @@ def permanentMoreTests : List Test := [
   k "changeling" [{ field := cr "Shape" 1 1 1 [kw .changeling] :: card "Lord" [.generic 1] { types := [.enchantment] } [static (.modify (.subtype (.creature .goblin)) [.modPT 1 1])] :: [] }, {}]
     [[]] fun r => [("a goblin too", r.pt "Shape" == some (2, 2))] ]
 
+private def make (f : Face) (n : Amount := 1) : Card := sorcery "Make" 1 [spell (.create .you n f)]
+/-- Create a token and use its ability. -/
+private def useToken (f : Face) (lands : Nat) (more : List Say) (checks : Result → List (String × Bool))
+    (field : List Card := []) (hand library : List Card := []) : Test :=
+  k s!"{f.name} token" [{ field := field ++ wastes (lands + 1), hand := make f :: hand, library }, {}]
+    [[.cast "Make", .resolve] ++ more] checks
+private def roleOn (f : Face) (pt : Int × Int) : Test :=
+  let tale := sorcery "Tale" 1 [spell (.create .you 1 f >> .attach .it (.target 0)) [tgt (.type .creature)]]
+  k s!"{f.name} Role" [{ field := cr "Bear" 1 2 2 :: wastes 1, hand := [tale] }, {}]
+    [[.cast "Tale", .pick ["Bear"]]] fun r => [("size", r.pt "Bear" == some pt)]
+private def promise (name : String) (e : Effect) (checks : Result → List (String × Bool)) : Test :=
+  k s!"gift: {name}" [{ field := wastes 1, hand := [sorcery "Present" 1 (Ability.giftSpell e (.gainLife .you 1))] }, {}]
+    [[.cast "Present", .yes]] fun r => ("spell", r.life 0 == 21) :: checks r
+
+/-- Predefined tokens, gifts and keyword actions that are written as effects. -/
+def vocabularyTests : List Test :=
+  let stone := card "Stone" [.generic 1] { types := [.artifact] } [act (g 1) Act.harness,
+    .whenHarnessed [.triggered { event := .gainsLife .you, body := Body.of (.draw .you 1) }]]
+  let join := sorcery "Join" 1 [spell (Act.assimilateCard (.all .graveyard (.type .creature)))]
+  let accuse := sorcery "Accuse" 1 [spell (Act.suspect T) [tgt (.type .creature)]]
+  let clear := sorcery "Clear" 1 [spell (Act.unsuspect T) [tgt (.type .creature)]]
+  let thor := creature "Thor" [.colored .red] { supertypes := [.legendary], types := [.creature] } 5 5
+  let banner := card "Banner" [.generic 1] { types := [.enchantment] }
+    [static (.modify .outlaw [.modPT 1 1]), static (.modify .worthy [.modPT 2 2])]
+  let ember := card "Ember" [.colored .red] { types := [.sorcery] } [burn 1]
+  let role (f : Face) := sorcery f.name 1 [spell (.create .you 1 f >> .attach .it (.target 0)) [tgt (.type .creature)]]
+  [
+  promise "a Food" Ability.giftFood fun r => [("theirs", r.count .battlefield "Food" (some 1) == 1)],
+  promise "a tapped Fish" Ability.giftFish fun r => [("theirs", r.count .battlefield "Fish" (some 1) == 1 && r.tapped "Fish")],
+  promise "a Treasure" Ability.giftTreasure fun r => [("theirs", r.count .battlefield "Treasure" (some 1) == 1)],
+  promise "an Octopus" Ability.giftOctopus fun r => [("theirs", r.count .battlefield "Octopus" (some 1) == 1 && r.pt "Octopus" == some (8, 8))],
+  promise "an extra turn" Ability.giftTurn fun r => [("theirs", r.game.extraTurns == [1])],
+  k "gift on a permanent" [{ field := wastes 1, hand := [cr "Host" 1 2 2 (Ability.gift Ability.giftCard)] }, {}]
+    [[.cast "Host", .yes]] fun r => [("they drew", r.handSize 1 == 1)],
+  k "learn" [{ field := wastes 1, hand := [sorcery "Class" 1 [spell Act.learn], forest], library := [bolt] }, {}]
+    [[.cast "Class", .yes]] fun r => [("discarded", has r .graveyard "Forest"), ("drew", has r .hand "Bolt")],
+  k "fateseal" [{ field := wastes 1, hand := [sorcery "Doom" 1 [spell (Act.fateseal 1)]] }, { library := [bolt "Top", bolt "Next"] }]
+    [[.cast "Doom", .pick ["Top"]]] fun r => [("the next card is on top", ((r.game.player 1).library.head?.map fun o => (r.game.obj o).card.name) == some "Next")],
+  k "harness" [{ field := stone :: doer "Healer" (.gainLife .you 1) :: wastes 3 }, {}]
+    [[.use "Healer", .resolve, .use "Stone", .resolve, .use "Healer"]] fun r => [("only once harnessed", r.life 0 == 22 && r.handSize 0 == 1)],
+  k "blight" [{ field := cr "Bear" 1 2 2 :: wastes 1, hand := [sorcery "Rot" 1 [spell (Act.blight 1)]] }, {}]
+    [[.cast "Rot"]] fun r => [("counter", r.counters "Bear" .m1m1 == 1)],
+  k "assimilate a card" [{ field := wastes 1, graveyard := [cr "Locutus" 4 3 3], hand := [join] }, {}]
+    [[.cast "Join"]] fun r => [("bigger", r.pt "Locutus" == some (4, 4)), ("a Borg", (r.named .battlefield "Locutus").all fun o =>
+      let c := r.game.env.chars o; c.hasType .artifact && c.hasSubtype (.creature .borg) && !c.hasSubtype (.creature .human))],
+  k "no longer suspected" [{ field := cr "Butler" 1 2 2 :: wastes 2, hand := [accuse, clear] }, {}]
+    [[.cast "Accuse", .pick ["Butler"], .resolve, .cast "Clear", .pick ["Butler"]]] fun r => [("no menace", !r.has "Butler" .menace)],
+  k "outlaws and worthy creatures" [{ field := [cr "Jack" 1 1 1 [] [.pirate], thor, banner] }, {}]
+    [[]] fun r => [("outlaw", r.pt "Jack" == some (2, 2)), ("worthy", r.pt "Thor" == some (7, 7))],
+  useToken Token.gold 0 [.cast "Bolt", .pick ["player 1"]] (hand := [bolt]) fun r => [("paid with it", r.life 1 == 17 && !has r .battlefield "Gold")],
+  useToken Token.blood 1 [.use "Blood"] (hand := [bolt]) (library := [cr "New" 1 1 1]) fun r => [("looted", has r .graveyard "Bolt" && has r .hand "New")],
+  useToken Token.powerstone 0 [.cast "Gear"] (hand := [artifactCreature "Gear" 1 1]) fun r => [("artifacts only", has r .battlefield "Gear")],
+  useToken Token.powerstone 0 [.cast "Bolt"] (hand := [bolt]) fun r => [("not for a Bolt", has r .hand "Bolt")],
+  useToken Token.walker 0 [] fun r => [("2/2", r.pt "Walker" == some (2, 2))],
+  useToken Token.shard 2 [.use "Shard"] fun r => [("drew", r.handSize 0 == 1), ("gone", !has r .battlefield "Shard")],
+  useToken Token.junk 0 [.use "Junk", .resolve, .play "Swamp"] (library := [swamp]) fun r => [("played from exile", has r .battlefield "Swamp")],
+  useToken Token.lander 2 [.use "Lander", .pick ["Island"]] (library := [island]) fun r => [("land", has r .battlefield "Island" && r.tapped "Island")],
+  useToken Token.mutagen 1 [.use "Mutagen", .pick ["Bear"]] (field := [cr "Bear" 1 2 2]) fun r => [("counter", r.pt "Bear" == some (3, 3))],
+  useToken Token.map 1 [.use "Map", .pick ["Bear"]] (field := [cr "Bear" 1 2 2]) (library := [forest]) fun r => [("explored", has r .hand "Forest")],
+  useToken Token.vibranium 0 [.cast "Gear"] (hand := [artifactCreature "Gear" 1 1]) fun r => [("artifacts only", has r .battlefield "Gear"), ("tough", r.has "Vibranium" .indestructible)],
+  useToken Token.heartwood 0 [.cast "Ember"] (hand := [ember]) fun r => [("red mana", r.life 1 == 19)],
+  roleOn Token.cursed (1, 1), roleOn Token.monster (3, 3), roleOn Token.royal (3, 3), roleOn Token.sorcerer (3, 3),
+  roleOn Token.virtuous (3, 3), roleOn Token.wicked (3, 3), roleOn Token.youngHero (2, 2),
+  k "a second Role replaces the first" [{ field := cr "Bear" 1 2 2 :: wastes 2, hand := [role Token.wicked, role Token.cursed] }, {}]
+    [[.cast "Wicked", .pick ["Bear"], .resolve, .cast "Cursed", .pick ["Bear"]]]
+    fun r => [("size", r.pt "Bear" == some (1, 1)), ("the old one died", r.life 1 == 19)] ]
+
 def moreKeywordTests : List Test :=
+  vocabularyTests ++
   evasionTests ++ combatKeywordTests ++ castingKeywordTests ++ permanentMoreTests
 
 end MTG.Test

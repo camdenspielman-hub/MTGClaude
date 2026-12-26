@@ -42,7 +42,14 @@ def riderOf : Effect → ManaRider
 def sources (e : Env) (p : PlayerId) (pu : Purpose) : List Source :=
   -- the permanent whose ability is being activated is probably needed for its own cost
   let busy := e.g.stack.head?.bind fun s => (e.g.obj s).text.map (·.ctx.source)
+  -- triggered mana abilities that will add something extra (106.12a)
+  let extras := e.triggers.filterMap fun (_, c, t) => match t.event with
+    | .tapsForMana w f => if ((e.withCtx c).players w).contains p && t.body.couldBeMana then
+        some (e.withCtx c, f, (t.body.modes.head?.map (·.effect)).getD .skip) else none
+    | _ => none
   (e.activatable p true).flatMap fun (i, a) =>
+    let bonus := if !a.cost.contains .tap then [] else extras.flatMap fun (ec, f, eff) =>
+      if ec.sat f i.key.obj then (possibleMana ec eff).headD [] else []
     let ea := e.ofObj i.key.obj i.granter
     let effect := (a.body.modes.head?.map (·.effect)).getD .skip
     let price := a.cost.foldl (fun n c => match c with
@@ -52,7 +59,7 @@ def sources (e : Env) (p : PlayerId) (pu : Purpose) : List Source :=
         if busy == some i.key.obj then 50 else 0)
     let ok := e.mayUse pu { type := .colorless, source := some i.key.obj, rider := riderOf effect }
     if price ≥ 100 || !ok then [] else
-    (possibleMana ea effect).map fun mana => { key := i.key, mana, price }
+    (possibleMana ea effect).map fun mana => { key := i.key, mana := mana ++ bonus, price }
 
 /-- Find sources that, together with the pool, pay for the symbols.  Symbols that few sources can pay
 come first; `budget` bounds the search.  Sources with other uses are saved: those that cost more, make

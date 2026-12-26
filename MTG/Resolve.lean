@@ -337,9 +337,9 @@ def attackPlace (c : Ctx) : M (Option Defender) := do
 
 /-- Carry out an instruction (608.2c).  Each case sets `it` to the objects it affected and `num` to how
 much it did, which is what "if you do" and "that much" ask about. -/
-@[cr "608.2" "608.2c" "608.2d" "608.2e" "608.2f" "608.2g" "608.2h" "609.3" "118.12" "118.12a" "603.12"
+@[cr "701.27f" "701.28f" "608.2" "608.2c" "608.2d" "608.2e" "608.2f" "608.2g" "608.2h" "609.3" "118.12" "118.12a" "603.12"
      "701.2" "701.10" "701.12" "701.14" "701.14a" "701.14b" "701.18" "701.20" "701.23" "701.23a"
-     "701.23b" "701.27" "701.34" "701.34a" "701.36" "702.26a" "114.1" "114.2" "726.1" "732.1" "500.7"
+     "701.23d" "701.23b" "701.27" "701.34" "701.34a" "701.36" "702.26a" "114.1" "114.2" "726.1" "732.1" "500.7"
      "500.8" "610.3" "610.3b" "101.3" "101.4" "613.7b" "701.15a" "701.15c" "701.30a" "701.30b" "701.30c"
      "701.30d" "701.38a" "701.38b" "701.56a" "701.57a" "701.69a" "702.85a" "705.1" "705.2" "706.1"
      "706.1a" "706.3a" "707.12" "707.12a" "104.4c" "701.12a" "701.12b" "701.12c" "701.42a" "701.42b"
@@ -538,7 +538,9 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     let mut found : List ObjId := []
     for p in e.players w do
       let opts := (e.g.player p).library.filter (e.sat f)
-      let picked ← choose p .search (opts.map fun o => (.object o, o)) 0 (e.nat n)
+      -- cards with a stated quality needn't be found, but "a card" must be (701.23b, 701.23d)
+      let lo := if f matches .any then min (e.nat n) opts.length else 0
+      let picked ← choose p .search (opts.map fun o => (.object o, o)) lo (e.nat n)
       let r ← moveAll (picked.map fun o =>
         { obj := o, dest, tapped, exiledBy := if dest == .exile then some c.source else none })
       found := found ++ r.filterMap id
@@ -726,7 +728,11 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
       { ob with regenerationShields := ob.regenerationShields + 1 }
     return { c with it := os }
   | .transform s => do
-    let os ← transformObjs (((← get).env.withCtx c).acting s)
+    let e := (← get).env.withCtx c
+    -- an ability doesn't transform its own permanent if that has happened since it was put on the stack
+    let os ← transformObjs ((e.acting s).filter fun o => !(o == c.source && match (e.g.obj o).transformedAt, c.put with
+      | some t, some p => t ≥ p
+      | _, _ => false))
     return { c with it := os, num := os.length }
   | .flip s => do
     -- flipping is a one-way process (710.4)
@@ -1060,7 +1066,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
 /-- Activate a mana ability (605.3).  It doesn't use the stack: costs are paid and its effect happens
 at once (605.3b).  Mana abilities can have costs paid with other mana abilities; the first argument
 bounds how deeply they are nested. -/
-@[cr "605.3" "605.3a" "605.3b" "605.4" "106.11" "106.12"]
+@[cr "605.3" "605.3a" "605.3b" "605.4" "605.4a" "106.11" "106.12"]
 def activateMana : Nat → ManaActivator
   | 0 => fun _ _ => throw .tooDeep
   | depth + 1 => fun who key => do
@@ -1080,6 +1086,15 @@ def activateMana : Nat → ManaActivator
     let mut c := c
     for k in modes do
       if let some m := a.body.modes[k]? then c ← execWith (activateMana depth) c m.effect
+    if a.cost.contains .tap then
+      let old := (← get).pending.length
+      notice (← get).env [.tappedForMana who key.obj c.num.toNat]
+      -- triggered mana abilities resolve at once, without using the stack (605.4a)
+      let g ← get
+      let new := g.pending.drop old
+      set { g with pending := g.pending.take old ++ new.filter fun (t : Pending) => !t.body.couldBeMana }
+      for t in new.filter (·.body.couldBeMana) do
+        for m in t.body.modes do let _ ← execWith (activateMana depth) t.ctx m.effect
 
 /-- The activator used outside of mana abilities. -/
 def manaAct : ManaActivator := activateMana 8
@@ -1150,6 +1165,7 @@ def resolveTop : M Unit := do
     set { g with resolutions := setCount g.resolutions t.key k }
     -- the intervening "if" is checked again (603.4)
     if (e.withCtx c).cond t.condition then
+      let c := { c with put := if t.key.index < 100000 then some (g.obj o).timestamp else none }
       let _ ← followBody o c.source t.body c
     if ((← get).obj o).live then cease o
   | none =>

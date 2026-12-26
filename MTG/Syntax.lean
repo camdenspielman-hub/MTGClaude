@@ -475,6 +475,8 @@ inductive Trigger where
   | commitsCrime (w : Who)
   /-- "Whenever you expend `n`" (700.14) -/
   | expends (w : Who) (n : Nat)
+  /-- "Whenever [w] taps [f] for mana" (106.12a) -/
+  | tapsForMana (w : Who) (f : Filter)
   /-- a state trigger (603.8) -/
   | state (c : Cond)
   /-- a chapter ability of a Saga (715.2) -/
