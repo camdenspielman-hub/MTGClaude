@@ -1,0 +1,352 @@
+import MTG.State
+
+/-!
+# Reading card text
+
+Interpretation of noun phrases, numbers and conditions against a position.  These functions only
+read; nothing here changes the game.
+-/
+
+namespace MTG
+
+namespace Chars
+
+def hasType (c : Chars) (t : CardType) : Bool := c.types.contains t
+
+/-- Changeling and similar effects give every creature type at once. -/
+@[cr "205.3m" "702.73a"]
+def hasSubtype (c : Chars) (s : Subtype) : Bool :=
+  c.subtypes.contains s ||
+    match s with
+    | .creature _ => c.everyCreatureType && (c.hasType .creature || c.hasType .kindred)
+    | _ => false
+
+def keywords (c : Chars) : List Keyword :=
+  c.abilities.filterMap fun a => match a.ability with | .keyword k => some k | _ => none
+
+@[cr "702.1d"]
+def hasKeyword (c : Chars) (k : KeywordKind) : Bool :=
+  c.abilities.any fun a => match a.ability with | .keyword k' => k'.kind == k | _ => false
+
+def isCreature (c : Chars) : Bool := c.hasType .creature
+def isLand (c : Chars) : Bool := c.hasType .land
+def isPermanentCard (c : Chars) : Bool := c.types.any (·.isPermanent)
+def isAura (c : Chars) : Bool := c.hasSubtype (.enchantment .aura)
+def isEquipment (c : Chars) : Bool := c.hasSubtype (.artifact .equipment)
+def isLegendary (c : Chars) : Bool := c.supertypes.contains .legendary
+
+def quality (c : Chars) (q : Quality) : Bool := c.qualities.any (·.1 == q)
+
+end Chars
+
+/-- The colors of a face: its color indicator and the colored symbols in its mana cost. -/
+@[cr "105.2" "202.2" "202.2e" "204.1"]
+def Face.colors (f : Face) : List Color :=
+  Color.all.filter fun c => f.colorIndicator.contains c || (f.manaCost.getD []).colors.contains c
+
+/-- The characteristics an object starts with, before continuous effects. -/
+@[cr "613.1" "109.3"]
+def Obj.baseChars (o : Obj) : Chars :=
+  let f := o.copiable
+  { name := f.name, manaCost := f.manaCost, colors := f.colors
+    supertypes := f.line.supertypes, types := f.line.types, subtypes := f.line.subtypes
+    abilities := f.abilities.zipIdx.map fun (a, i) => { ability := a, key := { obj := o.id, index := i } }
+    power := f.power, toughness := f.toughness
+    basePower := f.power, baseToughness := f.toughness
+    loyalty := f.loyalty, defense := f.defense
+    controller := match o.zone with
+      | .battlefield | .stack | .command => o.controller
+      | _ => o.owner }
+
+/-- The unordered pairs of party roles that can be filled by distinct creatures (700.8). -/
+@[cr "700.8" "700.8a"]
+def partySize (roles : List Subtype) (creatures : List (ObjId × Chars)) : Nat :=
+  match roles with
+  | [] => 0
+  | r :: rs =>
+    let without := partySize rs creatures
+    let withR := (creatures.filter (·.2.hasSubtype r)).map fun c =>
+      1 + partySize rs (creatures.filter (·.1 != c.1))
+    withR.foldl max without
+
+namespace Env
+
+/-- The characteristics of an object now, or as it last existed if it has left its zone. -/
+@[cr "113.7a" "608.2h" "400.7" "603.10"]
+def chars (e : Env) (o : ObjId) : Chars :=
+  let ob := e.g.obj o
+  match ob.lki with
+  | some c => c
+  | none => (e.v.map[o]?).getD ob.baseChars
+
+def controller (e : Env) (o : ObjId) : PlayerId := (e.chars o).controller
+
+/-- Mana value (202.3).  X counts only on the stack; the back face of a transforming card uses the
+front face's cost. -/
+@[cr "202.3" "202.3a" "202.3b" "202.3e" "708.2a"]
+def manaValue (e : Env) (o : ObjId) : Nat :=
+  let ob := e.g.obj o
+  let cost :=
+    if ob.back && ob.card.layout == .transforming && ob.copyOf.isNone && !ob.faceDown then
+      ob.card.front.manaCost
+    else (e.chars o).manaCost
+  (cost.getD []).manaValue (if ob.zone == .stack then ob.cast.x else 0)
+
+/-- If an object moved while the current spell or ability was resolving, the object it became. -/
+@[cr "400.7" "400.7e" "400.7j"]
+def follow (e : Env) (o : ObjId) : ObjId :=
+  match (e.g.obj o).movedTo with
+  | some n => if (e.g.obj n).timestamp ≥ e.c.began then n else o
+  | none => o
+
+/-- The objects a noun phrase refers to. -/
+@[cr "109.5" "608.2k" "607.1" "607.2"]
+def refs (e : Env) : Ref → List ObjId
+  | .self => [e.c.source]
+  | .target i => (e.c.targets.getD i []).filterMap fun | .object o => some o | .player _ => none
+  | .event => e.c.event.object.toList
+  | .eventCard => e.c.event.newObject.toList
+  | .eventSource => e.c.event.source.toList
+  | .attached => match (e.g.obj e.c.source).attachedTo with
+    | some (.object o) => [o]
+    | _ => []
+  | .it => e.c.it
+  | .noted i => (e.c.notes.lookup i).getD []
+  | .current => e.c.current.toList
+  | .granter => e.c.granter.toList
+  | .linked => (e.g.obj e.c.source).linked.filter fun o => (e.g.obj o).live
+  | .paid => e.c.cast.paid
+
+/-- The players a noun phrase refers to, in turn order starting with the active player. -/
+@[cr "102.2" "109.5" "608.2f"]
+def players (e : Env) : Who → List PlayerId
+  | .you => [e.c.you]
+  | .opponents => e.g.apnap.filter (· != e.c.you)
+  | .each => e.g.apnap
+  | .target i => (e.c.targets.getD i []).filterMap fun | .player p => some p | .object _ => none
+  | .controller r => ((e.refs r).map e.controller).eraseDups
+  | .owner r => ((e.refs r).map fun o => (e.g.obj o).owner).eraseDups
+  | .event => e.c.event.player.toList
+  | .current => e.c.currentPlayer.toList
+  | .active => [e.g.active]
+  | .defending =>
+    ((e.g.combat.attackers.filter (·.obj == e.c.source)).map fun a => match a.defender with
+      | .player p => p
+      | .object o => e.controller o).eraseDups
+  | .chosen => (e.g.obj e.c.source).chosenPlayer.toList
+
+def player? (e : Env) (w : Who) : Option PlayerId := (e.players w).head?
+
+def loyaltyOf (e : Env) (o : ObjId) : Int := (e.g.obj o).counter .loyalty
+
+/-- Read a number off an object.  `none` if it has no such number. -/
+@[cr "208.1" "208.5"]
+def readStat (e : Env) (s : Stat) (o : ObjId) : Option Int :=
+  match s with
+  | .power => (e.chars o).power
+  | .toughness => (e.chars o).toughness
+  | .basePower => (e.chars o).basePower
+  | .baseToughness => (e.chars o).baseToughness
+  | .manaValue => some (e.manaValue o)
+  | .loyalty => some (e.loyaltyOf o)
+
+def readTurnStat (s : TurnStats) : TurnStat → Nat
+  | .lifeGained => s.lifeGained
+  | .lifeGainEvents => s.lifeGainEvents
+  | .lifeLost => s.lifeLost
+  | .cardsDrawn => s.cardsDrawn
+  | .spellsCast => s.spellsCast
+  | .instantsAndSorceriesCast => s.instantsAndSorceriesCast
+  | .landsPlayed => s.landsPlayed
+  | .attackers => s.attackers
+  | .descended => s.descended
+  | .damageTaken => s.damageTaken
+  | .dilemmas => s.dilemmas
+
+/-- Objects in a zone that effects can see; phased-out permanents are treated as though they don't
+exist (702.26d). -/
+@[cr "702.26b" "702.26d" "110.5d"]
+def visible (e : Env) (z : ZoneKind) : List ObjId :=
+  (e.g.zone z).filter fun o => !(e.g.obj o).phasedOut
+
+/-- The targets of a spell or ability on the stack (115.9). -/
+@[cr "115.9" "115.9a"]
+def targetsOf (e : Env) (o : ObjId) : List Target :=
+  (e.g.obj o).cast.modes.flatMap fun m => m.targets.flatten
+
+def basicLandTypes : List Subtype := [.land .plains, .land .island, .land .swamp, .land .mountain, .land .forest]
+
+mutual
+
+/-- The value of an amount (107.1, 107.3). Division rounds as the text says. -/
+@[cr "107.1a" "107.1b" "107.3" "608.2h" "700.5" "700.6"]
+def amount (e : Env) : Amount → Int
+  | .lit n => n
+  | .x => e.c.cast.x
+  | .thatMuch => e.c.num
+  | .excess => e.c.excess
+  | .eventAmount => e.c.event.amount
+  | .count s => (e.select s).length
+  | .countPlayers w => (e.players w).length
+  | .differentManaValues s => ((e.select s).map e.manaValue).eraseDups.length
+  | .differentNames s => ((e.select s).map fun o => (e.chars o).name).eraseDups.length
+  | .greatest st s => ((e.select s).filterMap (e.readStat st)).foldl max 0
+  | .least st s => match (e.select s).filterMap (e.readStat st) with
+    | [] => 0
+    | n :: ns => ns.foldl min n
+  | .total st s => ((e.select s).filterMap (e.readStat st)).foldl (· + ·) 0
+  | .stat st r => ((e.refs r).filterMap (e.readStat st)).headD 0
+  | .counters k r => (e.refs r).foldl (fun n o => n + (e.g.obj o).counter k) 0
+  | .playerCounters k w => (e.players w).foldl (fun n p => n + getCount (e.g.player p).counters k) 0
+  | .colorsOf r => ((e.refs r).map fun o => (e.chars o).colors.length).headD 0
+  | .manaSpent => e.c.cast.manaSpent.length
+  | .colorsSpent => (e.c.cast.manaSpent.eraseDups.filter (· != .colorless)).length
+  | .life w => (e.players w).foldl (fun n p => n + (e.g.player p).life) 0
+  | .startingLife w => (e.players w).foldl (fun n p => n + (e.g.player p).startingLife) 0
+  | .thisTurn s w => (e.players w).foldl (fun n p => n + readTurnStat (e.g.player p).stats s) 0
+  | .creaturesDiedThisTurn => e.g.creaturesDied
+  | .timesKicked => e.c.cast.tags.count "kicked"
+  | .timesResolved => e.c.timesResolved
+  | .devotion cs =>
+    let mine := (e.visible .battlefield).filter fun o => e.controller o == e.c.you
+    (mine.map fun o => (((e.chars o).manaCost.getD []).filter fun s =>
+      s.colors.any cs.contains).length).sum
+  | .party w =>
+    let ps := e.players w
+    partySize [.creature .cleric, .creature .rogue, .creature .warrior, .creature .wizard] <|
+      ((e.visible .battlefield).filter fun o =>
+        (e.chars o).isCreature && ps.contains (e.controller o)).map fun o => (o, e.chars o)
+  | .domain w =>
+    let ps := e.players w
+    let lands := (e.visible .battlefield).filter fun o =>
+      (e.chars o).isLand && ps.contains (e.controller o)
+    (basicLandTypes.filter fun t => lands.any fun o => (e.chars o).hasSubtype t).length
+  | .add a b => e.amount a + e.amount b
+  | .sub a b => e.amount a - e.amount b
+  | .mul a b => e.amount a * e.amount b
+  | .half up a => if up then (e.amount a + 1) / 2 else e.amount a / 2
+  | .ite c a b => if e.cond c then e.amount a else e.amount b
+
+/-- Whether a condition holds. -/
+@[cr "603.4" "608.2h" "702.33d" "700.4"]
+def cond (e : Env) : Cond → Bool
+  | .always => true
+  | .not c => !e.cond c
+  | .and a b => e.cond a && e.cond b
+  | .or a b => e.cond a || e.cond b
+  | .cmp a c b => c.holds (e.amount a) (e.amount b)
+  | .isA r f => !(e.refs r).isEmpty && (e.refs r).all fun o => e.sat f o
+  | .yourTurn => e.g.active == e.c.you
+  | .step s => e.g.step == s
+  | .duringCombat => e.g.step.isCombat
+  | .kicked => e.c.cast.tags.contains "kicked"
+  | .paid t => e.c.cast.tags.contains t
+  | .wasCast => e.c.cast.wasCast
+  | .wasCastFromHand => e.c.cast.wasCast && e.c.cast.zone == some .hand
+  | .youAttackedThisTurn => (e.g.player e.c.you).stats.attackers > 0
+  | .creatureDiedThisTurn => e.g.creaturesDied > 0
+  | .designated t => (e.g.obj e.c.source).designations.contains t
+  | .playerHas w t => (e.players w).any fun p =>
+      if t == "monarch" then e.g.monarch == some p else (e.g.player p).designations.contains t
+  | .day => e.g.night == some false
+  | .night => e.g.night == some true
+  | .targetLegal i => !(e.c.targets.getD i []).isEmpty
+
+/-- Whether an object fits a description. -/
+@[cr "109.2" "115.9b" "700.6" "701.60b"]
+def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
+  match f with
+  | .any => true
+  | .and a b => e.sat a o && e.sat b o
+  | .or a b => e.sat a o || e.sat b o
+  | .not a => !e.sat a o
+  | .type t => (e.chars o).hasType t
+  | .supertype t => (e.chars o).supertypes.contains t
+  | .subtype t => (e.chars o).hasSubtype t
+  | .color c => (e.chars o).colors.contains c
+  | .colorless => (e.chars o).colors.isEmpty
+  | .multicolored => (e.chars o).colors.length ≥ 2
+  | .permanentCard => (e.chars o).isPermanentCard
+  | .keyword k => (e.chars o).hasKeyword k
+  | .token => (e.g.obj o).kind == .token
+  | .self => o == e.c.source
+  | .is r => (e.refs r).any fun a => a == o || e.follow a == o
+  | .controlledBy w => (e.players w).contains (e.controller o)
+  | .ownedBy w => (e.players w).contains (e.g.obj o).owner
+  | .tapped => (e.g.obj o).tapped
+  | .attacking => e.g.combat.attackers.any (·.obj == o)
+  | .blocking => e.g.combat.attackers.any (·.blockers.contains o)
+  | .blocked => e.g.combat.attackers.any fun a => a.obj == o && a.blocked
+  | .attachedTo r => match (e.g.obj o).attachedTo with
+    | some (.object a) => (e.refs r).contains a
+    | _ => false
+  | .stat s c n => match e.readStat s o with
+    | some k => c.holds k (e.amount n)
+    | none => false
+  | .counter k => (e.g.obj o).counter k > 0
+  | .anyCounter => (e.g.obj o).counters.any (·.2 > 0)
+  | .named s => (e.chars o).name == s
+  | .sameNameAs r => (e.refs r).any fun a => (e.chars a).name == (e.chars o).name
+  | .sharesColorWith r => (e.refs r).any fun a =>
+      (e.chars a).colors.any (e.chars o).colors.contains
+  | .sharesTypeWith r => (e.refs r).any fun a =>
+      ((e.chars a).everyCreatureType && (e.chars o).isCreature)
+      || (e.chars a).subtypes.any fun
+        | .creature t => (e.chars o).hasSubtype (.creature t)
+        | _ => false
+  | .chosenType => match (e.g.obj e.c.source).chosenType with
+    | some t => (e.chars o).hasSubtype (.creature t)
+    | none => false
+  | .chosenColor => match (e.g.obj e.c.source).chosenColor with
+    | some c => (e.chars o).colors.contains c
+    | none => false
+  | .chosenName => match (e.g.obj e.c.source).chosenName with
+    | some n => (e.chars o).name == n
+    | none => false
+  | .spell => (e.g.obj o).zone == .stack && (e.g.obj o).kind != .ability
+  | .ability => (e.g.obj o).kind == .ability
+  | .targeting f => (e.targetsOf o).any fun
+    | .object t => e.sat f t
+    | .player _ => false
+  | .withTargets n => (e.targetsOf o).length == n
+  | .arrivedThisTurn => (e.g.obj o).arrivedTurn == e.g.turn
+  | .damagedThisTurnBy r => e.g.damageLog.any fun (s, t, _, _) =>
+      t == .object o && (e.refs r).contains s
+  | .controllerCombatDamagedBy r => e.g.damageLog.any fun (s, t, _, combat) =>
+      combat && t == .player (e.controller o) && (e.refs r).contains s
+  | .exiledWith r => match (e.g.obj o).exiledBy with
+    | some s => (e.refs r).contains s
+    | none => false
+  | .designated t => (e.g.obj o).designations.contains t
+  | .historic => (e.chars o).hasType .artifact || (e.chars o).isLegendary
+      || (e.chars o).hasSubtype (.enchantment .saga)
+  | .enchanted => (e.visible .battlefield).any fun a =>
+      (e.chars a).isAura && (e.g.obj a).attachedTo == some (.object o)
+  | .equipped => (e.visible .battlefield).any fun a =>
+      (e.chars a).isEquipment && (e.g.obj a).attachedTo == some (.object o)
+  | .wasCastBy w => match (e.g.obj o).cast.caster with
+    | some p => (e.g.obj o).cast.wasCast && (e.players w).contains p
+    | none => false
+
+/-- The objects a selection picks out. -/
+def select (e : Env) : Sel → List ObjId
+  | .ref r => e.refs r
+  | .all z f => (e.visible z).filter fun o => e.sat f o
+  | .union a b => (e.select a ++ e.select b).eraseDups
+  | .only s f => (e.select s).filter fun o => e.sat f o
+
+end
+
+/-- Amounts that count things can't go below zero when used to do something (107.1b). -/
+@[cr "107.1b"]
+def nat (e : Env) (a : Amount) : Nat := (e.amount a).toNat
+
+/-- The objects an instruction acts on: those picked out, wherever this effect has just moved them, as
+long as they still exist. -/
+@[cr "608.2b" "400.7j"]
+def acting (e : Env) (s : Sel) : List ObjId :=
+  ((e.select s).map e.follow).eraseDups.filter fun o => (e.g.obj o).live
+
+end Env
+
+end MTG

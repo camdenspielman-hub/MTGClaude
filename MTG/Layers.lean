@@ -1,0 +1,428 @@
+import MTG.Keywords
+
+/-!
+# Continuous effects (613)
+
+`Game.view` computes the characteristics of every object from its copiable values by applying
+continuous effects layer by layer.  Nothing is cached in the game itself: the view is recomputed
+from scratch whenever it is needed, which is how rule 611.3a ("not locked in") is met.
+-/
+
+namespace MTG
+
+/-- Layers 2–7 with their sublayers; layer 1 is `Obj.copiable`.  `rules` comes after all of them and
+holds effects that don't change characteristics (613.11). -/
+@[cr "613.1" "613.1a" "613.1b" "613.1c" "613.1d" "613.1e" "613.1f" "613.1g" "613.4" "613.4a" "613.4b"
+     "613.4c" "613.4d" "613.11"]
+inductive Layer where
+  | control | text | types | colors | abilities
+  /-- 7a: characteristic-defining abilities -/
+  | ptDefine
+  /-- 7b: set to a value -/
+  | ptSet
+  /-- 7c: modify without setting, including +1/+1 counters -/
+  | ptModify
+  /-- 7d -/
+  | ptSwitch
+  | rules
+  deriving DecidableEq, Repr, Inhabited
+
+def Layer.order : List Layer :=
+  [.control, .text, .types, .colors, .abilities, .ptDefine, .ptSet, .ptModify, .ptSwitch, .rules]
+
+/-- The layer in which a change is made. -/
+@[cr "613.1" "613.3"]
+def Mod.layer (cda : Bool) : Mod → Layer
+  | .control _ => .control
+  | .name _ => .text
+  | .addTypes _ | .setTypes _ | .addSupertypes _ | .removeSupertypes _ | .addSubtypes _
+  | .setSubtypes _ | .allCreatureTypes | .addChosenType | .setLandType _ => .types
+  | .setColors _ | .addColors _ => .colors
+  | .addAbility _ | .loseAllAbilities | .loseKeyword _ | .flashbackForManaCost => .abilities
+  | .setPT _ _ => if cda then .ptDefine else .ptSet
+  | .modPT _ _ => .ptModify
+  | .switchPT => .ptSwitch
+  | .quality _ => .rules
+
+/-- The intrinsic mana ability of a basic land type. -/
+@[cr "305.6"]
+def basicLandAbility (c : Color) : Ability :=
+  .activated { cost := [.tap], body := Body.of (.addMana (.exactly [.color c])) }
+
+/-- When a land's type is set, abilities from its rules text go away (305.7). -/
+@[cr "205.1a" "305.7"]
+def replaceSubtypes (c : Chars) (new : List Subtype) : Chars :=
+  -- new subtypes replace the old ones from the same set
+  let sameSet (a b : Subtype) : Bool := match a, b with
+    | .artifact _, .artifact _ | .battle _, .battle _ | .creature _, .creature _
+    | .enchantment _, .enchantment _ | .land _, .land _ | .planeswalker _, .planeswalker _
+    | .spell _, .spell _ => true
+    | _, _ => false
+  { c with
+    subtypes := c.subtypes.filter (fun s => !new.any (sameSet s)) ++ new
+    everyCreatureType := c.everyCreatureType && !new.any fun | .creature _ => true | _ => false }
+
+/-- Subtypes that no longer go with any of the object's card types disappear (205.1a). -/
+@[cr "205.1a" "205.1b"]
+def dropMisfits (c : Chars) : Chars :=
+  { c with subtypes := c.subtypes.filter fun s => c.types.any s.fits }
+
+/-- Apply one change to one object.  `tag` numbers the abilities that the effect grants. -/
+@[cr "613.1" "205.1a" "205.1b" "613.4b" "613.4c" "613.4d" "105.3" "113.10" "113.10b" "707.9d"]
+def Mod.apply (e : Env) (src : ObjId) (tag : Nat) (o : ObjId) (c : Chars) : Mod → Chars
+  | .control w => { c with controller := (e.player? w).getD c.controller }
+  | .name s => { c with name := s }
+  | .addTypes ts => { c with types := c.types ++ ts.filter (!c.types.contains ·) }
+  | .setTypes ts => dropMisfits { c with types := ts }
+  | .addSupertypes ts => { c with supertypes := c.supertypes ++ ts.filter (!c.supertypes.contains ·) }
+  | .removeSupertypes ts => { c with supertypes := c.supertypes.filter (!ts.contains ·) }
+  | .addSubtypes ts => { c with subtypes := c.subtypes ++ ts.filter (!c.subtypes.contains ·) }
+  | .setSubtypes ts => replaceSubtypes c ts
+  | .allCreatureTypes => { c with everyCreatureType := true }
+  | .addChosenType => match (e.g.obj src).chosenType with
+    | some t => { c with subtypes := c.subtypes ++ [.creature t] }
+    | none => c
+  | .setLandType t => { replaceSubtypes c [.land t] with abilities := [] }
+  | .setColors cs => { c with colors := cs }
+  | .addColors cs => { c with colors := Color.all.filter fun k => c.colors.contains k || cs.contains k }
+  | .addAbility a =>
+    let key : AbilityKey := { obj := o, granter := src + 1, index := tag }
+    { c with abilities := c.abilities ++ [{ ability := a, key, granter := some src }] }
+  | .loseAllAbilities => { c with abilities := [] }
+  | .loseKeyword k => { c with abilities := c.abilities.filter fun a => match a.ability with
+      | .keyword k' => k'.kind != k
+      | _ => true }
+  | .flashbackForManaCost => match c.manaCost with
+    | some m =>
+      let key : AbilityKey := { obj := o, granter := src + 1, index := tag }
+      let kw : Keyword := { kind := .flashback, cost := [.mana m] }
+      { c with abilities := c.abilities ++ [{ ability := .keyword kw, key, granter := some src }] }
+    | none => c
+  | .setPT p t =>
+    let p' := (p.map e.amount).orElse fun _ => c.power
+    let t' := (t.map e.amount).orElse fun _ => c.toughness
+    { c with power := p', toughness := t', basePower := p', baseToughness := t' }
+  | .modPT p t => { c with power := c.power.map (· + e.amount p)
+                           toughness := c.toughness.map (· + e.amount t) }
+  | .switchPT => { c with power := c.toughness, toughness := c.power }
+  | .quality q => { c with qualities := c.qualities ++ [(q, src)] }
+
+/-! ## Exceptions to copying -/
+
+/-- "… except it has haste and its name is …": changes that become part of the copiable values of a
+copy.  Only changes that make sense there have an effect. -/
+@[cr "707.9" "707.9a" "707.9b" "707.9d"]
+def Face.except (f : Face) (ms : List Mod) : Face :=
+  ms.foldl (init := f) fun f m => match m with
+    | .name s => { f with name := s }
+    | .addTypes ts => { f with line.types := f.line.types ++ ts.filter (!f.line.types.contains ·) }
+    | .setTypes ts => { f with line.types := ts }
+    | .addSupertypes ts =>
+      { f with line.supertypes := f.line.supertypes ++ ts.filter (!f.line.supertypes.contains ·) }
+    | .removeSupertypes ts =>
+      { f with line.supertypes := f.line.supertypes.filter (!ts.contains ·) }
+    | .addSubtypes ts =>
+      { f with line.subtypes := f.line.subtypes ++ ts.filter (!f.line.subtypes.contains ·) }
+    | .setColors cs => { f with colorIndicator := cs, manaCost := none }
+    | .addAbility a => { f with abilities := f.abilities ++ [a] }
+    | .loseAllAbilities => { f with abilities := [] }
+    | .setPT p t =>
+      let lit : Option Amount → Option Int → Option Int
+        | some (.lit n), _ => some n
+        | _, old => old
+      { f with power := lit p f.power, toughness := lit t f.toughness }
+    | _ => f
+
+/-! ## Abilities in effect -/
+
+/-- All abilities of an object: those in its text or granted to it, the text that its keywords stand
+for, and the mana abilities that come with basic land types. -/
+@[cr "113.3" "305.6" "702.1"]
+def Chars.allAbilities (c : Chars) (o : ObjId) : List AbilityInst :=
+  let expanded := c.abilities.flatMap fun a => match a.ability with
+    | .keyword k => a :: k.expand.zipIdx.map fun (b, j) =>
+        { a with ability := b, key.index := 1000 + a.key.index * 20 + j }
+    | _ => [a]
+  let intrinsic := if !c.isLand then [] else c.subtypes.zipIdx.filterMap fun
+    | (.land t, i) => t.basicColor?.map fun col =>
+        { ability := basicLandAbility col, key := { obj := o, index := 500 + i } }
+    | _ => none
+  expanded ++ intrinsic
+
+/-- The point of view of one of an object's abilities. -/
+@[cr "109.5" "113.8" "400.7d"]
+def ctxFor (g : Game) (controller : PlayerId) (o : ObjId) (granter : Option ObjId := none) : Ctx :=
+  { you := controller, source := o, granter, cast := (g.obj o).cast }
+
+/-! ## Effects while they are being applied -/
+
+/-- A continuous effect together with what it applies to at the moment. -/
+structure LiveEffect where
+  /-- which static ability (object, granter, index) or which lasting effect this is -/
+  id : Nat × Nat × Nat
+  src : ObjId
+  timestamp : Nat
+  cda : Bool := false
+  objs : List ObjId
+  mods : List Mod
+  c : Ctx
+  deriving Inhabited
+
+/-- Whether a filter asks about something that changes in the same layer or a later one; only then
+can the order of effects within a layer matter (613.8). -/
+def Filter.asksAbout (p : Filter → Bool) : Filter → Bool
+  | .and a b | .or a b => a.asksAbout p || b.asksAbout p
+  | .not a => a.asksAbout p
+  | f => p f
+
+private def isStat : Stat → Bool
+  | .manaValue | .loyalty => false
+  | _ => true
+
+mutual
+/-- Does this text ask for a power or toughness? -/
+def Amount.readsPT : Amount → Bool
+  | .count s | .differentManaValues s | .differentNames s => s.readsPT
+  | .greatest s _ | .least s _ | .total s _ | .stat s _ => isStat s
+  | .add a b | .sub a b | .mul a b => a.readsPT || b.readsPT
+  | .half _ a => a.readsPT
+  | .ite c a b => c.readsPT || a.readsPT || b.readsPT
+  | _ => false
+def Cond.readsPT : Cond → Bool
+  | .not c => c.readsPT
+  | .and a b | .or a b => a.readsPT || b.readsPT
+  | .cmp a _ b => a.readsPT || b.readsPT
+  | .isA _ f => f.readsPT
+  | _ => false
+def Filter.readsPT : Filter → Bool
+  | .and a b | .or a b => a.readsPT || b.readsPT
+  | .not a => a.readsPT
+  | .stat s _ _ => isStat s
+  | _ => false
+def Sel.readsPT : Sel → Bool
+  | .ref _ => false
+  | .all _ f => f.readsPT
+  | .union a b => a.readsPT || b.readsPT
+  | .only s f => s.readsPT || f.readsPT
+end
+
+/-- The changes made by a static ability, if it is one that changes characteristics. -/
+def Static.mods? : Static → Option (List Mod)
+  | .modify _ ms | .modifySelf ms | .modifyAttached ms | .modifyIn _ _ ms | .defines ms => some ms
+  | _ => none
+
+namespace Game
+
+/-- Zones whose objects are included in the view.  Libraries are left out: nothing can see them, and
+cards there are described by their printed characteristics. -/
+def viewScope (g : Game) : List ObjId :=
+  g.battlefield ++ g.stack ++ g.command ++ g.exile ++ g.zone .graveyard ++ g.zone .hand
+
+def startView (g : Game) : View :=
+  { map := g.viewScope.foldl (init := {}) fun m o => m.insert o (g.obj o).baseChars }
+
+/-- Every static ability that is functioning now, seen from its source (113.6, 604.2). -/
+@[cr "113.6" "113.6a" "113.6b" "604.1" "604.2" "604.3" "611.3a" "611.3b"]
+def statics (g : Game) (v : View) : List (AbilityInst × Ctx × Static) :=
+  g.viewScope.flatMap fun o =>
+    let ob := g.obj o
+    if ob.phasedOut then [] else
+    let c := (v.map[o]?).getD ob.baseChars
+    (c.allAbilities o).filterMap fun a => match a.ability with
+      | .static s cond zones =>
+        let ctx := ctxFor g c.controller o a.granter
+        if zones.contains ob.zone && ({ g, v, c := ctx } : Env).cond cond then some (a, ctx, s)
+        else none
+      | _ => none
+
+/-- Continuous effects from static abilities, with the objects each applies to right now. -/
+@[cr "611.3" "613.6" "604.3" "613.7a"]
+def staticEffects (g : Game) (v : View) : List LiveEffect :=
+  (g.statics v).filterMap fun (a, c, s) =>
+    let e : Env := { g, v, c }
+    let o := a.key.obj
+    let mk (objs : List ObjId) (mods : List Mod) (cda := false) : Option LiveEffect :=
+      if objs.isEmpty then none else some
+        { id := (o + 1, a.key.granter, a.key.index), src := o, timestamp := (g.obj o).timestamp
+          cda, objs, mods, c }
+    match s with
+    | .modify f ms => mk ((e.visible .battlefield).filter (e.sat f)) ms
+    | .modifyIn z f ms => mk ((e.visible z).filter (e.sat f)) ms
+    | .modifySelf ms => mk [o] ms
+    | .modifyAttached ms =>
+      mk ((e.refs .attached).filter fun a => (g.obj a).live) ms
+    | .defines ms => mk [o] ms true
+    | _ => none
+
+/-- Continuous effects from resolved spells and abilities.  What they apply to was fixed when they
+began (611.2c). -/
+@[cr "611.2" "611.2c" "613.7b"]
+def lastingEffects (g : Game) : List LiveEffect :=
+  g.lasting.filterMap fun l => match l.kind with
+    | .modify objs mods =>
+      let objs := objs.filter fun o => (g.obj o).live
+      if objs.isEmpty then none else some
+        { id := (0, 0, l.id), src := l.ctx.source, timestamp := l.timestamp, objs, mods, c := l.ctx }
+    | _ => none
+
+end Game
+
+/-! ## The layer algorithm -/
+
+structure LayerState where
+  v : View
+  /-- effects that have started to apply, with the objects they apply to from then on (613.6) -/
+  started : List LiveEffect := []
+
+/-- Apply the parts of an effect that belong in a layer. -/
+@[cr "613.6"]
+def LiveEffect.applyIn (l : LiveEffect) (g : Game) (ly : Layer) (v : View) : View :=
+  l.objs.foldl (init := v) fun v' o =>
+    match v'.map[o]? with
+    | none => v'
+    | some c =>
+      let env : Env := { g, v, c := { l.c with current := some o } }
+      let base := if l.id.1 == 0 then 100000 + l.id.2.2 * 16 else l.id.2.2 * 16
+      let c' := l.mods.zipIdx.foldl (init := c) fun c (m, i) =>
+        if m.layer l.cda == ly then m.apply env l.src (base + i) o c else c
+      { map := v'.map.insert o c' }
+
+/-- Whether applying `b` first would change whether `a` exists or what it applies to (613.8a). -/
+@[cr "613.8" "613.8a"]
+def dependsOn (g : Game) (ly : Layer) (v : View) (a b : LiveEffect) : Bool :=
+  if a.id == b.id || a.id.1 == 0 || a.cda != b.cda then false else
+  let after := g.staticEffects (b.applyIn g ly v)
+  match after.find? (·.id == a.id) with
+  | none => true
+  | some a' => a'.objs != a.objs
+
+/-- Could effects in this layer depend on one another at all?  Checking this first avoids running the
+simulation in `dependsOn` when it can't make a difference. -/
+def Layer.mayInteract (ly : Layer) (es : List LiveEffect) : Bool :=
+  match ly with
+  | .control | .types | .colors => true
+  | .abilities => es.any fun e => e.mods.any fun
+    | .loseAllAbilities | .loseKeyword _ => true
+    | _ => false
+  | _ => false
+
+/-- The effect to apply next: characteristic-defining abilities first, then by timestamp, except that
+an effect waits for the ones it depends on.  A loop of dependencies is broken by timestamp. -/
+@[cr "613.3" "613.7" "613.8b" "613.8c"]
+def nextEffect (g : Game) (ly : Layer) (v : View) (es : List LiveEffect) : Option LiveEffect :=
+  let sorted := es.mergeSort fun a b =>
+    (a.cda && !b.cda) || (a.cda == b.cda && a.timestamp ≤ b.timestamp)
+  if es.length ≤ 1 || !ly.mayInteract es then sorted.head? else
+  (sorted.find? fun a => !(es.any fun b => dependsOn g ly v a b)).orElse fun _ => sorted.head?
+
+/-- Apply all effects of one layer.  After each one the list of effects is looked at again, because
+abilities may have appeared or disappeared (613.8c).  `fuel` bounds the number of effects. -/
+@[cr "613.6" "613.8c"]
+def runLayer (g : Game) (ly : Layer) : Nat → List (Nat × Nat × Nat) → LayerState → LayerState
+  | 0, _, s => s
+  | fuel + 1, done, s =>
+    let hasPart (e : LiveEffect) := e.mods.any fun m => m.layer e.cda == ly
+    let fresh := (g.staticEffects s.v).filter fun e => !s.started.any (·.id == e.id)
+    let todo := (s.started ++ fresh).filter fun e => hasPart e && !done.contains e.id
+    match nextEffect g ly s.v todo with
+    | none => s
+    | some e =>
+      -- effects that can't influence each other are applied together
+      if todo.length > 1 && !ly.mayInteract todo && ly != .abilities then
+        let sorted := todo.mergeSort fun a b =>
+          (a.cda && !b.cda) || (a.cda == b.cda && a.timestamp ≤ b.timestamp)
+        { v := sorted.foldl (fun v e => e.applyIn g ly v) s.v
+          started := s.started ++ todo.filter fun e => !s.started.any (·.id == e.id) }
+      else
+        let started := if s.started.any (·.id == e.id) then s.started else s.started ++ [e]
+        runLayer g ly fuel (e.id :: done) { v := e.applyIn g ly s.v, started }
+
+/-- Counters change characteristics in layers 6 and 7c. -/
+@[cr "122.1a" "122.1b" "613.4c" "613.1f"]
+def applyCounters (g : Game) (ly : Layer) (v : View) : View :=
+  g.battlefield.foldl (init := v) fun v o =>
+    let cs := (g.obj o).counters
+    if cs.isEmpty then v else
+    match v.map[o]? with
+    | none => v
+    | some c =>
+      let c' := cs.foldl (init := c) fun c (k, n) => match ly, k with
+        | .ptModify, .pt p t => { c with power := c.power.map (· + p * n)
+                                         toughness := c.toughness.map (· + t * n) }
+        | .abilities, .keyword k =>
+          { c with abilities := c.abilities ++
+              [{ ability := .keyword { kind := k }, key := { obj := o, index := 900 } }] }
+        | _, _ => c
+      { map := v.map.insert o c' }
+
+/-- One pass through all layers. -/
+@[cr "613.1" "613.5"]
+def runLayers (g : Game) (start : View) (base : View) : View :=
+  let last := Layer.order.foldl (init := ({ v := start } : LayerState)) fun s ly =>
+    -- power and toughness are reset to their base values as layer 7 begins; see `Game.view`
+    let s := if ly == .ptDefine then
+        { s with v := { map := s.v.map.fold (init := {}) fun m o c =>
+          match base.map[o]? with
+          | some b => m.insert o { c with power := b.power, toughness := b.toughness }
+          | none => m.insert o c } }
+      else s
+    let s := { s with v := applyCounters g ly s.v }
+    let total := 1 + g.lasting.length + 4 * g.objs.size
+    runLayer g ly total [] s
+  last.v
+
+namespace Game
+
+/-- The characteristics of every visible object, after all continuous effects.
+
+An effect in layers 2–6 may ask for a power or toughness ("as long as you control a creature with
+power 4 or greater"), which is only known after layer 7.  The rules don't say which value it sees.
+We use the final one: a first pass computes powers and toughnesses, and a second pass uses them. -/
+@[cr "613.1" "613.5" "611.3a"]
+def view (g : Game) : View :=
+  let base := g.startView
+  let first := runLayers g base base
+  let asks := (g.statics base).any fun (a, _, s) =>
+    (match a.ability with | .static _ c _ => c.readsPT | _ => false) ||
+    match s with
+    | .modify f _ | .modifyIn _ f _ => f.readsPT
+    | _ => false
+  if !asks then first else
+  let seeded : View := { map := base.map.fold (init := {}) fun m o c =>
+    match first.map[o]? with
+    | some f => m.insert o { c with power := f.power, toughness := f.toughness }
+    | none => m.insert o c }
+  runLayers g seeded base
+
+/-- The game seen by nobody in particular, for questions about characteristics only. -/
+def env (g : Game) : Env := { g, v := g.view, c := { you := g.active, source := g.objs.size } }
+
+end Game
+
+namespace Env
+
+def withCtx (e : Env) (c : Ctx) : Env := { e with c }
+
+/-- The point of view of an object's own abilities. -/
+def ofObj (e : Env) (o : ObjId) (granter : Option ObjId := none) : Env :=
+  { e with c := ctxFor e.g (e.controller o) o granter }
+
+def abilities (e : Env) (o : ObjId) : List AbilityInst := (e.chars o).allAbilities o
+
+/-- Statements about players that are true now. -/
+@[cr "613.10" "613.11" "113.1b"]
+def playerQualities (e : Env) (p : PlayerId) : List (PlayerQuality × Ctx) :=
+  let fromStatics := (e.g.statics e.v).filterMap fun (_, c, s) => match s with
+    | .player w q => if ((e.withCtx c).players w).contains p then some (q, c) else none
+    | _ => none
+  let fromLasting := e.g.lasting.filterMap fun l => match l.kind with
+    | .player ps q => if ps.contains p then some (q, l.ctx) else none
+    | _ => none
+  fromStatics ++ fromLasting
+
+def playerHas (e : Env) (p : PlayerId) (q : PlayerQuality) : Bool :=
+  (e.playerQualities p).any (·.1 == q)
+
+end Env
+
+end MTG
