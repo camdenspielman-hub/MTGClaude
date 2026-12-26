@@ -50,6 +50,8 @@ def position (sides : List Side) (format : Format := {}) : Game :=
 structure Result where
   game : Game
   left : List (List Say)
+  /-- who had to choose something, in order -/
+  asked : List PlayerId := []
   error : Option String := none
   deriving Inhabited
 
@@ -57,14 +59,14 @@ structure Result where
 def runScript (g : Game) (lines : List (List Say)) (lastTurn : Option Nat := none)
     (fuel : Nat := 3000) : Result :=
   let rec go : Nat → Session → Script → Result
-    | 0, { game := g, .. }, st => { game := g, left := st.lines, error := some "out of fuel" }
+    | 0, { game := g, .. }, st => { game := g, left := st.lines, asked := st.asked, error := some "out of fuel" }
     | fuel + 1, s, st =>
       let g := s.game
-      if g.stage == .over && s.suspended.isEmpty then { game := g, left := st.lines } else
+      if g.stage == .over && s.suspended.isEmpty then { game := g, left := st.lines, asked := st.asked } else
       let quiet := g.stack.isEmpty && g.pending.isEmpty && match g.stage with
         | .priority _ 0 => true | _ => false
-      if quiet && st.lines.all (·.isEmpty) then { game := g, left := [] } else
-      if lastTurn.any (g.turn > ·) then { game := g, left := st.lines } else
+      if quiet && st.lines.all (·.isEmpty) then { game := g, left := [], asked := st.asked } else
+      if lastTurn.any (g.turn > ·) then { game := g, left := st.lines, asked := st.asked } else
       match s.tick.run Script.agent st with
       | (.ok s', st') => go fuel s' st'
       | (.error e, st') => { game := g, left := st'.lines, error := some (reprStr e) }

@@ -22,11 +22,11 @@ rule	class	declarations or note
 101.2	cited	MTG.Env.canCast MTG.loseGame MTG.winGame MTG.counterObjs MTG.zero_life_loses MTG.cant_lose
 101.2a	impl	abilities are added and removed in layer 6, so 101.2 never sees them
 101.3	cited	MTG.execWith
-101.4	cited	MTG.Game.turnOrderFrom MTG.Game.apnap MTG.execWith MTG.putPending MTG.Game.mem_turnOrderFrom MTG.Game.apnap_starts_with_active
+101.4	cited	MTG.Game.turnOrderFrom MTG.Game.apnap MTG.M.together MTG.execWith MTG.putPending MTG.Game.mem_turnOrderFrom MTG.Game.apnap_starts_with_active
 101.4a	impl	the position shown to a player who chooses doesn't contain what earlier players chose until everyone has
-101.4b	impl	choices are made one at a time in APNAP order (`Game.apnap`)
-101.4c	impl	choices are made one at a time in APNAP order (`Game.apnap`)
-101.4d	gap	a later player's choice never makes an earlier player choose again
+101.4b	cited	MTG.M.together
+101.4c	cited	MTG.M.together
+101.4d	cited	MTG.M.together
 101.4e	impl	choices are made one at a time in APNAP order (`Game.apnap`)
 102.1	cited	MTG.Player MTG.Game.turnOrderFrom MTG.nextTurn MTG.nextTurn_passes
 102.2	cited	MTG.Who MTG.Game.opponents MTG.Env.players
@@ -417,7 +417,7 @@ rule	class	declarations or note
 119.8	cited	MTG.PlayerQuality MTG.loseLife
 119.9	cited	MTG.Trigger.matches MTG.gainLife
 119.10	cited	MTG.gainLife
-120.1	cited	MTG.Damage
+120.1	cited	MTG.Damage MTG.Env.damageable
 120.1a	impl	`dealDamage`, used by combat and by effects
 120.2	cited	MTG.dealDamage
 120.2a	impl	`dealDamage`, used by combat and by effects
@@ -1290,7 +1290,7 @@ rule	class	declarations or note
 614.7	impl	`Env.waiting` collects the effects that apply to an event that is really about to happen
 614.7a	impl	`Env.waiting` collects the effects that apply to an event that is really about to happen
 614.8	cited	MTG.doomed
-614.9	cited	MTG.DamageChange MTG.Waiting.damageChange
+614.9	cited	MTG.DamageChange MTG.Waiting.redirected MTG.Waiting.damageChange MTG.replaceDamage
 614.10	cited	MTG.execWith MTG.beginStep MTG.Game.whoIsNext MTG.Game.whoIsNext_skips
 614.10a	cited	MTG.execWith MTG.beginStep MTG.Game.whoIsNext
 614.10b	cited	MTG.beginStep MTG.finishStep
@@ -1762,7 +1762,7 @@ rule	class	declarations or note
 702.16b	cited	MTG.PlayerQuality MTG.Env.canTarget MTG.protection_no_target
 702.16c	cited	MTG.Env.canAttach
 702.16d	cited	MTG.Env.canAttach
-702.16e	cited	MTG.Env.protectedFrom
+702.16e	cited	MTG.Env.protectedFrom MTG.replaceDamage
 702.16f	cited	MTG.Env.canBlock MTG.protection_evasion
 702.16g	impl	hexproof and protection are checked one quality at a time
 702.16h	impl	hexproof and protection are checked one quality at a time

@@ -5,7 +5,7 @@ that theorems can be proved about, with all 517 differently named cards of Found
 
 - **Rules.** About 13,000 lines of Lean, no dependencies. Each definition cites the rules it
   implements, as in `@[cr "704.5a"]`. Of the 2,234 rules that say something to compute and are in
-  scope, 2,224 are implemented, 9 are simplified and 1 is missing. Those numbers are the author's
+  scope, 2,225 are implemented and 9 are simplified. Those numbers are the author's
   claims, not proofs; [COVERAGE.md](COVERAGE.md) lists the decision for each rule that isn't
   implemented.
 - **Cards.** Each card is data, written close to its printed text. All 517 have been compared with
@@ -101,7 +101,7 @@ citations and the scenarios.
 
 ## What it doesn't do
 
-[COVERAGE.md](COVERAGE.md) lists the ten rules that are missing or simplified. The limits most likely to
+[COVERAGE.md](COVERAGE.md) lists the nine rules that are simplified. The limits most likely to
 matter:
 
 - **Nothing is hidden.** An agent sees the whole position, including hands, libraries and face-down

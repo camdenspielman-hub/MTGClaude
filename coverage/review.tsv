@@ -13,8 +13,7 @@
 info	scope, definitions and what players need	100.1 100.1a 100.1b 100.3 100.5 101.1 102.4 103.2
 out	decks, sideboards, formats and tournaments	100.2a-d 100.4 100.4a-d 100.6 100.6a 100.6b 100.7 103.2a 103.2d 103.2e 104.3k 104.4i
 impl	abilities are added and removed in layer 6, so 101.2 never sees them	101.2a
-gap	a later player's choice never makes an earlier player choose again	101.4d
-impl	choices are made one at a time in APNAP order (`Game.apnap`)	101.4b 101.4c 101.4e
+impl	choices are made one at a time in APNAP order (`Game.apnap`)	101.4e
 out	other ways to start in casual variants	103.1a-c 103.3a 103.4a 103.4b 103.4d 103.4e 103.5a 103.5d 103.6c 103.7 103.8b
 out	teams, emperors and limited range of influence	104.2c 104.2d 104.3g 104.3h 104.3i 104.4d-h
 impl	filters count the colors of `Chars.colors`	105.2a-c

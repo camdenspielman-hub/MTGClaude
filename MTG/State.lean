@@ -883,6 +883,54 @@ def randomOne {α} (l : List α) : M (Option α) := do
     let i ← ask (.random (l.length - 1))
     return some (l[i.val]?.getD a)
 
+/-! ### Choices made at the same time -/
+
+/-- What doing something now would lead to: a result without any question, or first a question to a player
+(`none`: to chance). -/
+inductive Peek (α : Type) where
+  | done (a : α) (g : Game)
+  | asks (who : Option PlayerId)
+  | failed (why : Stop)
+
+/-- Look at how a computation begins, without answering anything. -/
+def peek {α} (m : M α) (g : Game) : Peek α :=
+  match (m g).run with
+  | .pure (.ok (a, g')) => .done a g'
+  | .pure (.error why) => .failed why
+  | .ask _ (.choose who ..) _ | .ask _ (.number who ..) _ => .asks (some who)
+  | .ask _ (.shuffle _) _ | .ask _ (.random _) _ => .asks none
+
+/-- Several events happen at the same time, and players make choices about each of them.  `step all x`
+takes `x` one choice further; its results take the place of `x`, and those marked `true` are finished.
+What needs no choice happens at once.  Then the first player in APNAP order who has a choice to make makes
+it, and everything is looked at again: if that choice means that an earlier player has to choose, that
+player is next (101.4d).  Players who have several choices to make choose which comes first (101.4c). -/
+@[cr "101.4" "101.4b" "101.4c" "101.4d"]
+def together {σ : Type} [Inhabited σ] (name : σ → Choice) (step : List σ → σ → M (List (σ × Bool))) :
+    Nat → List (σ × Bool) → M (List σ)
+  | 0, l => return l.map (·.1)
+  | fuel + 1, l => do
+    let mut waiting : List (Nat × Option PlayerId) := []
+    for (x, finished) in l, i in List.range l.length do
+      if finished then continue
+      let others := (l.eraseIdx i).map (·.1)
+      match peek (step others x) (← get) with
+      | .done new g =>
+        set g
+        return ← together name step fuel (l.take i ++ new ++ l.drop (i + 1))
+      | .asks who => waiting := waiting ++ [(i, who)]
+      | .failed why => throw why
+    let act (i : Nat) : M (List σ) := do
+      let new ← step ((l.eraseIdx i).map (·.1)) (l[i]?.getD default).1
+      together name step fuel (l.take i ++ new ++ l.drop (i + 1))
+    if let some (i, _) := waiting.find? (·.2.isNone) then act i else
+    let first := waiting.head?.bind (·.2)
+    let some p := ((← get).apnap.find? fun p => waiting.any (·.2 == some p)).or first | return l.map (·.1)
+    let mine := waiting.filter (·.2 == some p)
+    match ← chooseOne p .whichFirst (mine.map fun (i, _) => (name (l[i]?.getD default).1, i)) with
+    | some i => act i
+    | none => return l.map (·.1)
+
 end M
 
 end MTG

@@ -251,8 +251,8 @@ structure Script where
   /-- one queue per player -/
   lines : List (List Say)
   seed : Nat := 1
-  /-- questions that were answered by default although a script line was waiting -/
-  log : List String := []
+  /-- who had to choose something, in order; priority, combat and mana don't count -/
+  asked : List PlayerId := []
   deriving Inhabited
 
 def nameOf (g : Game) (o : ObjId) : String :=
@@ -421,6 +421,12 @@ def Script.core (g : Game) (q : Query) (st : Script) : Option (List Nat) × Scri
 
 def Script.agent : Prog.Agent Game Script := fun g q st =>
   let (l, st) := Script.core g q st
+  let st := match q with
+    | .choose who why .. =>
+      if why matches .priority | .concede | .manaAbility _ | .payWith _ | .attackers | .blockers then st
+      else { st with asked := st.asked ++ [who] }
+    | .number who .. => { st with asked := st.asked ++ [who] }
+    | _ => st
   (match l with | some l => q.answer l | none => q.default, st)
 
 /-! ## A random agent -/

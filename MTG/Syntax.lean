@@ -801,6 +801,10 @@ inductive DamageChange where
   /-- "prevent n of that damage" -/
   | reduce (n : Nat)
   | change (c : Change)
+  /-- that damage is dealt to an object or a player instead (614.9) -/
+  | redirect (obj : Option Ref) (player : Option Who)
+  /-- the next `n` damage is dealt to an object or a player instead -/
+  | redirectNext (n : Nat) (obj : Option Ref) (player : Option Who)
   deriving DecidableEq, Repr, Inhabited
 
 @[cr "614.12a" "614.1c"]

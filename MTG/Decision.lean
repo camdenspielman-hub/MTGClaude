@@ -92,6 +92,8 @@ inductive Prompt where
   | attackers | blockers | band
   | damageAssignment (source : ObjId) (to : Option Target)
   | orderTriggers | orderReplacements | orderCards
+  /-- which of several choices to be made at the same time the player makes first (101.4c) -/
+  | whichFirst
   /-- which of the objects that enter together gets an earlier timestamp (613.7m) -/
   | timestamps
   | may (source : ObjId)

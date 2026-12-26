@@ -303,6 +303,8 @@ def Replacement.split : Replacement → Replacement × Option Effect
 def Replacement.wear (n : Nat) : Replacement → Option Replacement
   | .damage s o p c (.preventNext k) =>
     if k ≤ n then none else some (.damage s o p c (.preventNext (k - n)))
+  | .damage s o p c (.redirectNext k o' p') =>
+    if k ≤ n then none else some (.damage s o p c (.redirectNext (k - n) o' p'))
   | .damage _ _ _ _ .preventNextTime => none
   | .andThen r e => (r.wear n).map (.andThen · e)
   | r => some r
@@ -598,13 +600,30 @@ def _root_.MTG.Game.canTurnOver (g : Game) (o : ObjId) : Bool :=
   let card := (g.obj o).card
   card.layout == .transforming && card.back.any fun f => f.line.types.all (·.isPermanent)
 
-/-- Apply everything that modifies how a permanent enters the battlefield.  To find out which effects
+/-- A zone change while the effects that modify it are being applied. -/
+structure Moving where
+  move : Move
+  /-- the replacement effects that have been applied; each applies at most once (614.5) -/
+  done : List (Nat × Nat × Nat) := []
+  /-- where it goes is settled; what's left is how it enters the battlefield -/
+  entering : Bool := false
+  /-- an opponent has been chosen for tribute and has to decide (702.104a) -/
+  tribute : Option (PlayerId × Nat) := none
+  /-- it doesn't happen at all -/
+  off : Bool := false
+  deriving Inhabited
+
+/-- Apply the next of the effects that modify how a permanent enters the battlefield.  To find out which effects
 apply, the permanent is looked at as it would exist on the battlefield (614.12). -/
 @[cr "508.4e" "614.13a" "707.9e" "707.9f" "707.9g" "616.1d" "702.155a" "702.155b" "702.150a" "702.82a" "702.82c" "702.38a" "702.104a" "614.12b" "614.1c" "614.1d" "614.12" "614.12a" "614.13" "616.1" "616.1b" "616.1c" "616.1e" "616.2"
      "707.5" "122.6" "122.6a" "113.6i" "208.2b" "702.82b"]
-def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
-  | 0, _, m => return m
-  | fuel + 1, done, m => do
+def replaceEntering (x : Moving) : M (Moving × Bool) := do
+    let (m, done) := (x.move, x.done)
+    if let some (p, n) := x.tribute then
+      let m ← if ← yesNo p .asEnters then
+          pure { m with counters := addCount m.counters .p1p1 n, marks := "tribute paid" :: m.marks }
+        else pure m
+      return ({ x with move := m, tribute := none }, false)
     let g ← get
     let (g', id) := g.move g.view m
     let e' : Env := { g := g', v := g'.view, c := { you := 0, source := id } }
@@ -628,14 +647,14 @@ def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
       let mut counters := m.counters
       for x in m.extra do
         for (k, n) in x.counters do counters := addCount counters k (e.nat n)
-      replaceEntering fuel done { m with extra := [], counters, after := m.extra.filterMap (·.trigger) }
+      return ({ x with move := { m with extra := [], counters, after := m.extra.filterMap (·.trigger) } }, false)
     else
     match copies.head?.orElse fun _ => backs.head?.orElse fun _ => choices.head?.orElse fun _ => ws.head? with
     | none =>
       -- all counters are known now; see how many are really put on it
       let c := e'.chars id
       -- "counters can't be put on this" already works now (113.6i)
-      if c.quality .cantHaveCounters then return { m with counters := [] }
+      if c.quality .cantHaveCounters then return ({ x with move := { m with counters := [] } }, true)
       -- a compleated planeswalker loses two loyalty for each symbol paid for with life
       let less := if c.hasKeyword .compleated then 2 * (g.obj m.obj).cast.tags.count "paid life" else 0
       let ahead ← if c.hasSubtype (.enchantment .saga) && c.hasKeyword .readAhead && c.finalChapter > 0 then
@@ -643,11 +662,14 @@ def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
       let own := (intrinsicCounters c ++ ahead).map fun (k, n) => (k, if k == .loyalty then n - less else n)
       let cs ← (own.foldl (fun l (k, n) => addCount l k n) m.counters).mapM
         fun (k, n) => return (k, ← countersAfterChanges e' id k n)
-      return { m with counters := cs.filter (·.2 != 0) }
+      return ({ x with move := { m with counters := cs.filter (·.2 != 0) } }, true)
     | some w =>
       -- amounts are computed before the permanent is on the battlefield
       let outside : Env := { e' with
         g := { g' with battlefield := g'.battlefield.filter (· != id) }, c := w.c }
+      let mut tribute := none
+      if let .tribute n := w.r then
+        tribute := (← chooseOne who .asEnters ((g.opponents who).map fun p => (.player p, p))).map (·, n)
       let m ← match w.r with
         | .entersTapped _ => pure { m with tapped := true }
         | .entersBackUp _ => pure { m with back := true }
@@ -700,13 +722,6 @@ def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
             if m.attacking.isSome then pure m else
             let d ← chooseOne who .asEnters ((g.opponents who).map fun p => (.player p, Defender.player p))
             pure { m with attacking := d, attackFree := true }
-        | .tribute n => do
-          match ← chooseOne who .asEnters ((g.opponents who).map fun p => (.player p, p)) with
-          | none => pure m
-          | some p =>
-            if ← yesNo p .asEnters then
-              pure { m with counters := addCount m.counters .p1p1 n, marks := "tribute paid" :: m.marks }
-            else pure m
         | .asEnters c => do
           let r ← chooseAs who c
           pure { m with chosenColor := r.color.orElse fun _ => m.chosenColor
@@ -723,14 +738,13 @@ def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
       -- an ability that it has only as a copy is a different one, even if it is in the same place
       let done := if m.copyOf.isSome && w.r matches .entersAsCopy .. then done.filter (·.1 != w.id.1)
         else w.id :: done
-      replaceEntering fuel done m
+      return ({ x with move := m, done := done, tribute := tribute }, false)
 
-/-- Apply everything that sends an object to a different zone, then everything that modifies how it
-enters the battlefield. -/
+/-- Apply the next effect that sends an object to a different zone.  When there are none left, it's time for
+those that modify how it enters the battlefield. -/
 @[cr "607.2b" "614.14" "903.9c" "614.6" "614.5" "616.1" "122.1h" "903.9b" "400.6"]
-def replaceMove (e : Env) : Nat → List (Nat × Nat × Nat) → Move → M Move
-  | 0, _, m => return m
-  | fuel + 1, done, m => do
+def replaceMove (e : Env) (x : Moving) : M (Moving × Bool) := do
+    let (m, done) := (x.move, x.done)
     let ob := e.g.obj m.obj
     let owner := ob.owner
     -- an object's own replacement effect works even from a hidden zone
@@ -757,18 +771,20 @@ def replaceMove (e : Env) : Nat → List (Nat × Nat × Nat) → Move → M Move
     match ← chooseOne owner .orderReplacements (ws.map fun w => (.object w.2.1.c.source, w)) with
     | some (id, w, insteadTo, pos) =>
       w.follow { object := some m.obj, player := some owner }
-      replaceMove e fuel (id :: done)
-        { m with dest := insteadTo, atBottom := pos == .bottom, shuffle := pos == .shuffled
-                 ownShuffle := pos == .shuffled, under := none
-                 -- cards that a replacement effect exiles are exiled with its source (607.2b)
-                 exiledBy := if insteadTo == .exile && id != (0, 1, 0) then some w.c.source else m.exiledBy
-                 exiledVia := if insteadTo == .exile && id != (0, 1, 0) then w.c.granter else m.exiledVia
-                 nth := match pos with | .nth n => some n | _ => none }
+      let m := { m with
+        dest := insteadTo, atBottom := pos == .bottom, shuffle := pos == .shuffled
+        ownShuffle := pos == .shuffled, under := none
+        -- cards that a replacement effect exiles are exiled with its source (607.2b)
+        exiledBy := if insteadTo == .exile && id != (0, 1, 0) then some w.c.source else m.exiledBy
+        exiledVia := if insteadTo == .exile && id != (0, 1, 0) then w.c.granter else m.exiledVia
+        nth := match pos with | .nth n => some n | _ => none }
+      return ({ x with move := m, done := id :: done }, false)
     | none =>
       if (e.g.commanderIn m.obj).isSome && (m.dest == .hand || m.dest == .library) then
         if ← yesNo owner .commandZone then
-          return if ob.components.isEmpty then { m with dest := .command } else { m with commandPart := true }
-      if m.dest == .battlefield then replaceEntering 64 [] m else return m
+          let m := if ob.components.isEmpty then { m with dest := .command } else { m with commandPart := true }
+          return ({ x with move := m }, true)
+      if m.dest == .battlefield then return ({ x with entering := true, done := [] }, false) else return (x, true)
 
 /-- Shuffle a player's library (701.24).  If several effects shuffle it at the same time, abilities
 trigger that many times. -/
@@ -883,25 +899,30 @@ def moveAllAux : Nat → List Move → M (List (Option ObjId))
     let g₀ ← get
     let e₀ : Env := { g₀.env with c := { you := g₀.active, source := g₀.objs.size } }
     let movers := ms.map (·.obj)
-    let ms ← ms.foldlM (init := []) fun (done : List (Option Move)) m => do
-      let one : M (Option Move) := do
-        let ob := g₀.obj m.obj
-        let taken := (done.filterMap id).flatMap fun m => m.devours ++ m.exiles
-        let m := { m with along := movers.filter (· != m.obj) ++ taken }
-        -- a token that has left the battlefield can't move again (111.8)
-        let brought := (g₀.player ob.owner).outside.contains m.obj
-        let gone := !(ob.live || brought || (ob.kind == .token && ob.movedTo.isNone))
-        if gone || (ob.kind == .token && ob.zone != .battlefield && ob.zone != .outside) then return none
-        let m ← replaceMove e₀ 16 [] m
-        if m.dest == ob.zone && m.dest != .library && m.dest != .exile then return none
-        if m.dest == .battlefield && e₀.barred m then return none
-        -- instants and sorceries can't enter the battlefield (304.4, 307.4)
-        if m.dest == .battlefield && !m.faceDown && m.copyOf.isNone && ob.copyOf.isNone then
-          let f := if m.back || ob.back && ob.zone == .stack then ob.card.back.getD ob.card.front
-            else ob.card.front
-          if f.line.types.contains .instant || f.line.types.contains .sorcery then return none
-        chooseHost m
-      return done ++ [← one]
+    let step (others : List Moving) (x : Moving) : M (List (Moving × Bool)) := do
+      let taken := others.flatMap fun y => y.move.devours ++ y.move.exiles
+      let x := { x with move.along := movers.filter (· != x.move.obj) ++ taken }
+      return [← if x.entering then replaceEntering x else replaceMove e₀ x]
+    let begin (m : Move) : Moving × Bool :=
+      let ob := g₀.obj m.obj
+      -- a token that has left the battlefield can't move again (111.8)
+      let brought := (g₀.player ob.owner).outside.contains m.obj
+      let gone := !(ob.live || brought || (ob.kind == .token && ob.movedTo.isNone))
+        || (ob.kind == .token && ob.zone != .battlefield && ob.zone != .outside)
+      ({ move := m, off := gone }, gone)
+    let settled ← M.together (fun x => .object x.move.obj) step (100 * ms.length + 100) (ms.map begin)
+    let ms ← settled.mapM fun (x : Moving) => do
+      let m := x.move
+      let ob := g₀.obj m.obj
+      if x.off then return none
+      if m.dest == ob.zone && m.dest != .library && m.dest != .exile then return none
+      if m.dest == .battlefield && e₀.barred m then return none
+      -- instants and sorceries can't enter the battlefield (304.4, 307.4)
+      if m.dest == .battlefield && !m.faceDown && m.copyOf.isNone && ob.copyOf.isNone then
+        let f := if m.back || ob.back && ob.zone == .stack then ob.card.back.getD ob.card.front
+          else ob.card.front
+        if f.line.types.contains .instant || f.line.types.contains .sorcery then return none
+      chooseHost m
     -- permanents that something devours are sacrificed as it enters
     let devoured := (ms.filterMap id).flatMap (·.devours)
     if let depth + 1 := depth then
@@ -1081,6 +1102,20 @@ structure Damage where
   combat : Bool := false
   deriving Repr, Inhabited, BEq, DecidableEq
 
+/-- Damage can be dealt to a player in the game, or to a creature, planeswalker or battle. -/
+@[cr "120.1"]
+def Env.damageable (e : Env) : Target → Bool
+  | .player p => !(e.g.player p).lost
+  | .object o => (e.g.obj o).live && (e.g.obj o).zone == .battlefield && !(e.g.obj o).phasedOut &&
+      ((e.chars o).isCreature || (e.chars o).hasType .planeswalker || (e.chars o).hasType .battle)
+
+/-- Where a redirection effect sends damage, if that's possible (614.9). -/
+@[cr "614.9"]
+def Waiting.redirected (w : Waiting) (e : Env) (obj : Option Ref) (player : Option Who) : Option Target :=
+  let e := e.withCtx w.c
+  ((((obj.map e.refs).getD []).map Target.object) ++ (((player.map e.players).getD []).map Target.player)).find?
+    e.damageable
+
 /-- The effect that would change this damage, if this waiting effect applies to it. -/
 @[cr "614.9" "615.1" "615.6" "615.9"]
 def Waiting.damageChange (w : Waiting) (e : Env) (d : Damage) : Option DamageChange :=
@@ -1092,7 +1127,11 @@ def Waiting.damageChange (w : Waiting) (e : Env) (d : Damage) : Option DamageCha
       | .player p => match pl with
         | some who => ((e.withCtx w.c).players who).contains p
         | none => false
-    if srcOk && toOk && (combat.isNone || combat == some d.combat) then some c else none
+    -- redirection does nothing if there's nothing left to deal the damage to (614.9)
+    let possible := match c with
+      | .redirect obj player | .redirectNext _ obj player => (w.redirected e obj player).isSome
+      | _ => true
+    if srcOk && toOk && possible && (combat.isNone || combat == some d.combat) then some c else none
   | _ => none
 
 /-- Protection prevents damage from sources with the stated quality. -/
@@ -1105,13 +1144,22 @@ def Env.protectedFrom (e : Env) (t : Target) (src : ObjId) : Bool :=
       | .protection f => (e.withCtx c).sat f src
       | _ => false
 
-/-- Run one packet of damage through all prevention and replacement effects.  Each applies at most
-once (614.5).  `sure` damage can't be prevented. -/
-@[cr "615.12" "615.12a" "120.4b" "614.5" "615.13" "615.7" "615.10" "616.1"]
-def replaceDamage (e : Env) (sure : Bool) : Nat → List (Nat × Nat × Nat) → Damage → M Damage
-  | 0, _, d => return d
-  | fuel + 1, done, d => do
-    if d.n == 0 then return d
+/-- Damage while the effects that change it are being applied. -/
+structure Dealing where
+  damage : Damage
+  /-- it can't be prevented -/
+  sure : Bool
+  /-- the effects that have been applied; each applies at most once (614.5) -/
+  done : List (Nat × Nat × Nat) := []
+  deriving Inhabited
+
+/-- Apply the next prevention or replacement effect to one packet of damage.  A redirection effect may split
+it in two. -/
+@[cr "614.9" "702.16e" "615.12" "615.12a" "120.4b" "614.5" "615.13" "615.7" "615.10" "616.1"]
+def replaceDamage (e : Env) (x : Dealing) : M (List (Dealing × Bool)) := do
+    let (d, sure, done) := (x.damage, x.sure, x.done)
+    if d.n == 0 then return [(x, true)]
+    if !sure && e.protectedFrom d.to d.src then return [({ x with damage := { d with n := 0 } }, true)]
     let g ← get
     let ws := (e.waiting.filter fun w => !done.contains w.id
         && (w.id.1 != 0 || g.lasting.any (·.id == w.id.2.2))).filterMap fun w =>
@@ -1124,29 +1172,43 @@ def replaceDamage (e : Env) (sure : Bool) : Nat → List (Nat × Nat × Nat) →
     let pick ← if same then pure ws.head?
       else chooseOne who .orderReplacements (ws.map fun w => (.object w.1.c.source, w))
     match pick with
-    | none => return d
+    | none => return [(x, true)]
     | some (w, c) =>
       -- damage that can't be prevented uses up nothing (615.12)
-      let c := if sure && !(c matches .change _) then .reduce 0 else c
+      let c := if sure && !(c matches .change _ | .redirect .. | .redirectNext ..) then .reduce 0 else c
       let amount := d.n
+      let done := w.id :: done
+      let worn (used : Nat) (l : Lasting) : Option Lasting :=
+        if w.id.1 != 0 || l.id != w.id.2.2 then some l else
+        match l.kind with
+        | .replacement os r => (r.wear used).map fun r => { l with kind := .replacement os r }
+        | _ => some l
+      let wear (used : Nat) : M Unit := modify fun g => { g with lasting := g.lasting.filterMap (worn used) }
+      let moved : Option (Target × Nat) := match c with
+        | .redirect o p => (w.redirected e o p).map (·, d.n)
+        | .redirectNext k o p => (w.redirected e o p).map (·, min k d.n)
+        | _ => none
+      if let some (to, n) := moved then
+        wear n
+        w.follow { object := match d.to with | .object o => some o | .player _ => none
+                   source := some d.src, player := some who, amount := n }
+        let rest := if n < d.n then [({ x with done := done, damage := { d with n := d.n - n } }, false)] else []
+        return ({ x with done := done, damage := { d with to, n } }, false) :: rest
       let d' ← match c with
         | .prevent => pure { d with n := 0 }
         | .reduce k => pure { d with n := d.n - k }
         | .change c => pure { d with n := c.apply d.n }
+        | .redirect .. | .redirectNext .. => pure d
         | .preventNext _ | .preventNextTime => do
           let used := match c with | .preventNext k => min k d.n | _ => d.n
-          modify fun g => { g with lasting := g.lasting.filterMap fun l =>
-            if w.id.1 != 0 || l.id != w.id.2.2 then some l else
-            match l.kind with
-            | .replacement os r => (r.wear used).map fun r => { l with kind := .replacement os r }
-            | _ => some l }
+          wear used
           pure { d with n := d.n - used }
       if !(c matches .change _) && d'.n < amount then notice e [.prevented d.src d.to (amount - d'.n)]
       -- anything else the effect does happens even if the damage couldn't be prevented (615.12)
       w.follow { object := match d.to with | .object o => some o | .player _ => none
                  source := some d.src, player := some who
                  amount := match c with | .change _ => d'.n | _ => d.n - d'.n }
-      replaceDamage e sure fuel (w.id :: done) d'
+      return [({ x with done := done, damage := d' }, false)]
 
 /-- Damage that would be enough to destroy a creature, or remove all loyalty or defense. -/
 @[cr "120.6" "120.10" "702.2c" "510.1c"]
@@ -1168,16 +1230,19 @@ def dealDamage (ds : List Damage) : M (Nat × Nat) := do
   let e := (← get).env
   let g := e.g
   -- damage can be dealt only to players, creatures, planeswalkers and battles still there
-  let ds := ds.filter fun d => d.n > 0 && match d.to with
-    | .player p => !(g.player p).lost
-    | .object o => (g.obj o).live && (g.obj o).zone == .battlefield && !(g.obj o).phasedOut &&
-        ((e.chars o).isCreature || (e.chars o).hasType .planeswalker || (e.chars o).hasType .battle)
+  let ds := ds.filter fun d => d.n > 0 && e.damageable d.to
   let sure (d : Damage) : Bool := (g.statics e.v).any fun (_, c, s) => match s with
     | .cantPrevent f => (e.withCtx c).sat f d.src
     | _ => false
-  let ds ← ds.mapM fun d => do
-    let sure := sure d
-    if !sure && e.protectedFrom d.to d.src then pure { d with n := 0 } else replaceDamage e sure 32 [] d
+  let ds ← M.together (fun x => x.damage.to.choice) (fun _ x => replaceDamage e x) (100 * ds.length + 100)
+    (ds.map fun d => ({ damage := d, sure := sure d }, false))
+  -- what the same source deals to the same recipient at the same time is one damage event, even if some of
+  -- it has been redirected there
+  let ds := ds.foldl (init := []) fun (l : List Damage) x =>
+    let d := x.damage
+    if l.any fun d' => { d' with n := d.n } == d then
+      l.map fun d' => if { d' with n := d.n } == d then { d' with n := d'.n + d.n } else d'
+    else l ++ [d]
   let mut shielded : List ObjId := []
   for d in ds do
     if let .object o := d.to then
