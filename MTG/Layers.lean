@@ -322,7 +322,7 @@ def runLayer (g : Game) (ly : Layer) : Nat → List (Nat × Nat × Nat) → Laye
   | 0, _, s => s
   | fuel + 1, done, s =>
     let hasPart (e : LiveEffect) := e.mods.any fun m => m.layer e.cda == ly
-    let fresh := (g.staticEffects s.v).filter fun e => !s.started.any (·.id == e.id)
+    let fresh := (g.lastingEffects ++ g.staticEffects s.v).filter fun e => !s.started.any (·.id == e.id)
     let todo := (s.started ++ fresh).filter fun e => hasPart e && !done.contains e.id
     match nextEffect g ly s.v todo with
     | none => s
@@ -365,7 +365,7 @@ def applyCounters (g : Game) (ly : Layer) (v : View) : View :=
 /-- One pass through all layers. -/
 @[cr "613.1" "613.5"]
 def runLayers (g : Game) (start : View) (base : View) : View :=
-  let last := Layer.order.foldl (init := ({ v := start } : LayerState)) fun s ly =>
+  let last := Layer.order.foldl (init := ({ v := start, started := [] } : LayerState)) fun s ly =>
     -- power and toughness are reset to their base values as layer 7 begins; see `Game.view`
     let s := if ly == .ptDefine then
         { s with v := { map := s.v.map.fold (init := {}) fun m o c =>

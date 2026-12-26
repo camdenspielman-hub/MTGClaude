@@ -1,0 +1,131 @@
+import MTG.Agent
+import MTG.Cards.Prelude
+
+/-!
+# Test harness
+
+A scenario puts cards into zones, gives each player a script, runs the engine and checks the result.
+-/
+
+namespace MTG.Test
+
+/-- What one player starts a scenario with.  `field` permanents are not summoning sick. -/
+structure Side where
+  field : List Card := []
+  hand : List Card := []
+  graveyard : List Card := []
+  library : List Card := []
+  life : Int := 20
+  deriving Inhabited
+
+def basic (name : String) (t : LandType) : Card :=
+  { front := { name, line := { types := [.land], supertypes := [.basic], subtypes := [.land t] } } }
+
+def plains := basic "Plains" .plains
+def island := basic "Island" .island
+def swamp := basic "Swamp" .swamp
+def mountain := basic "Mountain" .mountain
+def forest := basic "Forest" .forest
+
+/-- A vanilla creature. -/
+def bear (name := "Bear") (p t : Int := 2) (ks : List Ability := []) : Card :=
+  Cards.creature name [.generic 1, .colored .green]
+    { types := [.creature], subtypes := [.creature .bear] } p t ks
+
+/-- Player 0's precombat main phase on turn 5, with the given cards in place. -/
+def position (sides : List Side) (format : Format := {}) : Game :=
+  let g : Game := { format, players := (sides.map fun s =>
+    ({ life := s.life, startingLife := 20 } : Player)).toArray }
+  let g := sides.zipIdx.foldl (init := g) fun g (s, p) =>
+    let put (z : ZoneKind) (cs : List Card) (g : Game) : Game := cs.foldl (init := g) fun g card =>
+      (g.newObj fun id => { id, owner := p, controller := p, zone := z, card, timestamp := id
+                            heldBy := p, sick := false }).1
+    let filler := List.replicate (20 - s.library.length) (basic "Wastes" .plains)
+    put .library (s.library ++ filler) (put .graveyard s.graveyard (put .hand s.hand
+      (put .battlefield s.field g)))
+  { g with turn := 5, step := .main1, upcoming := turnSteps.drop 3, stage := .settle 0, clock := 1000 }
+
+structure Result where
+  game : Game
+  left : List (List Say)
+  error : Option String := none
+  deriving Inhabited
+
+/-- Run until the scripts are used up and nothing is on the stack, or `extra` holds. -/
+def runScript (g : Game) (lines : List (List Say)) (fuel : Nat := 3000) : Result :=
+  let rec go : Nat → Game → Script → Result
+    | 0, g, st => { game := g, left := st.lines, error := some "out of fuel" }
+    | fuel + 1, g, st =>
+      if g.stage == .over then { game := g, left := st.lines } else
+      let quiet := g.stack.isEmpty && g.pending.isEmpty && match g.stage with
+        | .priority _ 0 => true | _ => false
+      if quiet && st.lines.all (·.isEmpty) then { game := g, left := [] } else
+      match g.tick.run Script.agent st with
+      | (.ok g', st') => go fuel g' st'
+      | (.error e, st') => { game := g, left := st'.lines, error := some (reprStr e) }
+  go fuel g { lines := lines ++ List.replicate (g.numPlayers - lines.length) [] }
+
+/-! ## Questions about the result -/
+
+def Result.named (r : Result) (z : ZoneKind) (n : String) (p : Option PlayerId := none) : List ObjId :=
+  let e := r.game.env
+  let ids := match z with
+    | .battlefield => e.visible .battlefield
+    | z => r.game.zone z
+  ids.filter fun o =>
+    (if z == .library || z == .hand then (r.game.obj o).card.name else (e.chars o).name) == n &&
+      p.all fun p => (if z == .battlefield then e.controller o else (r.game.obj o).owner) == p
+
+def Result.count (r : Result) (z : ZoneKind) (n : String) (p : Option PlayerId := none) : Nat :=
+  (r.named z n p).length
+
+def Result.life (r : Result) (p : PlayerId) : Int := (r.game.player p).life
+def Result.handSize (r : Result) (p : PlayerId) : Nat := (r.game.player p).hand.length
+
+/-- Power and toughness of the first permanent with this name. -/
+def Result.pt (r : Result) (n : String) : Option (Int × Int) :=
+  (r.named .battlefield n).head?.bind fun o =>
+    let c := r.game.env.chars o
+    match c.power, c.toughness with | some p, some t => some (p, t) | _, _ => none
+
+def Result.has (r : Result) (n : String) (k : KeywordKind) : Bool :=
+  (r.named .battlefield n).head?.any fun o => (r.game.env.chars o).hasKeyword k
+
+def Result.counters (r : Result) (n : String) (k : CounterKind) : Nat :=
+  ((r.named .battlefield n).head?.map fun o => (r.game.obj o).counter k).getD 0
+
+def Result.tapped (r : Result) (n : String) : Bool :=
+  (r.named .battlefield n).head?.any fun o => (r.game.obj o).tapped
+
+def Result.won (r : Result) (p : PlayerId) : Bool := r.game.outcome == some (.winner p)
+
+structure Test where
+  name : String
+  result : Unit → Result
+  checks : Result → List (String × Bool)
+
+/-- Describe the position, for failed tests. -/
+def Result.describe (r : Result) : String :=
+  let g := r.game
+  let e := g.env
+  let perm (o : ObjId) := let c := e.chars o
+    s!"{c.name}{match c.power, c.toughness with | some p, some t => s!" {p}/{t}" | _, _ => ""}{
+      if (g.obj o).tapped then " (tapped)" else ""}"
+  let side (p : PlayerId) :=
+    s!"  P{p}: life {(g.player p).life}, hand {(g.player p).hand.map fun o => (g.obj o).card.name}, field {
+      ((e.visible .battlefield).filter (e.controller · == p)).map perm}, graveyard {
+      (g.player p).graveyard.map fun o => (g.obj o).card.name}"
+  s!"  turn {g.turn}, {reprStr g.step}, stage {reprStr g.stage}, outcome {reprStr g.outcome}, stack {
+    g.stack.map (nameOf g)}, exile {g.exile.map fun o => (g.obj o).card.name}, unused script {
+    reprStr r.left}\n" ++ "\n".intercalate ((List.range g.numPlayers).map side)
+
+def Test.run (t : Test) : IO Bool := do
+  let r := t.result ()
+  let mut bad := (t.checks r).filterMap fun (n, ok) => if ok then none else some n
+  if let some e := r.error then bad := bad ++ [e]
+  if r.left.any (!·.isEmpty) then bad := bad ++ ["script not finished"]
+  if bad.isEmpty then return true
+  IO.println s!"FAIL {t.name}: {bad}\n{r.describe}"
+  return false
+
+end MTG.Test
