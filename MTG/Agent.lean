@@ -265,6 +265,8 @@ inductive Say where
   | special (label : String)
   /-- do nothing until this step (of any turn, or of this player's turn) -/
   | wait (s : Step) (mine : Bool := false)
+  /-- do nothing until there's a permanent with this name -/
+  | once (name : String)
   /-- let the stack resolve completely before going on -/
   | resolve
   /-- answer the next question by picking the options with these labels, in order -/
@@ -354,6 +356,7 @@ def Script.core (g : Game) (q : Query) (st : Script) : Option (List Nat) × Scri
     let waited : Say → Bool := fun
       | .resolve => (why matches .priority) && g.stack.isEmpty
       | .wait s mine => g.step == s && (!mine || g.active == who || g.decider g.active == who)
+      | .once n => (g.env.visible .battlefield).any (nameOf g · == n)
       | _ => false
     let queue := ((st.lines[who]?).getD []).dropWhile waited
     let st := { st with lines := st.lines.set who queue }

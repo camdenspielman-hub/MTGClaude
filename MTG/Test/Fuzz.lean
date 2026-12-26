@@ -6,7 +6,7 @@ import MTG.Cards.All
 # Random games
 
 Two or more random players, who see only what the rules let them see, play whole games with random
-Foundations decks.  After every small step the position is checked against properties that must always hold,
+decks of the ported cards.  After every small step the position is checked against properties that must always hold,
 whatever the players do.
 -/
 

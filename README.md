@@ -1,16 +1,17 @@
 # Magic: The Gathering in Lean
 
 The Comprehensive Rules (effective November 6, 2026) as a Lean 4 program that plays the game and
-that theorems can be proved about, with all 517 differently named cards of Foundations ported to it.
+that theorems can be proved about, with the cards of two sets ported to it: Foundations and Lorwyn
+Eclipsed, 783 different cards in all.
 
-- **Rules.** About 13,000 lines of Lean, no dependencies. Each definition cites the rules it
+- **Rules.** About 13,500 lines of Lean, no dependencies. Each definition cites the rules it
   implements, as in `@[cr "704.5a"]`. Of the 2,248 rules that say something to compute and are in
   scope, 2,244 are implemented and 4 are simplified. Those numbers are the author's
   claims, not proofs; [COVERAGE.md](COVERAGE.md) lists the decision for each rule that isn't
   implemented.
-- **Cards.** Each card is data, written close to its printed text. All 517 have been compared with
+- **Cards.** Each card is data, written close to its printed text. All have been compared with
   the official text, and each is played once by the tests.
-- **Theorems.** 60, about the same definitions the engine runs.
+- **Theorems.** 65, about the same definitions the engine runs.
 
 ## Try it
 
@@ -24,13 +25,13 @@ lake build
 .lake/build/bin/mtg watch 3
 ```
 
-That plays a game between two random players with random Foundations decks. The number is the seed.
+That plays a game between two random players with random decks of the ported cards. The number is the seed.
 
 ```bash
 lake test
 ```
 
-That runs 1,392 scenarios, plays every card once, and plays ten random games, in about half a minute.
+That runs 1,836 scenarios, plays every card once, and plays ten random games, in about a minute.
 After every step of a card test or random game it checks properties such as "no object is in two
 zones" and "nobody gets priority while a state-based action is waiting". The random players see only what
 the rules let them see, and all tests check that nobody is offered a card that's hidden from them.
@@ -46,6 +47,9 @@ defcard 15 "Hare Apparent" "{1}{W}" "Creature — Rabbit Noble" 2/2 [
 `etb` is "when this enters", `make` creates tokens, and `countField` counts permanents.
 The words cards are written with are in `MTG/Cards/Prelude.lean`; the language underneath, with its
 effects, costs, triggers, filters and static abilities, is in `MTG/Syntax.lean`.
+
+The rules say how the game works, but not every phrase a card can use, so a new set can need new words in
+that language. About 30 of the 273 cards in Lorwyn Eclipsed did.
 
 A test sets up a position, says what each player does, and checks the result:
 
@@ -87,7 +91,7 @@ function from that view and a question to an answer, and `table` lets several of
 | `Agent` | the scripted and the random player |
 | `Sight` | hidden information: what each player can see, and players who see only that |
 | `Theorems` | what's proved |
-| `Cards/` | Foundations, and in `Special` a few old cards whose rules need them, such as Shahrazad |
+| `Cards/` | Foundations (`FDN`), Lorwyn Eclipsed (`ECL`), and in `Special` a few old cards whose rules need them, such as Shahrazad |
 | `Test/` | scenarios, random games, the test driver |
 
 ## What is proved
@@ -124,13 +128,13 @@ matter:
 - **Multiplayer** covers free-for-all and the main rules of Commander. The other variants of sections
   8 and 9 are out of scope, and so are deck construction and tournament rules.
 
-One Foundations card differs from its text in play: Sorcerous Spyglass can name only cards that are in
-the game being played, unless the game is given a longer list in `Game.oracle`. Every one of the 517
-cards is used in at least one scenario, but a scenario doesn't always try everything its card can do.
+One card differs from its text in play: Sorcerous Spyglass can name only cards that are in
+the game being played, unless the game is given a longer list in `Game.oracle`. Every ported card
+is used in at least one scenario, but a scenario doesn't always try everything its card can do.
 
-Most keywords and many effects aren't in Foundations. They're tested with made-up cards, usually in one
-simple situation, so expect to find more mistakes there than in Foundations, above all where two of
-them meet.
+Most keywords and many effects are in neither set. They're tested with made-up cards, usually in one
+simple situation, so expect to find more mistakes there than in the two sets, above all where two of
+them meet. Porting Lorwyn Eclipsed turned up several mistakes of that kind.
 
 ## Checking it
 
@@ -138,8 +142,8 @@ them meet.
 decisions in `coverage/review.tsv`, and writes `COVERAGE.md` and `coverage/index.tsv`. With `--check`
 it only reports problems, such as a citation of a rule that doesn't exist.
 
-`scripts/check_cards.py` compares costs, types, power, toughness, keywords and numbers of the ported
-cards with a card list in MTGJSON format, which isn't included.
+`scripts/check_cards.py` compares costs, types, power, toughness, keywords and numbers of a set's cards
+with its card list in MTGJSON format, which isn't included.
 
 `scripts/textchange.py` writes `MTG/TextChange.lean`, the functions that visit every word in a card's
 text. Run it after changing a type in `MTG/Syntax.lean`; `--check` reports whether the file is current.
