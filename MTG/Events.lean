@@ -111,8 +111,9 @@ def Trigger.matches (before after : Env) (t : Trigger) (fact : Fact) : List Even
   | .sacrifices w f, .sacrificed p old new =>
     if (before.players w).contains p && before.sat f old then
       [{ player := some p, object := some old, newObject := some new }] else []
-  | .countersPut k f, .countersPut o k' _ n =>
-    if (k.isNone || k == some k') && after.sat f o then [{ object := some o, amount := n }] else []
+  | .countersPut w k f, .countersPut p o k' _ n =>
+    if (after.players w).contains p && (k.isNone || k == some k') && after.sat f o then
+      [{ object := some o, player := some p, amount := n }] else []
   | .lastCounterRemoved k f, .countersRemoved o k' _ left =>
     if k == k' && left == 0 && before.sat f o then [{ object := some o }] else []
   | .taps f, .tapped o | .untaps f, .untapped o | .transforms f, .transformed o
@@ -138,13 +139,28 @@ def Trigger.matches (before after : Env) (t : Trigger) (fact : Fact) : List Even
   | .tapsForMana w f, .tappedForMana p o n =>
     if (after.players w).contains p && after.sat f o then
       [{ object := some o, player := some p, amount := n }] else []
-  | .chapter ns, .countersPut o .lore old n =>
+  | .chapter ns, .countersPut _ o .lore old n =>
     if o == after.c.source then
       -- with read ahead, only the chosen chapter triggers on the turn the Saga enters (702.155a)
       let exactly := (after.chars o).hasKeyword .readAhead && (after.g.obj o).arrivedTurn == after.g.turn
       (ns.filter fun i => (if exactly then i == old + n else old < i) && i ≤ old + n).map fun i => { object := some o, amount := (i : Nat) }
     else []
   | _, _ => []
+
+/-- The facts as this trigger condition counts them.  "Deals damage", without saying to what, happens
+once for each source, however many recipients share the damage. -/
+@[cr "603.2c"]
+def Trigger.group (t : Trigger) (facts : List Fact) : List Fact :=
+  match t with
+  | .dealsDamage _ (some .any) (some .each) _ => facts.foldl (init := []) fun done f => match f with
+    | .damaged s _ n c =>
+      if done.any fun | .damaged s' _ _ c' => s == s' && c == c' | _ => false then
+        done.map fun
+          | .damaged s' to n' c' => .damaged s' to (if s == s' && c == c' then n' + n else n') c'
+          | f => f
+      else done ++ [f]
+    | _ => done ++ [f]
+  | _ => facts
 
 /-- Every triggered ability that is functioning (113.6). -/
 @[cr "113.6" "603.1" "603.2f"]
@@ -169,7 +185,7 @@ def notice (before : Env) (facts : List Fact) : M Unit := do
   let g ← get
   let after : Env := { g, v := g.view, c := before.c }
   let try1 (a : AbilityInst) (c : Ctx) (t : Triggered) (part : Trigger) : M Unit := do
-    for f in facts do
+    for f in part.group facts do
       for ev in part.matches (before.withCtx c) (after.withCtx c) f do
         let c' := { c with event := ev }
         let e := after.withCtx c'
@@ -194,7 +210,7 @@ def notice (before : Env) (facts : List Fact) : M Unit := do
   -- delayed triggered abilities
   for l in g.lasting do
     if let .trigger t body once := l.kind then
-      let hits := t.parts.flatMap fun part => facts.flatMap fun f =>
+      let hits := t.parts.flatMap fun part => (part.group facts).flatMap fun f =>
         part.matches (before.withCtx l.ctx) (after.withCtx l.ctx) f
       let hits := if once then hits.take 1 else hits
       for ev in hits do
@@ -643,9 +659,9 @@ def moveAllAux : Nat → List Move → M (List (Option ObjId))
           parts := parts ++ new.map some
         facts := facts ++ [.moved m.obj id ob.zone m.dest]
         result := result ++ [some id]
-        -- entering with counters counts as having them put on it (122.6)
+        -- entering with counters counts as its controller putting them on it (122.6, 122.6a)
         if m.dest == .battlefield then
-          facts := facts ++ m.counters.map fun (k, n) => .countersPut id k 0 n
+          facts := facts ++ m.counters.map fun (k, n) => .countersPut (g'.obj id).controller id k 0 n
         if m.dest == .battlefield && ob.zone == .stack && ob.card.layout == .room then
           facts := facts ++ [.unlocked (g'.obj id).controller id ob.back false]
         if m.shuffle then owners := owners ++ [ob.owner]
@@ -727,8 +743,9 @@ def setLife (p : PlayerId) (n : Int) : M Unit := do
 
 /-! ## Counters -/
 
-@[cr "122.1" "122.6" "122.8"]
-def putCounters (os : List ObjId) (k : CounterKind) (n : Nat) : M Unit := do
+/-- `p` puts `n` counters on each of these objects. -/
+@[cr "122.1" "122.6" "122.6a" "122.8"]
+def putCounters (p : PlayerId) (os : List ObjId) (k : CounterKind) (n : Nat) : M Unit := do
   let e₀ := (← get).env
   if n == 0 then return
   let mut facts : List Fact := []
@@ -737,7 +754,7 @@ def putCounters (os : List ObjId) (k : CounterKind) (n : Nat) : M Unit := do
       let n ← countersAfterChanges e₀ o k n
       let before := ((← get).obj o).counter k
       modify fun g => g.modifyObj o fun ob => { ob with counters := addCount ob.counters k n }
-      facts := facts ++ [.countersPut o k before n]
+      facts := facts ++ [.countersPut p o k before n]
   notice e₀ facts
 
 @[cr "122.1" "122.5"]
@@ -867,7 +884,7 @@ def dealDamage (ds : List Damage) : M (Nat × Nat) := do
   let ds := ds.filter fun d => d.n > 0 && !shielded.any fun o => d.to == .object o
   let mut facts : List Fact := []
   let mut excess := 0
-  let mut minus : List (ObjId × Nat) := []
+  let mut minus : List (PlayerId × ObjId × Nat) := []
   for d in ds do
     let c := e.chars d.src
     let has (k : KeywordKind) := c.hasKeyword k
@@ -891,14 +908,15 @@ def dealDamage (ds : List Damage) : M (Nat × Nat) := do
       let already := (ds.takeWhile (· != d)).foldl (fun n d' => if d'.to == d.to then n + d'.n else n) 0
       excess := excess + (d.n - (e.lethal o (has .deathtouch) - already))
       if t.isCreature then
-        if has .infect || has .wither then minus := minus ++ [(o, d.n)]
+        if has .infect || has .wither then minus := minus ++ [(e.controller d.src, o, d.n)]
         else modify fun g => g.modifyObj o fun ob => { ob with
           damage := ob.damage + d.n, deathtouched := ob.deathtouched || has .deathtouch }
       if t.hasType .planeswalker then let _ ← removeCounters o .loyalty d.n
       if t.hasType .battle then let _ ← removeCounters o .defense d.n
   modify fun g => { g with
     damageLog := g.damageLog ++ ds.map fun d => (d.src, d.to, d.n, d.combat) }
-  for (o, n) in minus do putCounters [o] .m1m1 n
+  -- the source's controller puts them there (120.3d)
+  for (p, o, n) in minus do putCounters p [o] .m1m1 n
   notice e facts
   for d in ds do
     if (e.chars d.src).hasKeyword .lifelink then

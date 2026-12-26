@@ -346,7 +346,7 @@ def beginStep : M Unit := do
     for o in e.visible .battlefield do
       let c := e.chars o
       if c.controller == p && c.hasSubtype (.enchantment .saga) && c.finalChapter > 0 then
-        putCounters [o] .lore 1
+        putCounters p [o] .lore 1
     let rads := getCount (g.player p).counters .rad
     if rads > 0 then
       inherent p (.mill .you (.playerCounters .rad .you) >>
@@ -511,7 +511,7 @@ def perform (p : PlayerId) : Action → M Unit
     modify fun g => { g with clock := g.clock + 1 }
     -- megamorph is written as morph with `n := 1`
     if ((← get).env.chars o).keywords.any fun k => k.kind == .morph && k.n == 1 && k.cost == cost then
-      putCounters [o] .p1p1 1
+      putCounters p [o] .p1p1 1
     notice e [.turnedFaceUp o]
   | .setAside o i => do
     let e := (← get).env

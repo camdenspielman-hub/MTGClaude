@@ -453,8 +453,8 @@ inductive Trigger where
   | draws (w : Who)
   | discards (w : Who) (f : Filter)
   | sacrifices (w : Who) (f : Filter)
-  /-- one or more counters are put on something matching `f` -/
-  | countersPut (k : Option CounterKind) (f : Filter)
+  /-- a player puts one or more counters on something matching `f` -/
+  | countersPut (w : Who) (k : Option CounterKind) (f : Filter)
   | lastCounterRemoved (k : CounterKind) (f : Filter)
   | taps (f : Filter)
   | untaps (f : Filter)

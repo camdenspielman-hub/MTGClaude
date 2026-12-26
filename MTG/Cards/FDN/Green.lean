@@ -105,6 +105,6 @@ defcard 234 "Vivien Reid" "{3}{G}{G}" "Legendary Planeswalker — Vivien" loyalt
 defcard 235 "Wary Thespian" "{1}{G}" "Creature — Cat Druid" 3/1 [
   whenever (.either (.enters .self) (.dies .self)) (.surveil 1)]
 defcard 236 "Wildwood Scourge" "{X}{G}" "Creature — Hydra" 0/0 [entersWith .x,
-  whenever (.countersPut (some .p1p1) (.mine &&& .other &&& ~~~(.tribe .hydra))) (grow me)]
+  whenever (.countersPut .each (some .p1p1) (.mine &&& .other &&& ~~~(.tribe .hydra))) (grow me)]
 
 end MTG.Cards

@@ -153,6 +153,9 @@ def ruleTests : List Test := [
   t "once each turn" [{ field := [c "Exemplar of Light", c "Hinterland Sanctifier"] ++ rainbow, hand := [c "Bear Cub", c "Swab Goblin"] }, {}]
     [[.cast "Bear Cub", .resolve, .cast "Swab Goblin"]]
     fun r => [("two counters", r.counters "Exemplar of Light" .p1p1 == 2), ("one card", r.handSize 0 == 1)],
+  t "counters put by someone else" [{ field := [c "Exemplar of Light"] }, { field := rainbow, hand := [c "Fleeting Flight"] }]
+    [[], [.cast "Fleeting Flight", .pick ["Exemplar of Light"]]]
+    fun r => [("a counter", r.counters "Exemplar of Light" .p1p1 == 1), ("no card", r.handSize 0 == 0)],
   -- 614: replacement effects
   t "Doubling Season" [{ field := [c "Doubling Season"] ++ rainbow, hand := [c "Dragon Fodder", c "Mossborn Hydra"] }, {}]
     [[.cast "Dragon Fodder", .resolve, .cast "Mossborn Hydra"]]

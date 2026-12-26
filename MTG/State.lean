@@ -311,7 +311,7 @@ inductive Fact where
   | drew (p : PlayerId) (o : ObjId)
   | discarded (p : PlayerId) (old new : ObjId)
   | sacrificed (p : PlayerId) (old new : ObjId)
-  | countersPut (o : ObjId) (k : CounterKind) (before n : Nat)
+  | countersPut (p : PlayerId) (o : ObjId) (k : CounterKind) (before n : Nat)
   | countersRemoved (o : ObjId) (k : CounterKind) (n left : Nat)
   | tapped (o : ObjId)
   | untapped (o : ObjId)

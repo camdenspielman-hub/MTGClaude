@@ -445,10 +445,10 @@ def payOther (who : PlayerId) (c : Ctx) (cost : Cost) : M (List ObjId) := do
     return []
   | .putCounters k n =>
     require ob.live "this is gone"
-    putCounters [me] k n
+    putCounters who [me] k n
     return []
   | .loyalty n =>
-    if n ≥ 0 then putCounters [me] .loyalty n.toNat
+    if n ≥ 0 then putCounters who [me] .loyalty n.toNat
     else
       require ((ob.counter .loyalty : Int) ≥ -n) "not enough loyalty"
       let _ ← removeCounters me .loyalty (-n).toNat
@@ -500,7 +500,7 @@ def payOther (who : PlayerId) (c : Ctx) (cost : Cost) : M (List ObjId) := do
     return os
   | .putCountersOnOne k n f =>
     let os ← pickFrom (mine.filter (e.sat f)) 1 "put counters on"
-    putCounters os k n
+    putCounters who os k n
     return os
   | .behold f =>
     pickFrom (mine ++ ((e.g.player who).hand.filter (· != me)) |>.filter (e.sat f)) 1 "behold"

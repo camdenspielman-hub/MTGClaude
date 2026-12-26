@@ -475,7 +475,7 @@ rule	class	declarations or note
 122.4	gap	"can't have more than N counters" and "when the Nth counter"
 122.5	cited	MTG.removeCounters
 122.6	cited	MTG.replaceEntering MTG.putCounters
-122.6a	cited	MTG.replaceEntering
+122.6a	cited	MTG.replaceEntering MTG.putCounters
 122.7	gap	"can't have more than N counters" and "when the Nth counter"
 122.8	cited	MTG.putCounters
 122.9	impl	last known counters are kept with the old object
@@ -1069,7 +1069,7 @@ rule	class	declarations or note
 603.2	cited	MTG.Trigger MTG.EventInfo MTG.Pending MTG.Trigger.matches MTG.notice
 603.2a	cited	MTG.notice
 603.2b	impl	`Triggered.perTurn` and `Trigger.either`
-603.2c	cited	MTG.Trigger.matches MTG.notice
+603.2c	cited	MTG.Trigger.matches MTG.Trigger.group MTG.notice
 603.2d	cited	MTG.notice
 603.2e	cited	MTG.Trigger.matches
 603.2f	cited	MTG.Env.triggers

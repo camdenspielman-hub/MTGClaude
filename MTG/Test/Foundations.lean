@@ -292,6 +292,11 @@ def redTests : List Test := [
     [[.cast "Moment of Triumph", .pick ["Giant Cindermaw"]]] fun r => [("resolved", r.pt "Giant Cindermaw" == some (6, 5)), ("no life", r.life 0 == 20)] ]
 
 def greenTests : List Test := [
+  t "Quilled Greatwurm tramples: one trigger for all the damage"
+    [{ field := [c "Quilled Greatwurm", bear "Watcher" 1 1 [whenever (.countersPut .each none .mine) (.gainLife .you 1)]] },
+     { field := [c "Bear Cub"] }]
+    [[.attack ["Quilled Greatwurm"], .num 5, .wait .endCombat], [.block [("Bear Cub", "Quilled Greatwurm")]]]
+    fun r => [("seven counters", r.counters "Quilled Greatwurm" .p1p1 == 7), ("at once", r.life 0 == 21), ("trampled", r.life 1 == 15)],
   tt "Quilled Greatwurm from the graveyard" [{ field := c "Bear Cub" :: rainbow, graveyard := [c "Quilled Greatwurm"] }, {}] (withCounters "Bear Cub" .p1p1 7)
     [[.cast "Quilled Greatwurm"]] fun r => [("cast", onField r "Quilled Greatwurm" == 1), ("six removed", r.counters "Bear Cub" .p1p1 == 1)],
   t "Quilled Greatwurm grows creatures" [{ field := [c "Quilled Greatwurm"] }, {}] [[.attack ["Quilled Greatwurm"], .wait .endCombat]]

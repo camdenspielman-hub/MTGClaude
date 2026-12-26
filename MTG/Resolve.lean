@@ -673,7 +673,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
   | .putCounters s k n => do
     let e := (← get).env.withCtx c
     let os := e.acting s
-    putCounters os k (e.nat n)
+    putCounters c.you os k (e.nat n)
     return { c with it := os, num := if os.isEmpty then 0 else e.nat n }
   | .removeCounters s k n => do
     let e := (← get).env.withCtx c
@@ -686,11 +686,11 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     let os := (g.env.withCtx c).acting s
     for o in os do
       for (k', n) in (g.obj o).counters do
-        if k.isNone || k == some k' then putCounters [o] k' n
+        if k.isNone || k == some k' then putCounters c.you [o] k' n
     return { c with it := os }
   | .distributeCounters slot k => do
     for (t, n) in (c.targets.getD slot []).zip (c.division.getD slot []) do
-      if let .object o := t then putCounters [o] k n
+      if let .object o := t then putCounters c.you [o] k n
     return c
   | .playerCounters w k n => do
     let e := (← get).env.withCtx c
@@ -705,7 +705,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
         ps.map fun p => (Choice.player p, Target.player p)) 0 (perms.length + ps.length)
     for t in picked do
       match t with
-      | .object o => for (k, _) in (e.g.obj o).counters do putCounters [o] k 1
+      | .object o => for (k, _) in (e.g.obj o).counters do putCounters c.you [o] k 1
       | .player p => for (k, _) in (e.g.player p).counters do putPlayerCounters p k 1
     return { c with num := picked.length }
   | .tap s => do
@@ -1042,7 +1042,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     let os ← choose c.you (.choose c.source) (mine.map fun o => (.object o, o)) 0 mine.length
     for o in os do
       let more ← choose c.you (.choose c.source) [(.label "add", true), (.label "remove", false)] 1 1
-      if more.headD true then putCounters [o] time 1 else let _ ← removeCounters o time 1
+      if more.headD true then putCounters c.you [o] time 1 else let _ ← removeCounters o time 1
     return { c with it := os }
   | .flipCoin won lost => do
     let heads := (← ask (.random 1)).val == 1

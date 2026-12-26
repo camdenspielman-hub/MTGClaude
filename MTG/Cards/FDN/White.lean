@@ -29,7 +29,7 @@ defcard 10 "Divine Resilience" "{W}" "Instant" [.kicker (mana! "{2}{W}"),
   spell (gain T [.has .indestructible]) [tgt .mine (.ite .kicked 0 1) (.ite .kicked anyNumber 1)]]
 defcard 11 "Exemplar of Light" "{2}{W}{W}" "Creature — Angel" 3/3 [.flying,
   whenever (.gainsLife .you) (grow me),
-  whenever (.countersPut (some .p1p1) .self) (.draw .you 1) (perTurn := some 1)]
+  whenever (.countersPut .you (some .p1p1) .self) (.draw .you 1) (perTurn := some 1)]
 defcard 12 "Felidar Savior" "{3}{W}" "Creature — Cat Beast" 2/3 [.lifelink,
   etb (grow T) [upTo 2 (.mine &&& .other)]]
 defcard 13 "Fleeting Flight" "{W}" "Instant" [
