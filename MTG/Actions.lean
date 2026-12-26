@@ -268,7 +268,7 @@ def blight (n : Amount) : Effect :=
     .deed .blight .self (some .it)
 /-- "You may blight `n`" as a cost. -/
 @[cr "701.68b"]
-def blightCost (n : Nat) : Cost := .blight n
+def blightCost (n : Amount) : Cost := .blight n
 
 @[cr "701.70a"]
 def recruit : Effect := .draw .you 1 >> .discard .you 1 >>

@@ -30,7 +30,8 @@ def Env.canTarget (e : Env) (src about : ObjId) (spec : TargetSpec) (t : Target)
       let onField := ob.zone == .battlefield
       let hexed := c.controller != who && c.keywords.any fun k =>
         k.kind == .hexproof && (e.ofObj o).sat k.quality about
-      ob.live && !ob.phasedOut && ob.zone == spec.zone && o != src && e.sat f o &&
+      ob.live && !ob.phasedOut && (ob.zone == spec.zone || spec.orSpell && ob.zone == .stack) && o != src &&
+        e.sat f o &&
         !(onField && (hexed || c.hasKeyword .shroud || e.protectedFrom t about))
   | .player p =>
     match spec.players with
@@ -43,7 +44,8 @@ def Env.canTarget (e : Env) (src about : ObjId) (spec : TargetSpec) (t : Target)
 
 def Env.legalTargets (e : Env) (src about : ObjId) (spec : TargetSpec) : List Target :=
   (if spec.players.isSome then e.g.apnap.map Target.player else []) ++
-  (if spec.filter.isSome then (e.visible spec.zone).map Target.object else [])
+  (if spec.filter.isSome then (e.visible spec.zone ++ if spec.orSpell then e.g.stack else []).map Target.object
+    else [])
   |>.filter (e.canTarget src about spec)
 
 /-- Would adding `t` to the targets already chosen break a condition on the group? -/
@@ -55,7 +57,14 @@ def Env.compatible (e : Env) (spec : TargetSpec) (chosen : List Target) (t : Tar
     | _, _ => true) &&
   (!spec.singleOwner || chosen.all fun a => match a, t with
     | .object a, .object b => (e.g.obj a).owner == (e.g.obj b).owner
+    | _, _ => true) &&
+  (!spec.sharingType || chosen.all fun a => match a, t with
+    | .object a, .object b => (e.chars a).sharesCreatureType (e.chars b)
     | _, _ => true)
+
+/-- Do the targets have to go together in some way? -/
+def TargetSpec.grouped (spec : TargetSpec) : Bool :=
+  spec.differentControllers || spec.singleOwner || spec.sharingType
 
 /-- Who makes a choice that the text gives to somebody else.  If several players could, the controller
 says who does. -/
@@ -78,12 +87,12 @@ def chooseTargets (src about : ObjId) (slot : Nat) (spec : TargetSpec) (c : Ctx)
   if opts.length < lo then return none
   let ask (opts : List Target) (lo hi : Nat) :=
     choose by_ (.target src slot) (opts.map fun t => (t.choice, t)) lo hi
-  if !spec.differentControllers && !spec.singleOwner then
-    return some (← ask opts lo hi)
-  -- pick one at a time, so that each choice respects the earlier ones
+  if !spec.grouped then return some (← ask opts lo hi)
+  -- pick one at a time, so that each choice respects the earlier ones and leaves enough for the next
   let mut chosen : List Target := []
   for i in List.range (min hi opts.length) do
-    let rest := opts.filter (e.compatible spec chosen)
+    let rest := opts.filter fun t => e.compatible spec chosen t &&
+      (i + 1 ≥ lo || opts.any (e.compatible spec (chosen ++ [t])))
     let more ← ask rest (if i < lo then 1 else 0) 1
     if more.isEmpty then break
     chosen := chosen ++ more
@@ -124,7 +133,9 @@ assumed to exist. -/
 def Env.modeFeasible (e : Env) (src about : ObjId) (m : Mode) : Bool :=
   e.cond m.cond && m.targets.all fun spec =>
     let lo := e.nat spec.lo
-    lo == 0 || (e.legalTargets src about spec).length ≥ lo ||
+    let legal := e.legalTargets src about spec
+    lo == 0 || legal.length ≥ lo && (!spec.grouped || lo == 1 ||
+        legal.any fun t => legal.any (e.compatible spec [t])) ||
       (spec.filter.map (·.asksAbout fun | .attachedTo (.target _) => true | _ => false)).getD false
 
 /-- Choose modes (601.2b, 700.2).  `none` if not enough modes can be chosen. -/
@@ -173,7 +184,7 @@ def chooseModes (src about : ObjId) (key : AbilityKey) (b : Body) (c : Ctx) : M 
 
 def Effect.touchesLibrary : Effect → Bool
   | .draw .. | .mill .. | .scry .. | .surveil .. | .dig .. | .digKeepTop .. | .revealUntil ..
-  | .piles .. | .search .. | .searchToTop .. | .shuffle .. | .shuffleGraveyardIntoLibrary ..
+  | .piles .. | .search .. | .find .. | .turnOver .. | .searchToTop .. | .shuffle .. | .shuffleGraveyardIntoLibrary ..
   | .exileTop .. | .toLibrary .. | .exileUntilCheaper .. | .clash .. => true
   | _ => false
 
@@ -549,14 +560,27 @@ def payOther (who : PlayerId) (c : Ctx) (cost : Cost) : M (List ObjId) := do
     putCounters who os k n
     return os
   | .blight n =>
+    let n := e.nat n
     let os ← pickFrom (mine.filter fun o => (e.chars o).isCreature) 1 "blight"
     let before := (← get).env
     putCounters who os .m1m1 n
     notice before [.did .blight who (some me) os.head? n []]
     return os
-  | .behold f =>
-    let os ← pickFrom (mine ++ ((e.g.player who).hand.filter (· != me)) |>.filter (e.sat f)) 1 "behold"
+  | .behold f n exile =>
+    let os ← pickFrom (mine ++ ((e.g.player who).hand.filter (· != me)) |>.filter (e.sat f)) n "behold"
     -- a card chosen from hand is revealed
+    modify fun g => g.learn (List.range g.numPlayers) os
+    if exile then
+      let _ ← moveAll (os.map fun o => { obj := o, dest := .exile, exiledBy := some me })
+    return os
+  | .beholdKin n =>
+    let kin := (mine ++ (e.g.player who).hand.filter (· != me)).filter fun o => (e.chars o).isCreature
+    let of (t : CreatureType) := kin.filter fun o => (e.chars o).hasSubtype (.creature t)
+    let some t ← chooseOne who .asEnters
+        ((CreatureType.table.filter fun (_, t) => (of t).length ≥ n).map fun (_, t) => (.creatureType t, t))
+      | illegal "can't pay: behold"
+    ({ type := some t } : Chosen).store me
+    let os ← pickFrom (of t) n "behold"
     modify fun g => g.learn (List.range g.numPlayers) os
     return os
   | .exertSelf =>
@@ -739,9 +763,12 @@ def Env.ownWays (e : Env) (p : PlayerId) (o : ObjId) (by_ : Permission) : List P
         cost := if q.cost matches .normal then by_.cost else q.cost
         tag := if q.tag == "" then by_.tag else q.tag
         additional := by_.additional ++ q.additional, anyMana := by_.anyMana || q.anyMana
-        oncePerType := by_.oncePerType, topOnly := by_.topOnly, exileAfter := by_.exileAfter
+        oncePerType := by_.oncePerType, oncePerTurn := by_.oncePerTurn, topOnly := by_.topOnly, exileAfter := by_.exileAfter
         asFlash := by_.asFlash || q.asFlash, sorcerySpeed := by_.sorcerySpeed || q.sorcerySpeed }
     | _ => none
+
+/-- The use of a permission that can be used only once each turn is counted under this key. -/
+def onceKey (source : ObjId) : AbilityKey := { obj := source, index := 996 }
 
 /-- Every permission that currently lets `p` play the card `o`, normal or unusual.  The position in
 this list identifies the way the card is played. -/
@@ -773,6 +800,7 @@ def Env.permissions (e : Env) (p : PlayerId) (o : ObjId) : List Permission :=
       && ec.cond q.cond && (!q.topOnly || (e.g.player ob.owner).library.head? == some o)
       && (!q.oncePerType || (e.chars o).types.any fun t =>
             t.isPermanent && !e.g.typesPlayed.contains (c.source, t))
+      && (!q.oncePerTurn || getCount e.g.uses (onceKey c.source) == 0)
   -- an effect that lets a player cast a card leaves them the choice between its faces
   let bothFaces (c : Ctx) (q : Permission) (needFilter : Bool) : List Permission :=
     let other := twoWays && c.source != o && !q.back && !q.frontOnly && !(q.cost matches .alternative _)
@@ -796,6 +824,14 @@ def Env.permissions (e : Env) (p : PlayerId) (o : ObjId) : List Permission :=
 def Env.onceSource (e : Env) (o : ObjId) : Option ObjId :=
   (e.g.statics e.v).findSome? fun (_, c, s) => match s with
     | .permission q => if q.oncePerType && q.zone == (e.g.obj o).zone then some c.source else none
+    | _ => none
+
+/-- The source of the once-per-turn permission with which `p` can play this card. -/
+def Env.oncePerTurnSource (e : Env) (p : PlayerId) (o : ObjId) : Option ObjId :=
+  (e.g.statics e.v).findSome? fun (_, c, s) => match s with
+    | .permission q =>
+      if q.oncePerTurn && c.you == p && q.zone == (e.g.obj o).zone && (e.withCtx c).sat q.filter o &&
+        getCount e.g.uses (onceKey c.source) == 0 then some c.source else none
     | _ => none
 
 @[cr "305.2" "305.2a" "305.2b" "305.3" "116.2a"]
@@ -968,6 +1004,9 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
           (c.types.filter fun t => t.isPermanent && !e₀.g.typesPlayed.contains (src, t)).map fun t =>
             (.label (reprStr t), t) | illegal "no type left"
       modify fun g => { g with typesPlayed := g.typesPlayed ++ [(src, t)] }
+  if q.oncePerTurn then
+    if let some src := e₀.oncePerTurnSource who card then
+      modify fun g => { g with uses := addCount g.uses (onceKey src) 1 }
   -- (a) the card moves to the stack
   let (g', s) := (← get).move e₀.v { obj := card, dest := .stack, under := some who, back := q.back
                                      faceDown := q.faceDown, cause := .cast }
@@ -1031,12 +1070,15 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
   for a in e.abilities s do
     if let .static (.perExtraMode cs) .. := a.ability then
       for _ in List.range (modes.length - 1) do costs := costs ++ cs
-  let hasX := costs.any fun | .mana m => m.hasX | .life .x => true | _ => false
-  if hasX then info := { info with x := ← number who (.valueOfX s) 0 99 }
+  let hasX := costs.any fun | .mana m => m.hasX | .life .x | .blight .x => true | _ => false
+  let most := (e.abilities s).foldl (init := 99) fun m a => match a.ability with
+    | .static (.xAtMost n) cond _ => if (e.ofObj s).cond cond then min m ((e.ofObj s).nat n) else m
+    | _ => m
+  if hasX then info := { info with x := ← number who (.valueOfX s) 0 most }
   setInfo info
   let (plain, life) ← proposeCosts who (ctx info) costs
   costs := plain
-  info := { info with beheld := costs.any (· matches .behold _) }
+  info := { info with beheld := costs.any (· matches .behold .. | .beholdKin _) }
   setInfo info
   -- (c), (d) targets and divisions
   let mut chosen : List ModeChoice := []
@@ -1293,7 +1335,7 @@ def copyOnStack (who : PlayerId) (s : ObjId) (n : Nat) : M (List ObjId) := do
     let (g, id) := (← get).newObj fun id =>
       { id, kind := if ob.kind == .ability then .ability else .copy
         owner := who, controller := who, zone := .stack, card := ob.card, back := ob.back
-        copyOf := ob.copyOf, faceDown := ob.faceDown
+        copyOf := ob.copyOf, faceDown := ob.faceDown, chosenType := ob.chosenType
         cast := { ob.cast with wasCast := false, exileAfter := false }
         text := ob.text.map fun t => { t with ctx := { t.ctx with you := who } } }
     set g

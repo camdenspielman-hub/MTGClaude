@@ -41,7 +41,7 @@ def Mod.layer (cda : Bool) : Mod → Layer
   | .cantHave _ => .forbid
   | .keep _ => .rules
   | .addTypes _ | .setTypes _ | .removeTypes _ | .addSupertypes _ | .removeSupertypes _ | .addSubtypes _
-  | .setSubtypes _ | .allCreatureTypes | .addChosenType | .setLandType _ => .types
+  | .setSubtypes _ | .allCreatureTypes | .addChosenType | .loseCreatureTypes | .setLandType _ => .types
   | .setColors _ | .addColors _ | .isChosenColor => .colors
   | .addAbility _ | .loseAllAbilities | .loseKeyword _ | .flashbackForManaCost => .abilities
   | .setPT _ _ => if cda then .ptDefine else .ptSet
@@ -136,6 +136,9 @@ def Mod.apply (e : Env) (src : ObjId) (tag : Nat) (o : ObjId) (c : Chars) : Mod 
   | .addSubtypes ts => { c with subtypes := c.subtypes ++ ts.filter (!c.subtypes.contains ·) }
   | .setSubtypes ts => replaceSubtypes c ts
   | .allCreatureTypes => { c with everyCreatureType := true }
+  | .loseCreatureTypes => { c with
+      subtypes := c.subtypes.filter fun | .creature _ => false | _ => true
+      everyCreatureType := false }
   | .addChosenType => match (e.g.obj src).chosenType with
     | some t => { c with subtypes := c.subtypes ++ [.creature t] }
     | none => c
@@ -263,9 +266,9 @@ private def isStat : Stat → Bool
 mutual
 /-- Does this text ask for a power or toughness? -/
 def Amount.readsPT : Amount → Bool
-  | .count s | .differentManaValues s | .differentNames s => s.readsPT
+  | .count s | .differentManaValues s | .differentNames s | .colorsOf s => s.readsPT
   | .greatest s _ | .least s _ | .total s _ | .stat s _ => isStat s
-  | .add a b | .sub a b | .mul a b => a.readsPT || b.readsPT
+  | .add a b | .sub a b | .mul a b | .difference a b => a.readsPT || b.readsPT
   | .half _ a => a.readsPT
   | .ite c a b => c.readsPT || a.readsPT || b.readsPT
   | _ => false
@@ -295,10 +298,18 @@ def Static.mods? : Static → Option (List Mod)
 
 namespace Game
 
-/-- Zones whose objects are included in the view.  Libraries are left out: nothing can see them, and
-cards there are described by their printed characteristics. -/
+/-- Has this object an ability that defines its characteristics wherever it is (604.3)? -/
+def _root_.MTG.Obj.definesItself (o : Obj) : Bool := o.card.front.abilities.any fun
+  | .keyword k => k.kind == .changeling || k.kind == .devoid
+  | .static (.defines _) .. => true
+  | _ => false
+
+/-- Zones whose objects are included in the view.  Most cards in libraries and outside the game are left out,
+because nothing changes their printed characteristics. -/
+@[cr "604.3" "604.3a"]
 def viewScope (g : Game) : List ObjId :=
-  g.battlefield ++ g.stack ++ g.command ++ g.exile ++ g.zone .graveyard ++ g.zone .hand
+  g.battlefield ++ g.stack ++ g.command ++ g.exile ++ g.zone .graveyard ++ g.zone .hand ++
+    g.players.toList.flatMap fun p => (p.library ++ p.outside).filter fun o => (g.obj o).definesItself
 
 def startView (g : Game) : View :=
   let copies := g.copying
@@ -319,7 +330,7 @@ def statics (g : Game) (v : View) : List (AbilityInst × Ctx × Static) :=
     (c.allAbilities o).filterMap fun a => match a.ability with
       | .static s cond zones =>
         let ctx := ctxFor g c.controller o a.granter
-        if zones.contains ob.zone && ({ g, v, c := ctx } : Env).cond cond then some (a, ctx, s)
+        if (zones.contains ob.zone || s matches .defines _) && ({ g, v, c := ctx } : Env).cond cond then some (a, ctx, s)
         else none
       | _ => none
 

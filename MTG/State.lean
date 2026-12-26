@@ -78,6 +78,8 @@ structure EventInfo where
   player : Option PlayerId := none
   amount : Int := 0
   others : List ObjId := []
+  /-- the types of mana that a permanent tapped for mana produced -/
+  mana : List ManaType := []
   deriving Repr, BEq, Inhabited
 
 /-- Everything needed to interpret the words of one spell or ability. -/
@@ -199,6 +201,8 @@ structure Obj where
   attachedTo : Option Target := none
   /-- the turn it entered this zone -/
   arrivedTurn : Nat := 0
+  /-- the zone it was in before that -/
+  cameFrom : Option ZoneKind := none
   /-- it hasn't been under its controller's control continuously since their most recent turn began -/
   sick : Bool := true
   /-- who controlled it when that was last checked; a change makes it "summoning sick" again -/
@@ -320,6 +324,8 @@ structure TurnStats where
   crimes : Nat := 0
   manaOnSpells : Nat := 0
   lostToRadiation : Nat := 0
+  tokensCreated : Nat := 0
+  countersOnCreatures : Nat := 0
   deriving Repr, BEq, Inhabited, DecidableEq
 
 @[cr "102.1" "119.1" "402.1" "106.4" "702.124d"]
@@ -423,8 +429,8 @@ inductive Fact where
   | crime (p : PlayerId)
   /-- the mana this player has spent on spells this turn went from `before` to `after` -/
   | spentOnSpells (p : PlayerId) (before after : Nat)
-  /-- a permanent's mana ability with {T} in its cost has resolved and made this much mana -/
-  | tappedForMana (p : PlayerId) (o : ObjId) (n : Nat)
+  /-- a permanent's mana ability with {T} in its cost has resolved and made this mana -/
+  | tappedForMana (p : PlayerId) (o : ObjId) (ms : List ManaType)
   /-- a player did something named, with an object, to an object, together with others -/
   | did (d : Deed) (p : PlayerId) (what to : Option ObjId) (n : Int) (others : List ObjId)
   | dayNight (night : Bool)
@@ -505,6 +511,14 @@ structure DeedRecord where
   to : Option ObjId := none
   deriving Repr, BEq, Inhabited, DecidableEq
 
+/-- A creature that was declared as an attacker this turn, as it was then. -/
+structure AttackRecord where
+  who : PlayerId
+  obj : ObjId
+  subtypes : List Subtype := []
+  everyCreatureType : Bool := false
+  deriving Repr, BEq, Inhabited, DecidableEq
+
 /-- Something that happens to the whole game. -/
 inductive Request where
   | restart (without : List ObjId) (c : Ctx) (e : Effect)
@@ -550,6 +564,8 @@ structure Snapshot where
   numbers : List Int
   /-- how often things have happened this turn -/
   tallies : List Int
+  /-- tallies that matter only if some text reads them -/
+  special : List (TurnStat × Int) := []
   deriving BEq, Inhabited
 
 structure Game where
@@ -588,6 +604,10 @@ structure Game where
   history : List Step := []
   /-- what the rules have a name for that was done this turn -/
   deeds : List DeedRecord := []
+  /-- creatures that have entered the battlefield this turn, and under whose control -/
+  arrivals : List (ObjId × PlayerId) := []
+  /-- creatures that have been declared as attackers this turn -/
+  attacks : List AttackRecord := []
   /-- abilities whose "do this only once each turn" has been done this turn (603.2h) -/
   acted : List AbilityKey := []
   /-- instructions that follow immediately, because of a replacement effect (615.5) -/

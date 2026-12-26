@@ -8,7 +8,7 @@ The document has 3183 numbered rules.  482 of them have nothing to compute and
 453 are about things outside the scope of this project (casual variants, deck
 construction, tournaments, nontraditional cards).  Of the remaining 2248:
 
-- 2244 (99.8%) are implemented: 1714 are cited by a declaration, 41 of those by a theorem
+- 2244 (99.8%) are implemented: 1716 are cited by a declaration, 41 of those by a theorem
 - 4 (0.2%) are implemented with a simplification
 - 0 (0.0%) are not implemented
 
@@ -32,11 +32,11 @@ scenarios in `MTG/Test` are the evidence for behavior, and the theorems for what
 | 3. Card Types | 64 | 45 | 0 | 0 | 37 | 18 | 164 |
 | 4. Zones | 39 | 23 | 0 | 0 | 9 | 7 | 78 |
 | 5. Turn Structure | 125 | 19 | 0 | 0 | 6 | 0 | 150 |
-| 6. Spells, Abilities, and Effects | 244 | 58 | 1 | 0 | 6 | 10 | 319 |
-| 7. Additional Rules | 867 | 250 | 3 | 0 | 54 | 369 | 1543 |
+| 6. Spells, Abilities, and Effects | 245 | 57 | 1 | 0 | 6 | 10 | 319 |
+| 7. Additional Rules | 868 | 249 | 3 | 0 | 54 | 369 | 1543 |
 | 8. Multiplayer Rules | 15 | 9 | 0 | 0 | 136 | 11 | 171 |
 | 9. Casual Variants | 13 | 1 | 0 | 0 | 110 | 8 | 132 |
-| **All** | 1714 | 530 | 4 | 0 | 453 | 482 | 3183 |
+| **All** | 1716 | 528 | 4 | 0 | 453 | 482 | 3183 |
 
 ## Not implemented
 

@@ -4,7 +4,7 @@
 Card text is data (MTG/Syntax.lean), so an effect that changes words in it has to visit every
 constructor.  This script reads the inductive types in Basic.lean and Syntax.lean and writes one
 function per type, `X.walk`, that rebuilds a value while handing every color word, subtype, mana
-symbol, kind of mana and token to a hook.
+symbol, kind of mana, number, statistic and token to a hook.
 
     python3 scripts/textchange.py            write the file
     python3 scripts/textchange.py --check    fail if the file is out of date
@@ -26,6 +26,7 @@ HOOKS = {
     "ManaType": "mana",
     "Nat": "number",
     "Int": "integer",
+    "TurnStat": "stat",
 }
 ALIASES = {"ManaCost": "List ManaSymbol", "PlayerId": "Nat", "ObjId": "Nat"}
 
@@ -245,6 +246,8 @@ structure Words (m : Type → Type) where
   mana : ManaType → m ManaType
   number : Nat → m Nat
   integer : Int → m Int
+  /-- something that is counted during a turn -/
+  stat : TurnStat → m TurnStat
   /-- a token that something creates, before and after its words were changed -/
   token : Face → Face → m Face
 

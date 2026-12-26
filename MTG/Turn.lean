@@ -274,7 +274,10 @@ def noteChanges : M Unit := do
       for o in e.g.battlefield do modify fun g => g.modifyObj o fun ob =>
         { ob with designations := ob.designations.filter (!sectors.contains ·) }
   modify fun g => { g with lasting := g.lasting.filter fun l =>
-    l.duration != .whileSourceRemains || (g.obj l.ctx.source).live }
+    match l.duration with
+    | .whileSourceRemains => (g.obj l.ctx.source).live
+    | .whileYouControlSource => (g.obj l.ctx.source).live && e.controller l.ctx.source == l.ctx.you
+    | _ => true }
   -- creatures stop being paired if either isn't a creature you control any more (702.95e)
   for o in e.g.battlefield do
     if let some x := (e.g.obj o).pairedWith then
@@ -429,6 +432,8 @@ def beginStep : M Unit := do
     manaAct.follow
     go
   | .endStep =>
+    modify fun g => { g with lasting := g.lasting.filter fun l =>
+      !(l.duration == .untilYourNextEndStep && l.ctx.you == p) }
     announce .endStep
     if g.monarch == some p then inherent p (.draw .you 1)
     go
@@ -475,7 +480,7 @@ def nextTurn (g : Game) : Game :=
     lastTurnSpells := spells, control
     active := p, turn := g.turn + 1, step := .untap, upcoming := turnSteps
     stage := .stepBegins, combat := {}, damageLog := [], creaturesDied := 0, permanentsDied := 0
-    uses := [], deeds := [], acted := [], history := [], ignoring := []
+    uses := [], deeds := [], arrivals := [], attacks := [], acted := [], history := [], ignoring := []
     resolutions := [], typesPlayed := [], endingTurn := false
     players := g.players.map fun q => { q with stats := {} }
     objs := g.objs.map fun ob =>

@@ -132,7 +132,6 @@ impl	"enchanted creature" is looked up in the position before it left	603.6e
 impl	delayed triggers keep the context of whatever created them	603.7h
 impl	`Trigger.losesGame` looks back in time	603.9 603.10f
 out	Planechase	603.10g
-impl	`Static.defines` is used for characteristic-defining abilities only	604.3a
 impl	`Static.modifyAttached`	604.4
 impl	`Game.statics` looks only at objects that are where they function	604.7
 impl	`Activated.isMana` rejects targets, and spells are never mana abilities	605.5a 605.5b
@@ -223,7 +222,7 @@ info	how turn-based and state-based actions work	703.1 703.1a 703.2 703.3 703.4 
 out	casual variants and Attractions	703.4e 703.4g 703.4h 704.6a 704.6b 704.6e 704.6f 706.7
 info	dice and result tables	706.1b 706.3b 707.1
 impl	`Effect.rollDie` gives the number to an effect, which may be a table of conditions	706.3
-impl	a copy takes `Obj.toCopy` when it's made: the printed values, or those of an earlier copy effect	707.2a 707.2b 707.6 707.7 707.8 707.8a
+impl	a copy takes `Obj.toCopy` when it's made: the printed values, or those of an earlier copy effect	707.2a 707.2b 707.6 707.7 707.8
 info	names in text track the object	707.11
 info	keeping face-down cards apart, and showing them	708.1 708.6 708.12
 impl	`EnterHow.faceDown`; being face down comes after copy effects	708.3 708.10

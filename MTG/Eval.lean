@@ -22,6 +22,16 @@ def hasSubtype (c : Chars) (s : Subtype) : Bool :=
     | .creature _ => c.everyCreatureType && (c.hasType .creature || c.hasType .kindred)
     | _ => false
 
+/-- Two objects share a creature type if at least one is a creature type of both.  An object without any
+creature types shares none, not even with one that has them all. -/
+@[cr "205.3m" "702.73a"]
+def sharesCreatureType (a b : Chars) : Bool :=
+  let own (c : Chars) := c.subtypes.filter fun | .creature _ => true | _ => false
+  let every (c : Chars) := c.everyCreatureType && (c.hasType .creature || c.hasType .kindred)
+  if every a then every b || !(own b).isEmpty
+  else if every b then !(own a).isEmpty
+  else (own a).any (own b).contains
+
 def keywords (c : Chars) : List Keyword :=
   c.abilities.filterMap fun a => match a.ability with | .keyword k => some k | _ => none
 
@@ -189,6 +199,12 @@ def readStat (e : Env) (s : Stat) (o : ObjId) : Option Int :=
   | .baseToughness => (e.chars o).baseToughness
   | .manaValue => some (e.manaValue o)
   | .loyalty => some (e.loyaltyOf o)
+  | .powerAndToughness => match (e.chars o).power, (e.chars o).toughness with
+    | some p, some t => some (p + t)
+    | _, _ => none
+  | .toughnessMinusPower => match (e.chars o).power, (e.chars o).toughness with
+    | some p, some t => some (t - p)
+    | _, _ => none
 
 def readTurnStat (s : TurnStats) : TurnStat → Nat
   | .lifeGained => s.lifeGained
@@ -204,6 +220,8 @@ def readTurnStat (s : TurnStats) : TurnStat → Nat
   | .crimes => s.crimes
   | .manaOnSpells => s.manaOnSpells
   | .lostToRadiation => s.lostToRadiation
+  | .tokensCreated => s.tokensCreated
+  | .countersOnCreatures => s.countersOnCreatures
 
 /-- Objects in a zone that effects can see; phased-out permanents are treated as though they don't
 exist (702.26d). -/
@@ -237,7 +255,9 @@ def amount (e : Env) : Amount → Int
   | .differentNames s => ((e.select s).foldl (init := ([] : List Chars)) fun seen o =>
       let c := e.chars o
       if c.names.isEmpty || seen.any c.sameName then seen else c :: seen).length
-  | .greatest st s => ((e.select s).filterMap (e.readStat st)).foldl max 0
+  | .greatest st s => match (e.select s).filterMap (e.readStat st) with
+    | [] => 0
+    | n :: ns => ns.foldl max n
   | .least st s => match (e.select s).filterMap (e.readStat st) with
     | [] => 0
     | n :: ns => ns.foldl min n
@@ -245,8 +265,12 @@ def amount (e : Env) : Amount → Int
   | .stat st r => ((e.refs r).filterMap (e.readStat st)).headD 0
   | .counters k r => (e.refs r).foldl (fun n o => n + (e.g.obj o).counter k) 0
   | .playerCounters k w => (e.players w).foldl (fun n p => n + getCount (e.g.player p).counters k) 0
-  | .colorsOf r => ((e.refs r).map fun o => (e.chars o).colors.length).headD 0
+  | .allCounters r => (e.refs r).foldl (fun n o => n + ((e.g.obj o).counters.map (·.2)).sum) 0
+  | .colorsOf s =>
+    let os := e.select s
+    (Color.all.filter fun k => os.any fun o => (e.chars o).colors.contains k).length
   | .manaSpent => e.c.cast.manaSpent.length
+  | .manaSpentOf t => e.c.cast.manaSpent.count t
   | .spellsBefore r => ((e.refs r).map fun o => (e.g.obj o).cast.earlier).headD 0
   | .colorsSpent => (e.c.cast.manaSpent.eraseDups.filter (· != .colorless)).length
   | .life w => (e.players w).foldl (fun n p => n + (e.g.player p).life) 0
@@ -275,6 +299,10 @@ def amount (e : Env) : Amount → Int
       (e.chars o).isLand && ps.contains (e.controller o)
     (basicLandTypes.filter fun t => lands.any fun o => (e.chars o).hasSubtype t).length
   | .deeds d w => (e.g.deeds.filter fun r => r.deed == d && (e.players w).contains r.who).length
+  | .creaturesEntered w another =>
+    (e.g.arrivals.filter fun (o, p) => (e.players w).contains p && !(another && o == e.c.source)).length
+  | .attackedWith w t => (e.g.attacks.filter fun a => (e.players w).contains a.who &&
+      (a.everyCreatureType || a.subtypes.contains (.creature t))).length
   | .notedNumber r => ((e.refs r).filterMap fun o => (e.g.obj o).noted).headD 0
   | .storedRolls r matching =>
     let rolls := ((e.refs r).flatMap fun o => (e.g.obj o).stored).map (·.2)
@@ -286,6 +314,7 @@ def amount (e : Env) : Amount → Int
   | .add a b => e.amount a + e.amount b
   | .sub a b => e.amount a - e.amount b
   | .mul a b => e.amount a * e.amount b
+  | .difference a b => ((e.amount a - e.amount b).natAbs : Nat)
   | .half up a => if up then (e.amount a + 1) / 2 else e.amount a / 2
   | .ite c a b => if e.cond c then e.amount a else e.amount b
 
@@ -330,14 +359,10 @@ def cond (e : Env) : Cond → Bool
   | .chosenWord w => (e.g.obj e.c.source).chosenWord == some w
   | .attackingPlayer => e.g.combat.attackers.any fun a =>
       a.obj == e.c.source && (a.defender matches .player _)
-  | .prowling =>
-    let mine := e.chars e.c.source
-    e.g.damageLog.any fun d => d.combat && (d.to matches .player _) && d.controller == e.c.you &&
-      ((d.everyCreatureType && mine.subtypes.any fun | .creature _ => true | _ => false) ||
-        mine.everyCreatureType && d.subtypes.any (fun | .creature _ => true | _ => false) ||
-        mine.subtypes.any fun
-          | .creature t => d.subtypes.contains (.creature t)
-          | _ => false)
+  | .prowling => e.g.damageLog.any fun d =>
+      d.combat && (d.to matches .player _) && d.controller == e.c.you &&
+        (e.chars e.c.source).sharesCreatureType
+          { types := [.creature], subtypes := d.subtypes, everyCreatureType := d.everyCreatureType }
   | .freerunning => e.g.damageLog.any fun d => d.combat && (d.to matches .player _) &&
       d.controller == e.c.you && (d.commander || d.everyCreatureType ||
         d.subtypes.contains (.creature .assassin))
@@ -391,11 +416,7 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
   | .sameNameAs r => (e.refs r).any fun a => (e.chars a).names.any (e.chars o).names.contains
   | .sharesColorWith r => (e.refs r).any fun a =>
       (e.chars a).colors.any (e.chars o).colors.contains
-  | .sharesTypeWith r => (e.refs r).any fun a =>
-      ((e.chars a).everyCreatureType && (e.chars o).isCreature)
-      || (e.chars a).subtypes.any fun
-        | .creature t => (e.chars o).hasSubtype (.creature t)
-        | _ => false
+  | .sharesTypeWith r => (e.refs r).any fun a => (e.chars a).sharesCreatureType (e.chars o)
   | .chosenType => match (e.g.obj e.c.source).chosenType with
     | some t => (e.chars o).hasSubtype (.creature t)
     | none => false
@@ -407,6 +428,12 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
     | none => false
   | .spell => (e.g.obj o).zone == .stack && (e.g.obj o).kind != .ability
   | .ability => (e.g.obj o).kind == .ability
+  | .triggered => (e.g.obj o).text.any (·.triggered)
+  | .cameFrom z => (e.g.obj o).cameFrom == some z ||
+      ((e.g.obj o).cast.wasCast && (e.g.obj o).cast.zone == some z)
+  | .attackingPlayer w => e.g.combat.attackers.any fun a => a.obj == o && match a.defender with
+      | .player p => (e.players w).contains p
+      | .object _ => false
   | .targeting f => (e.targetsOf o).any fun
     | .object t => e.sat f t
     | .player _ => false

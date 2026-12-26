@@ -87,7 +87,7 @@ defcard 676 "Mazemind Tome" "{2}" "Artifact — Book" [
 defcard 677 "Pyromancer's Goggles" "{5}" "Legendary Artifact" [
   act [.tap] (.addMana (.exactly [.color .red]) { copies := some (.color .red &&& .instantOrSorcery) })]
 defcard 678 "Ramos, Dragon Engine" "{6}" "Legendary Artifact Creature — Dragon" 4/4 [.flying,
-  whenever (.casts .you .any) (grow me (.colorsOf .event)),
+  whenever (.casts .you .any) (grow me (.colorsOf (.ref .event))),
   .activated { cost := [.removeCounters .p1p1 5], perTurn := some 1
                body := Body.of (.addMana (.exactly (Color.all.flatMap fun c => [.color c, .color c]))) }]
 defcard 679 "Sorcerous Spyglass" "{2}" "Artifact" [

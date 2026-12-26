@@ -66,9 +66,11 @@ def Game.snapshot (g : Game) (who : Option (PlayerId × Nat) := none) : Snapshot
            g.extraTurns.length].map Int.ofNat)
       ++ (match (g.stack.head?.bind fun o => (g.obj o).text) with
           | some t => [t.ctx.event.amount, (t.ctx.cast.x : Int)] | none => [0, 0])
-    tallies := ([g.creaturesDied, g.permanentsDied, g.deeds.length, g.damageLog.length] ++
+    tallies := ([g.creaturesDied, g.permanentsDied, g.deeds.length, g.damageLog.length, g.arrivals.length] ++
       players.flatMap fun p => [p.stats.lifeGained, p.stats.lifeLost, p.stats.cardsDrawn, p.stats.spellsCast,
-        p.stats.descended, p.stats.damageTaken]).map Int.ofNat }
+        p.stats.descended, p.stats.damageTaken]).map Int.ofNat
+    special := players.flatMap fun p => [(.tokensCreated, (p.stats.tokensCreated : Int)),
+      (.countersOnCreatures, (p.stats.countersOnCreatures : Int))] }
 
 /-! ## Loops of mandatory actions -/
 
@@ -108,28 +110,30 @@ def loopsEvery (bound times n : Nat) (seen : List Snapshot) : Bool :=
       rows.all (fun r => r.length == columns.length) && columns.all (steady bound) &&
         moving.all fun c => columns.all (apart c)
 
-/-- Writes down the greatest number in a text. -/
-private def numberReader : Words (StateM Nat) where
+/-- Writes down the greatest number in a text, and which statistics of the turn it asks for. -/
+private def numberReader : Words (StateM (Nat × List TurnStat)) where
   color := pure
   subtype := pure
   creature := pure
   land := pure
   symbol := pure
   mana := pure
-  number n := do modify (max n); return n
-  integer n := do modify (max n.natAbs); return n
+  number n := do modify fun (m, l) => (max n m, l); return n
+  integer n := do modify fun (m, l) => (max n.natAbs m, l); return n
+  stat s := do modify fun (m, l) => (m, if l.contains s then l else s :: l); return s
   token _ new := pure new
 
-/-- The greatest number written on anything in the game that could matter for what goes on by itself. -/
-def Game.greatestNumber (g : Game) : Nat :=
+/-- The greatest number written on anything in the game that could matter for what goes on by itself, and the
+statistics of the turn that are read there. -/
+def Game.written (g : Game) : Nat × List TurnStat :=
   let e := g.env
   let abilities := (e.visible .battlefield ++ g.stack ++ g.exile ++ g.command).flatMap fun o =>
     (e.chars o).abilities.map (·.ability)
   let bodies := g.stack.filterMap (fun o => (g.obj o).text.map (·.body)) ++ g.pending.map (·.body)
-  let read : StateM Nat Unit := do
+  let read : StateM (Nat × List TurnStat) Unit := do
     for a in abilities.eraseDups do let _ ← a.walk numberReader Reword.depth
     for b in bodies.eraseDups do let _ ← b.walk numberReader Reword.depth
-  (read.run 0).2
+  (read.run (0, [])).2
 
 /-- The same things keep happening, and nothing suggests that they will ever stop. -/
 @[cr "104.4b" "733.4"]
@@ -140,8 +144,11 @@ def Game.looping (g : Game) : Bool :=
       | some a, some b => a.objects.length == b.objects.length && a.cards == b.cards && a.step == b.step
       | _, _ => false
   !periods.isEmpty && (
+    let (number, stats) := g.written
     -- every number in the rules that a player's life or counters are compared with is at most 21
-    let bound := 2 * max 21 g.greatestNumber
+    let bound := 2 * max 21 number
+    let seen := seen.map fun s => { s with
+      tallies := s.tallies ++ (s.special.filter fun (t, _) => stats.contains t).map (·.2) }
     periods.any fun n => loopsEvery bound 3 n seen)
 
 /-- Called whenever the game has gone one step further without anybody doing or choosing anything.  If it is
@@ -178,7 +185,7 @@ players each did something of their own accord, then the active player, or the f
 order, must do something else than before (733.3). -/
 @[cr "733.3"]
 def Game.exhausted (g : Game) (p : PlayerId) (now : Snapshot) : List (String × Nat × Nat) :=
-  let same (s : Snapshot) : Bool := { s with tallies := [] } == { now with tallies := [] }
+  let same (s : Snapshot) : Bool := { s with tallies := [], special := [] } == { now with tallies := [], special := [] }
   match g.choices.findIdx? fun (s, _) => same s with
   | none => []
   | some _ =>

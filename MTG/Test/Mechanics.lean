@@ -170,12 +170,12 @@ def turnTests : List Test := [
     [[.attack ["A"], .wait .endCombat], [.block [("Wall", "A")]]]
     fun r => [("blocked", r.life 1 == 20), ("paid", r.tapped "Forest")],
   k "an additional trigger"
-    [{ field := card "Echo" [.generic 3] { types := [.artifact] } [static (.extraTrigger (.enters (.type .creature)) .any)] :: wastes 1
+    [{ field := card "Echo" [.generic 3] { types := [.artifact] } [static (.extraTrigger (some (.enters (.type .creature))) .any)] :: wastes 1
        hand := [cr "Sage" 1 1 1 [etb (.gainLife .you 2)]] }, {}]
     [[.cast "Sage"]] fun r => [("twice", r.life 0 == 24)],
   k "two effects make it trigger three times"
-    [{ field := card "Echo" [.generic 3] { types := [.artifact] } [static (.extraTrigger (.enters (.type .creature)) .any)] ::
-        card "Echo" [.generic 3] { types := [.artifact] } [static (.extraTrigger (.enters (.type .creature)) .any)] :: wastes 1
+    [{ field := card "Echo" [.generic 3] { types := [.artifact] } [static (.extraTrigger (some (.enters (.type .creature))) .any)] ::
+        card "Echo" [.generic 3] { types := [.artifact] } [static (.extraTrigger (some (.enters (.type .creature))) .any)] :: wastes 1
        hand := [cr "Sage" 1 1 1 [etb (.gainLife .you 2)]] }, {}]
     [[.cast "Sage"]] fun r => [("three times", r.life 0 == 26)],
   k "skipping the next draw step"

@@ -168,6 +168,8 @@ def declareAttackers : M Unit := do
   modify fun g => { g with combat := {
     attackers := as.map fun (o, d) => { obj := o, defender := d, forced := e.hasToAttack o
                                         band := bands.findIdx? (·.contains o) } } }
+  modify fun g => { g with attacks := g.attacks ++ as.map fun (o, _) =>
+    { who := p, obj := o, subtypes := (e.chars o).subtypes, everyCreatureType := (e.chars o).everyCreatureType } }
   modify fun g => g.modifyPlayer p fun q =>
     { q with stats.attackers := q.stats.attackers + as.length }
   for (o, _) in as do modify fun g => g.modifyObj o fun ob =>
@@ -221,6 +223,11 @@ def Env.canBlock (e : Env) (b a : ObjId) : Bool :=
 @[cr "702.111b" "509.1b"]
 def Env.minBlockers (e : Env) (a : ObjId) : Nat := if (e.chars a).hasKeyword .menace then 2 else 1
 
+/-- How many creatures may block this attacker. -/
+@[cr "509.1b"]
+def Env.maxBlockers (e : Env) (a : ObjId) : Nat :=
+  (e.chars a).qualities.foldl (fun n (q, _) => match q with | .cantBeBlockedByMoreThan k => min n k | _ => n) 1000
+
 /-- How many attackers this creature may block. -/
 @[cr "509.1a" "509.1b"]
 def Env.blockCapacity (e : Env) (b : ObjId) : Nat :=
@@ -268,7 +275,8 @@ def Env.blocksLegal (e : Env) (p : PlayerId) (bs : List (ObjId × ObjId)) : Bool
   free.all (fun b =>
     let must := e.mustBlockWhich p b
     must.isEmpty || bs.any fun (b', a) => b' == b && must.contains a) &&
-  mine.all (fun a => let n := (blockersOf a.obj).length; n == 0 || n ≥ e.minBlockers a.obj) &&
+  mine.all (fun a => let n := (blockersOf a.obj).length
+    n == 0 || n ≥ e.minBlockers a.obj && n ≤ e.maxBlockers a.obj) &&
   (required.isEmpty ||
     (required.filter fun a => !(blockersOf a).isEmpty).length ≥ e.mostRequirements required free)
 
@@ -353,6 +361,12 @@ def Env.defenderTarget (e : Env) (d : Defender) : Option Target :=
     if (e.g.obj o).live && !(e.g.obj o).phasedOut && (c.hasType .planeswalker || c.hasType .battle) then
       some (.object o) else none
 
+/-- How much combat damage a creature assigns: as much as its power, unless an effect says otherwise. -/
+@[cr "510.1a"]
+def Env.strength (e : Env) (o : ObjId) : Nat :=
+  let other := (e.chars o).qualities.findSome? fun | (.assignsWith s, _) => some s | _ => none
+  ((e.readStat (other.getD .power) o).getD 0).toNat
+
 /-- "Trample over planeswalkers" is trample with `n := 1`. -/
 def Env.tramplesOver (e : Env) (o : ObjId) : Bool :=
   (e.chars o).keywords.any fun k => k.kind == .trample && k.n == 1
@@ -363,7 +377,7 @@ other creatures have been assigned to deal in the same step. -/
 def assignAttacker (e : Env) (a : Attacker) (sofar : List Damage) : M (List Damage) := do
   let c := e.chars a.obj
   let who := e.controller a.obj
-  let pow := (c.power.getD 0).toNat
+  let pow := e.strength a.obj
   if pow == 0 then return []
   let target := if a.gone then none else e.defenderTarget a.defender
   let past := e.tramplesOver a.obj
@@ -410,7 +424,7 @@ def assignAttacker (e : Env) (a : Attacker) (sofar : List Damage) : M (List Dama
 
 @[cr "510.1a" "510.1d" "702.22k"]
 def assignBlocker (e : Env) (b : ObjId) : M (List Damage) := do
-  let pow := ((e.chars b).power.getD 0).toNat
+  let pow := e.strength b
   if pow == 0 then return []
   let as := (e.g.combat.attackers.filter (·.blockers.contains b)).map (·.obj)
   -- with banding among the attackers, the active player divides the damage (702.22k)

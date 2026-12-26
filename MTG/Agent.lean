@@ -28,6 +28,11 @@ def possibleMana (e : Env) : Effect → List (List ManaType)
     | .many n t => [List.replicate (e.nat n) t]
     | .commanderIdentity => (e.g.commanderColors e.c.you).map fun c => [ManaType.color c]
     | .chosenColor => ((e.g.obj e.c.source).chosenColor.map fun c => [ManaType.color c]).toList
+    | .eachColorAmong s =>
+      let os := e.select s
+      [(Color.all.filter fun k => os.any fun o => (e.chars o).colors.contains k).map ManaType.color]
+    -- which type that is depends on what the permanent is tapped for
+    | .typeProduced => []
     | .symbols ss => ss.foldl (init := [[]]) fun all s =>
       let ways : List (List ManaType) := match s with
         | .colored c | .phyrexian c => [[.color c]]

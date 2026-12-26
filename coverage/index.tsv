@@ -571,7 +571,7 @@ rule	class	declarations or note
 205.3i	cited	MTG.LandType MTG.Subtype.fits
 205.3j	cited	MTG.PlaneswalkerType MTG.Subtype.fits
 205.3k	cited	MTG.SpellType MTG.Subtype.fits
-205.3m	cited	MTG.CreatureType MTG.Subtype.fits MTG.Chars.hasSubtype
+205.3m	cited	MTG.CreatureType MTG.Subtype.fits MTG.Chars.hasSubtype MTG.Chars.sharesCreatureType
 205.3n	out	types of nontraditional cards
 205.3p	impl	Undercity is one of the dungeons
 205.3q	cited	MTG.BattleType
@@ -975,7 +975,7 @@ rule	class	declarations or note
 508.8	cited	MTG.beginStep
 509.1	cited	MTG.askBlocks MTG.declareBlockers
 509.1a	cited	MTG.Env.canBlockAtAll MTG.Env.blockCapacity MTG.Env.blocksLegal
-509.1b	cited	MTG.Quality MTG.Env.canBlock MTG.Env.minBlockers MTG.Env.blockCapacity MTG.Env.blocksLegal
+509.1b	cited	MTG.Quality MTG.Env.canBlock MTG.Env.minBlockers MTG.Env.maxBlockers MTG.Env.blockCapacity MTG.Env.blocksLegal
 509.1c	cited	MTG.Quality MTG.Env.mostRequirements MTG.Env.mustBlockWhich MTG.Env.blocksLegal
 509.1d	cited	MTG.Env.taxes MTG.declareBlockers
 509.1e	cited	MTG.declareBlockers
@@ -997,7 +997,7 @@ rule	class	declarations or note
 509.4a	cited	MTG.startBlocking
 509.4b	cited	MTG.startBlocking
 510.1	cited	MTG.combatDamage
-510.1a	cited	MTG.assignAttacker MTG.assignBlocker
+510.1a	cited	MTG.Env.strength MTG.assignAttacker MTG.assignBlocker
 510.1b	cited	MTG.Env.defenderTarget MTG.assignAttacker
 510.1c	cited	MTG.Env.lethal MTG.splitDamage MTG.assignAttacker
 510.1d	cited	MTG.splitDamage MTG.assignBlocker
@@ -1069,7 +1069,7 @@ rule	class	declarations or note
 603.2	cited	MTG.Trigger MTG.EventInfo MTG.Pending MTG.Trigger.matches MTG.notice
 603.2a	cited	MTG.notice
 603.2b	impl	`Triggered.perTurn` and `Trigger.either`
-603.2c	cited	MTG.Trigger.matches MTG.Trigger.group MTG.notice
+603.2c	cited	MTG.Trigger.matches MTG.Trigger.group MTG.Trigger.finds MTG.notice
 603.2d	cited	MTG.notice
 603.2e	cited	MTG.Trigger.matches
 603.2f	cited	MTG.Env.triggers
@@ -1112,8 +1112,8 @@ rule	class	declarations or note
 603.12a	cited	MTG.execWith
 604.1	cited	MTG.Static MTG.Game.statics
 604.2	cited	MTG.Static MTG.Game.statics
-604.3	cited	MTG.Game.statics MTG.Game.staticEffects
-604.3a	impl	`Static.defines` is used for characteristic-defining abilities only
+604.3	cited	MTG.Game.viewScope MTG.Game.statics MTG.Game.staticEffects
+604.3a	cited	MTG.Game.viewScope
 604.4	impl	`Static.modifyAttached`
 604.5	cited	MTG.Env.costChanges
 604.6	cited	MTG.Permission MTG.Env.permissions
@@ -2005,7 +2005,7 @@ rule	class	declarations or note
 702.72b	cited	MTG.Keyword.expand
 702.72c	cited	MTG.Keyword.expand
 702.73	info	title
-702.73a	cited	MTG.Chars.hasSubtype
+702.73a	cited	MTG.Chars.hasSubtype MTG.Chars.sharesCreatureType
 702.74	info	title
 702.74a	cited	MTG.Keyword.expand
 702.75	info	title
@@ -2543,7 +2543,7 @@ rule	class	declarations or note
 707.6	impl	a copy takes `Obj.toCopy` when it's made: the printed values, or those of an earlier copy effect
 707.7	impl	a copy takes `Obj.toCopy` when it's made: the printed values, or those of an earlier copy effect
 707.8	impl	a copy takes `Obj.toCopy` when it's made: the printed values, or those of an earlier copy effect
-707.8a	impl	a copy takes `Obj.toCopy` when it's made: the printed values, or those of an earlier copy effect
+707.8a	cited	MTG.Game.tokenFaces
 707.9	cited	MTG.Face.except
 707.9a	cited	MTG.Face.except
 707.9b	cited	MTG.Face.except
