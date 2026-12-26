@@ -529,7 +529,9 @@ def payOther (who : PlayerId) (c : Ctx) (cost : Cost) : M (List ObjId) := do
     modify fun g => g.modifyPlayer who fun p =>
       { p with counters := setCount p.counters .energy (have_ - n) }
     return []
-  | .revealSelf => return []
+  | .revealSelf =>
+    modify fun g => g.learn (List.range g.numPlayers) [me]
+    return []
   | .exileMaterials n f =>
     let yard := (e.visible .graveyard).filter fun o => (e.g.obj o).owner == who
     let os ← pickFrom ((mine ++ yard).filter fun o => e.sat f o && o != me) n "exile"
@@ -553,7 +555,10 @@ def payOther (who : PlayerId) (c : Ctx) (cost : Cost) : M (List ObjId) := do
     notice before [.did .blight who (some me) os.head? n []]
     return os
   | .behold f =>
-    pickFrom (mine ++ ((e.g.player who).hand.filter (· != me)) |>.filter (e.sat f)) 1 "behold"
+    let os ← pickFrom (mine ++ ((e.g.player who).hand.filter (· != me)) |>.filter (e.sat f)) 1 "behold"
+    -- a card chosen from hand is revealed
+    modify fun g => g.learn (List.range g.numPlayers) os
+    return os
   | .exertSelf =>
     require (ob.live && ob.zone == .battlefield) "can't exert this"
     modify fun g => g.modifyObj me fun ob =>
@@ -985,6 +990,7 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
     for k in (e.chars o).keywords do
       if k.kind == .splice && (e.ofObj o).sat k.quality s then
         if ← yesNo who (.optionalCost "splice") then
+          modify fun g => g.learn (List.range g.numPlayers) [o]
           costs := costs ++ k.cost
           spliced := spliced ++ (e.chars o).abilities.filterMap fun a => match a.ability with
             | .spell b => some (.spell b)
@@ -1147,7 +1153,8 @@ def activateAbility (act : ManaActivator) (who : PlayerId) (i : AbilityInst) (a 
     { id, kind := .ability, owner := who, controller := who, zone := .stack
       card := { front := {} }, timestamp := g.clock
       text := some { body := a.body, ctx := base, key := i.key } }
-  set { g with casting := true }
+  -- a card in a hidden zone whose ability is activated is revealed (602.2a)
+  set { g.learn (List.range g.numPlayers) [o] with casting := true }
   -- an exhaust ability counts as soon as someone begins to activate it (702.177b)
   if a.deed == some .exhaust then
     modify fun g => { g with deeds := g.deeds ++ [{ deed := .exhaust, who, what := some o }] }

@@ -18,6 +18,7 @@ import MTG.Combat
 import MTG.Turn
 import MTG.Agent
 import MTG.Session
+import MTG.Sight
 import MTG.Commander
 import MTG.Theorems
 import MTG.Cards.FDN

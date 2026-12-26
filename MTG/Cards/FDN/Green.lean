@@ -71,7 +71,7 @@ defcard 220 "Garruk's Uprising" "{2}{G}" "Enchantment" [
   teamHas .mine [.has .trample],
   whenever (.enters (.mine &&& .powerGE 4)) (.draw .you 1)]
 defcard 221 "Genesis Wave" "{X}{G}{G}{G}" "Sorcery" [
-  spell (.dig .x (.permanentCard &&& .mvLE .x) anyNumber .battlefield .graveyard)]
+  spell (.dig .x (.permanentCard &&& .mvLE .x) anyNumber .battlefield .graveyard (reveal := true))]
 defcard 222 "Ghalta, Primal Hunger" "{10}{G}{G}" "Legendary Creature — Elder Dinosaur" 12/12 [
   costsLess (.total .power (field .mine)), .trample]
 defcard 223 "Giant Growth" "{G}" "Instant" [spell (pump T 3 3) [tgt .creature]]

@@ -551,6 +551,10 @@ def Effect.walk (h : Words m) : Nat → Effect → m Effect
     return Effect.note (← (h.number) a0)
   | n + 1, .consider a0 => do
     return Effect.consider (← (Sel.walk h n) a0)
+  | n + 1, .lookAt a0 => do
+    return Effect.lookAt (← (Sel.walk h n) a0)
+  | n + 1, .reveal a0 => do
+    return Effect.reveal (← (Sel.walk h n) a0)
   | n + 1, .oneOf a0 => do
     return Effect.oneOf (← (Sel.walk h n) a0)
   | n + 1, .damage a0 a1 a2 a3 => do
@@ -581,8 +585,8 @@ def Effect.walk (h : Words m) : Nat → Effect → m Effect
     return Effect.scry (← (Amount.walk h n) a0)
   | n + 1, .surveil a0 => do
     return Effect.surveil (← (Amount.walk h n) a0)
-  | n + 1, .dig a0 a1 a2 a3 a4 a5 a6 => do
-    return Effect.dig (← (Amount.walk h n) a0) (← (Filter.walk h n) a1) (← (Amount.walk h n) a2) a3 a4 (← (LibraryPos.walk h n) a5) a6
+  | n + 1, .dig a0 a1 a2 a3 a4 a5 a6 a7 => do
+    return Effect.dig (← (Amount.walk h n) a0) (← (Filter.walk h n) a1) (← (Amount.walk h n) a2) a3 a4 (← (LibraryPos.walk h n) a5) a6 a7
   | n + 1, .digKeepTop a0 => do
     return Effect.digKeepTop (← (h.number) a0)
   | n + 1, .revealUntil a0 a1 a2 a3 a4 => do

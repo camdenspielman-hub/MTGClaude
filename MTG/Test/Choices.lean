@@ -50,7 +50,7 @@ private def retargeting : List Test :=
     k "change all targets, but one can't be changed" [{ field := [bear "A"] ++ wastes 2, hand := [bolt, instant "Both" 1 [spell (damageTo T 2 >> damageAny 3 1) [tgt .creature, tgtPlayer]], veer .all] }, {}]
       [[.cast "Both", .pick ["A"], .pick ["player 1"], .cast "Veer"]] fun r => [("nothing changed", r.life 1 == 17 && r.count .graveyard "A" == 1)],
     k "change one target" [{ field := field ++ wastes 2, hand := [two, veer .one] }, {}]
-      [[.cast "Twin", .pick ["A"], .pick ["B"], .cast "Veer", .pick ["C"], .pick ["D"]]] fun r => [("only the first", r.count .graveyard "C" == 1 && r.count .graveyard "B" == 1)],
+      [[.cast "Twin", .pick ["A"], .pick ["B"], .cast "Veer", .pick ["C"]]] fun r => [("only the first", r.count .graveyard "C" == 1 && r.count .graveyard "B" == 1)],
     k "a spell that targets only one thing" [{ field := field ++ wastes 2, hand := [two, veer .all (.targetingOnly .creature)] }, {}]
       [[.cast "Twin", .pick ["A"], .pick ["A"], .cast "Veer", .pick ["B"], .pick ["B"]]] fun r => [("it could be changed", r.count .graveyard "B" == 1 && r.count .graveyard "A" == 0)],
     k "a spell that targets two things" [{ field := field ++ wastes 2, hand := [two, veer .all (.targetingOnly .creature)] }, {}]
@@ -97,6 +97,8 @@ private def faceDownExile : List Test :=
   let vault (who : Option Who) (f : Filter := .exiledWith .self) : Card := ench "Vault" [etb (.exileFaceDown (.top .you 1) who),
     static (.permission { zone := .exile, filter := f, lands := true })]
   let library := [sorcery "Secret" 1 [spell (gain 5)]]
+  -- drawing a card is part of paying mana
+  let lens : Card := ench "Lens" [whenever (.tapsForMana .you .land) (.addMana (.exactly [.colorless]) >> .draw .you 1)]
   [ k "playing a card that's face down in exile" [{ field := wastes 2, hand := [vault (some .you)], library }, {}]
       [[.cast "Vault", .resolve, .cast "Secret"]] fun r => [("cast", r.life 0 == 25)],
     k "a face-down card you can't look at" [{ field := wastes 2, hand := [vault none], library }, {}]
@@ -105,9 +107,11 @@ private def faceDownExile : List Test :=
       [[.cast "Vault", .resolve, .cast "Secret"]] (unfinished := true) fun r => [("not cast", r.life 0 == 20)],
     k "a face-down card has no characteristics" [{ field := wastes 3, hand := [vault none, sorcery "Count" 1 [spell (gain (.count (.all .exile .sorcery)) >> gain (.mul 10 (.count (.all .exile .any))))]], library }, {}]
       [[.cast "Vault", .resolve, .cast "Count"]] fun r => [("one card, not a sorcery", r.life 0 == 30)],
-    k "a card drawn while casting a spell" [{ field := [ench "Lens" [act [.sacrificeSelf] (.addMana (.exactly [.colorless]) >> .draw .you 1)], bear], hand := [sorcery "Burial" 1 [static (.additionalCost [.discard 1 .creature]), spell (gain 5)]], library := [bear "Cub"] }, {}]
-      [[.cast "Burial"]] fun r => [("the drawn Cub couldn't pay", r.life 0 == 20)],
-    k "that card can be used afterward" [{ field := [ench "Lens" [act [.sacrificeSelf] (.addMana (.exactly [.colorless]) >> .draw .you 1)]] ++ wastes 1, hand := [sorcery "Hope" 1 [spell (gain 5)]], library := [cr "Cub" 1 2 2] }, {}]
+    k "a card drawn while casting a spell" [{ field := lens :: wastes 1, hand := [sorcery "Burial" 1 [static (.additionalCost [.discard 1 .creature]), spell (gain 5)]], library := [bear "Cub"] }, {}]
+      [[.cast "Burial"]] fun r => [("the drawn Cub couldn't pay", r.life 0 == 20 && r.game.turn == 5)],
+    k "… unlike a card that was already there" [{ field := lens :: wastes 1, hand := [bear, sorcery "Burial" 1 [static (.additionalCost [.discard 1 .creature]), spell (gain 5)]], library := [bear "Cub"] }, {}]
+      [[.cast "Burial"]] fun r => [("Bear paid, and Cub was drawn", r.life 0 == 25 && r.count .hand "Cub" == 1)],
+    k "that card can be used afterward" [{ field := lens :: wastes 2, hand := [sorcery "Hope" 1 [spell (gain 5)]], library := [cr "Cub" 1 2 2] }, {}]
       [[.cast "Hope", .resolve, .cast "Cub"]] fun r => [("both cast", r.life 0 == 25 && r.count .battlefield "Cub" == 1)] ]
 
 private def moving : List Test :=

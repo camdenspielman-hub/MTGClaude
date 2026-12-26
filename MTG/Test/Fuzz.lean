@@ -1,11 +1,13 @@
 import MTG.Test.Harness
+import MTG.Sight
 import MTG.Cards.FDN
 
 /-!
 # Random games
 
-Two or more random players play whole games with random Foundations decks.  After every small step the
-position is checked against properties that must always hold, whatever the players do.
+Two or more random players, who see only what the rules let them see, play whole games with random
+Foundations decks.  After every small step the position is checked against properties that must always hold,
+whatever the players do.
 -/
 
 namespace MTG.Test
@@ -89,6 +91,11 @@ structure Report where
   last : Game := default
   deriving Inhabited
 
+/-- Random players at a table, and what was offered to a player who isn't allowed to see it. -/
+def watched : Prog.Agent Game ((List Rng × Rng) × List String) := fun g q (s, bad) =>
+  let (a, s) := table (fun _ => randomCore) g q s
+  (a, s, bad ++ (q.blind g).map fun o => s!"{(g.obj o).card.name} is hidden, but offered: {reprStr q}")
+
 /-- Play one random game. -/
 def fuzzGame (seed : Nat) (players : Nat := 2) (fuel : Nat := 4000) (commander : Bool := false) :
     Report := Id.run do
@@ -103,15 +110,16 @@ def fuzzGame (seed : Nat) (players : Nat := 2) (fuel : Nat := 4000) (commander :
   let total := (decks.map fun (d, c) => d.length + c.length).sum
   let mut g := Game.start decks { commander }
   let mut rep : Report := { seed }
+  let mut rs : List Rng × Rng := ((List.range players).map fun p => { state := lcg (r.state + p) }, r)
   for i in List.range fuel do
     if g.stage == .over then break
-    let (res, r') := g.tick.run randomAgent r
-    r := r'
+    let (res, rs', blind) := g.tick.run watched (rs, [])
+    rs := rs'
     match res with
     | .error e =>
       return { rep with problems := [s!"step {i}: stopped with {reprStr e}"], last := g, steps := i }
     | .ok g' =>
-      let bad := invariants total g'
+      let bad := invariants total g' ++ blind
       if !bad.isEmpty then
         return { rep with problems := bad.map (s!"step {i}, turn {g'.turn}, {reprStr g'.step}: " ++ ·)
                           last := g', steps := i }

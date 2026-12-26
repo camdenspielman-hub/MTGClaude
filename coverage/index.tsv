@@ -458,7 +458,7 @@ rule	class	declarations or note
 121.6c	impl	each draw is a separate event, in APNAP order, and is replaced one at a time (`drawOne`)
 121.7	cited	MTG.execWith
 121.8	cited	MTG.Obj.copiable MTG.doneCasting
-121.9	partial	only miracle reveals a card as it's drawn
+121.9	cited	MTG.drawOne
 122.1	cited	MTG.CounterKind MTG.putCounters MTG.removeCounters MTG.getCount_addCount
 122.1a	cited	MTG.CounterKind MTG.applyCounters
 122.1b	cited	MTG.CounterKind MTG.Game.counterEffects
@@ -790,7 +790,7 @@ rule	class	declarations or note
 315.6	out	planes, phenomena, vanguards, schemes and conspiracies
 315.7	out	planes, phenomena, vanguards, schemes and conspiracies
 400.1	cited	MTG.ZoneKind MTG.Game.zone
-400.2	cited	MTG.ZoneKind.isPublic
+400.2	cited	MTG.ZoneKind.isPublic MTG.Obj.visibleTo MTG.Game.asSeenBy MTG.Game.asSeenBy_card
 400.3	cited	MTG.Game.move
 400.4	cited	MTG.moveAllAux
 400.4a	cited	MTG.moveAllAux
@@ -819,22 +819,22 @@ rule	class	declarations or note
 400.11c	cited	MTG.execWith
 400.12	impl	such instructions name all cards of the zone
 401.1	cited	MTG.Game.start
-401.2	info	what players may look at, and how piles are kept
-401.3	info	what players may look at, and how piles are kept
-401.4	cited	MTG.moveAllAux
-401.5	partial	looking at the top card is allowed (`PlayerQuality.lookAtTop`), but nothing hides the others
-401.6	partial	looking at the top card is allowed (`PlayerQuality.lookAtTop`), but nothing hides the others
+401.2	cited	MTG.Obj.visibleTo MTG.Game.asSeenBy MTG.Game.asSeenBy_card MTG.Game.asSeenBy_order
+401.3	cited	MTG.Game.asSeenBy
+401.4	cited	MTG.moveAllAux MTG.Game.asSeenBy_order
+401.5	cited	MTG.Game.showTops MTG.checkTops MTG.acting
+401.6	cited	MTG.Game.renew MTG.checkTops
 401.7	cited	MTG.Game.placeInLibrary
 402.1	cited	MTG.Player
 402.2	cited	MTG.PlayerQuality MTG.cleanupStep
-402.3	info	what players may look at, and how piles are kept
-403.1	info	what players may look at, and how piles are kept
+402.3	cited	MTG.Obj.visibleTo MTG.Game.asSeenBy MTG.Game.asSeenBy_card MTG.Game.asSeenBy_order
+403.1	info	how piles are kept
 403.2	impl	`Env.visible .battlefield` is what effects see by default
 403.3	impl	`Env.visible .battlefield` is what effects see by default
 403.4	impl	`Env.visible .battlefield` is what effects see by default
-403.5	info	what players may look at, and how piles are kept
-404.1	info	what players may look at, and how piles are kept
-404.2	info	what players may look at, and how piles are kept
+403.5	info	how piles are kept
+404.1	info	how piles are kept
+404.2	cited	MTG.Obj.visibleTo
 404.3	cited	MTG.moveAllAux
 405.1	cited	MTG.StackText
 405.2	cited	MTG.castSpell
@@ -852,19 +852,19 @@ rule	class	declarations or note
 405.6h	impl	only spells and abilities are ever put on the stack
 406.1	impl	`Effect.exile`
 406.2	impl	`Effect.exile`
-406.3	cited	MTG.Env.peek
+406.3	cited	MTG.Obj.visibleTo MTG.Env.peek
 406.3a	cited	MTG.Obj.copiable MTG.Env.peek
 406.3b	cited	MTG.Env.peek
-406.4	info	what players may look at, and how piles are kept
-406.5	info	what players may look at, and how piles are kept
+406.4	info	how piles are kept
+406.5	info	how piles are kept
 406.6	impl	`Obj.linked`
 406.7	impl	a move from exile to exile makes a new object
-406.8	info	what players may look at, and how piles are kept
+406.8	info	how piles are kept
 407.1	out	nontraditional cards, stickers and the sideboard
 407.2	out	nontraditional cards, stickers and the sideboard
 407.3	out	nontraditional cards, stickers and the sideboard
 407.4	out	nontraditional cards, stickers and the sideboard
-408.1	info	what players may look at, and how piles are kept
+408.1	info	how piles are kept
 408.2	impl	`Effect.emblem`
 408.3	out	nontraditional cards, stickers and the sideboard
 500.1	cited	MTG.Step MTG.turnSteps MTG.advance MTG.turnSteps_eq
@@ -1452,11 +1452,11 @@ rule	class	declarations or note
 701.19b	cited	MTG.doomed
 701.19c	cited	MTG.doomed
 701.20	cited	MTG.execWith
-701.20a	info	revealing and looking change nothing, because the engine has no hidden information
-701.20b	info	revealing and looking change nothing, because the engine has no hidden information
-701.20c	info	revealing and looking change nothing, because the engine has no hidden information
-701.20d	info	revealing and looking change nothing, because the engine has no hidden information
-701.20e	info	revealing and looking change nothing, because the engine has no hidden information
+701.20a	cited	MTG.Game.learn MTG.reveal
+701.20b	cited	MTG.Game.learn
+701.20c	cited	MTG.Game.learn
+701.20d	cited	MTG.Game.renew MTG.shuffleLibrary
+701.20e	cited	MTG.Game.learn MTG.lookAt
 701.21	cited	MTG.sacrificeObjs
 701.21a	cited	MTG.sacrificeObjs MTG.payOther
 701.22	cited	MTG.scryOrSurveil
@@ -1469,15 +1469,15 @@ rule	class	declarations or note
 701.23b	cited	MTG.lookFor MTG.execWith
 701.23c	info	what a search may find is left to the player who searches
 701.23d	cited	MTG.lookFor MTG.execWith
-701.23e	info	what a search may find is left to the player who searches
+701.23e	cited	MTG.lookFor
 701.23f	cited	MTG.lookFor
 701.23g	cited	MTG.execWith
 701.23h	cited	MTG.lookFor
 701.23i	cited	MTG.lookFor
 701.23j	cited	MTG.execWith
 701.24	cited	MTG.shuffleLibrary
-701.24a	cited	MTG.Query MTG.M.randomOrder MTG.shuffleLibrary
-701.24b	impl	the found card is put on top after shuffling (`Effect.searchToTop`)
+701.24a	cited	MTG.Query MTG.M.randomOrder MTG.shuffleLibrary MTG.Game.asSeenBy_order
+701.24b	cited	MTG.shuffleLibrary
 701.24c	cited	MTG.shuffleLibrary
 701.24d	cited	MTG.execWith
 701.24e	cited	MTG.Deed MTG.shuffleLibrary
@@ -2571,11 +2571,11 @@ rule	class	declarations or note
 708.2b	cited	MTG.turnDown
 708.3	impl	`EnterHow.faceDown`; being face down comes after copy effects
 708.4	cited	MTG.castSpell
-708.5	info	keeping face-down cards apart, and showing them
+708.5	cited	MTG.Obj.visibleTo MTG.Game.asSeenBy_card
 708.6	info	keeping face-down cards apart, and showing them
 708.7	cited	MTG.turnUp MTG.Env.faceUpCosts MTG.perform
 708.8	cited	MTG.turnUp MTG.perform
-708.9	info	keeping face-down cards apart, and showing them
+708.9	cited	MTG.Game.move
 708.10	impl	`EnterHow.faceDown`; being face down comes after copy effects
 708.11	cited	MTG.turnedOver MTG.turnUp
 708.12	info	keeping face-down cards apart, and showing them
@@ -2781,7 +2781,7 @@ rule	class	declarations or note
 724.1b	cited	MTG.Game.whoIsNext
 724.2	cited	MTG.lookFor
 724.3	cited	MTG.Game.decider
-724.4	info	what a controlling player may see
+724.4	cited	MTG.Game.eyes MTG.Obj.hiddenFrom MTG.Game.asSeenBy
 724.5	cited	MTG.Game.decider
 724.5a	cited	MTG.Game.decider
 724.5b	impl	`Game.decider` changes who answers, not what is asked

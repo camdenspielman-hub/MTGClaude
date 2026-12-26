@@ -374,6 +374,8 @@ structure Move where
   faceDown : Bool := false
   /-- exiled face down, though these players may look at it (406.3) -/
   hidden : Option (List PlayerId) := none
+  /-- its place among the cards that go to the library with it is random -/
+  blind : Bool := false
   exiledVia : Option ObjId := none
   /-- if part of a merged or melded permanent is a commander, that card goes to the command zone (903.9c) -/
   commandPart : Bool := false
@@ -411,13 +413,18 @@ structure Move where
 /-- Carry out a zone change: the object leaves its zone and a new object with no memory of it appears
 in the destination (400.7), except for what rules 400.7a–d let it keep. -/
 @[cr "400.3" "400.7" "400.7a" "400.7d" "110.2" "110.2a" "110.5b" "111.7" "302.6" "506.4" "707.10f"
-     "903.3" "709.5d" "712.10" "712.11"]
+     "903.3" "709.5d" "712.10" "712.11" "708.9"]
 def Game.move (g : Game) (v : View) (m : Move) : Game × ObjId :=
   let old := g.obj m.obj
   let chars := (v.map[m.obj]?).getD old.baseChars
   let resolving := old.zone == .stack && m.dest == .battlefield
   let g := g.removeFromZone m.obj old.owner old.zone
   let controller := m.under.getD (if resolving then old.controller else old.owner)
+  -- a face-down permanent or spell is revealed as it goes elsewhere (708.9); apart from that, whoever could
+  -- see the old object knows what the new one is, and so does the controller of something face down
+  let seenBy := if old.faceDown && (old.zone matches .battlefield | .stack) && m.dest != .battlefield then
+      List.range g.numPlayers
+    else g.watchers old ++ if m.faceDown || (resolving && old.faceDown) then [controller] else []
   let mk (id : ObjId) : Obj :=
     { id, owner := old.owner, controller, zone := m.dest, card := old.card
       kind := if resolving && old.kind == .copy then .token else old.kind
@@ -432,12 +439,12 @@ def Game.move (g : Game) (v : View) (m : Move) : Game × ObjId :=
       cast := if resolving then old.cast else {}
       exiledBy := m.exiledBy, exiledVia := m.exiledVia, isCommander := old.isCommander, noted := m.noted
       chosenEarly := old.chosenEarly, notedFace := m.notedFace, origin := old.origin
-      hidden := if m.dest == .exile then m.hidden else none
+      hidden := if m.dest == .exile then m.hidden else none, seenBy := seenBy.eraseDups
       -- the half of a Room that was cast is unlocked (709.5d)
       designations := m.marks ++ if resolving && old.card.layout == .room then
         [if old.back then "right unlocked" else "left unlocked"] else [] }
   let (g, id) := g.newObj mk m.atBottom
-  let g := g.modifyObj m.obj fun o => { o with movedTo := some id, lki := some chars }
+  let g := g.modifyObj m.obj fun o => { o with movedTo := some id, lki := some chars, seenBy := g.watchers (mk id) }
   let g := if resolving then
       { g with lasting := g.lasting.map fun l => match l.kind with
         | .modify objs mods =>
@@ -583,6 +590,9 @@ def chooseAs (who : PlayerId) (c : AsEnters) : M Chosen := do
     let w ← chooseOne who .asEnters (ws.map fun w => (.label w, w))
     return { word := w }
   | .cardName | .cardNameAfterLooking =>
+    if c matches .cardNameAfterLooking then
+      if let some p ← chooseOne who .asEnters ((g.opponents who).map fun p => (.player p, p)) then
+        modify fun g => g.learn [who] (g.player p).hand
     let s ← chooseOne who .nameCard ((g.cardNames g.env .any).map fun s => (.cardName s, s))
     return { name := s }
   | .nameOf f =>
@@ -701,6 +711,7 @@ def replaceEntering (x : Moving) : M (Moving × Bool) := do
           let opts := (g.player who).hand.filter fun o =>
             o != m.obj && !m.along.contains o && e'.sat (.sharesTypeWith .self) o
           let os ← choose who .asEnters (opts.map fun o => (.object o, o)) 0 opts.length
+          modify fun g => g.learn (List.range g.numPlayers) os
           pure { m with counters := addCount m.counters .p1p1 (n * os.length) }
         | .entersExiling f => do
           let opts := (g.player who).graveyard.filter fun o =>
@@ -786,13 +797,58 @@ def replaceMove (e : Env) (x : Moving) : M (Moving × Bool) := do
           return ({ x with move := m }, true)
       if m.dest == .battlefield then return ({ x with entering := true, done := [] }, false) else return (x, true)
 
-/-- Shuffle a player's library (701.24).  If several effects shuffle it at the same time, abilities
-trigger that many times. -/
-@[cr "701.24" "701.24a" "701.24c" "701.24e" "701.24f"]
-def shuffleLibrary (p : PlayerId) (times : Nat := 1) : M Unit := do
+/-- A card in a library becomes a new object where it is (401.6, 701.20d). -/
+@[cr "401.6" "701.20d"]
+def Game.renew (g : Game) (o : ObjId) : Game :=
+  let ob := g.obj o
+  let id := g.objs.size
+  let g := g.modifyObj o fun ob => { ob with movedTo := some id, lki := some ob.baseChars }
+  let g := { g with objs := g.objs.push { ob with id }, clock := g.clock + 1 }
+  g.modifyPlayer ob.owner fun p => { p with library := p.library.map fun x => if x == o then id else x }
+
+/-- Whoever may see the top card of a library sees the card that is there now, except while a spell is being
+cast, an ability activated or a special action taken (401.5). -/
+@[cr "401.5"]
+def Game.showTops (g : Game) : Game :=
+  if g.casting || g.acting then g else
+  g.tops.foldl (init := g) fun g (p, ps) => match (g.player p).library.head? with
+    | some o => g.learn ps [o]
+    | none => g
+
+/-- Find out whose top cards may be seen now, and by whom.  A card that was being revealed and no longer is
+becomes a new object (401.6). -/
+@[cr "401.5" "401.6"]
+def checkTops : M Unit := do
+  let g ← get
+  if g.casting || g.acting then return
+  let e := g.env
+  let everyone := List.range g.numPlayers
+  let tops := g.livingPlayers.filterMap fun p =>
+    let qs := (e.playerQualities p).map (·.1)
+    if qs.contains .topRevealed then some (p, everyone)
+    else if qs.contains .lookAtTop then some (p, [p]) else none
+  if tops.isEmpty && g.tops.isEmpty then return
+  for p in g.livingPlayers do
+    let q := (← get).player p
+    let now := if tops.lookup p == some everyone then q.library.head? else none
+    if q.shown != now then
+      if let some o := q.shown then if q.library.contains o then modify (·.renew o)
+      modify fun g => g.modifyPlayer p fun q => { q with shown := now }
+  modify fun g => { g with tops }.showTops
+
+/-- Shuffle a player's library (701.24), after which nobody knows where any card is.  If several effects
+shuffle it at the same time, abilities trigger that many times.  Cards that are `found` aren't part of the
+shuffle and stay on top (701.24b); `fresh` ones have only just been put into the library. -/
+@[cr "701.24" "701.24a" "701.24b" "701.24c" "701.24e" "701.24f" "701.20d"]
+def shuffleLibrary (p : PlayerId) (times : Nat := 1) (found fresh : List ObjId := []) : M Unit := do
   let e := (← get).env
-  let lib ← randomOrder (e.g.player p).library
-  modify fun g => g.modifyPlayer p fun q => { q with library := lib }
+  let all := (e.g.player p).library.filter (!found.contains ·)
+  let open_ := all.filter fun o => !fresh.contains o && e.g.livingPlayers.all (e.g.obj o).visibleTo
+  let g := open_.foldl (·.renew ·) e.g
+  let lib := (g.player p).library
+  set (g.forget [] (lib.filter (!found.contains ·)))
+  let mixed ← randomOrder (lib.filter (!found.contains ·))
+  modify fun g => (g.modifyPlayer p fun q => { q with library := lib.filter found.contains ++ mixed }).showTops
   notice e (List.replicate times (.did .shuffle p none none 0 []))
 
 /-- Put a card that is in a library `i` places from the top; on the bottom if the library is too small. -/
@@ -853,7 +909,7 @@ def Game.separate (g : Game) (parts : List ObjId) (m : Move) : Game × List ObjI
     let (g, id) := g.newObj (fun id => { id, owner := c.owner, controller := c.owner, zone := dest
                                          card := c.card, kind := c.kind, isCommander := c.isCommander
                                          timestamp := g.clock, arrivedTurn := g.turn
-                                         exiledBy := m.exiledBy }) m.atBottom
+                                         exiledBy := m.exiledBy, seenBy := List.range g.numPlayers }) m.atBottom
     (g, new ++ [id])
 
 /-- Does something say that this object can't enter the battlefield from where it is?  It's looked at as it
@@ -939,6 +995,11 @@ def moveAllAux : Nat → List Move → M (List (Option ObjId))
         let g ← get
         let ob := g.obj m.obj
         let m := if m.cause == .discard then { m with marks := "discarded" :: m.marks } else m
+        -- which card goes from a hand to another hidden place is seen only by its owner, and by whoever chose
+        -- it; what the others knew about that hand is no longer certain
+        if ob.zone == .hand && ((m.dest matches .hand | .library) || m.hidden.isSome) then
+          modify fun g => g.forget (ob.owner :: m.by_.toList) (g.player ob.owner).hand
+        let g ← get
         let (g', id) := g.move e₀.v (if m.commandPart && ob.isCommander then { m with dest := .command } else m)
         set g'
         if ob.zone == .battlefield && !ob.components.isEmpty then
@@ -996,10 +1057,20 @@ def moveAllAux : Nat → List Move → M (List (Option ObjId))
           { q with graveyard := os ++ q.graveyard.filter (!os.contains ·) }
     chooseTimestamps ((result.filterMap id).filter fun o =>
       (now.obj o).zone == .battlefield && (now.obj o).movedTo.isNone)
-    for p in owners.eraseDups do shuffleLibrary p (owners.count p)
+    -- of several cards that go to a library at the same time, only the owner knows the order (401.4)
+    let now ← get
+    for p in now.livingPlayers do
+      let mine := (placed.map (·.1)).filter fun o => (now.obj o).owner == p
+      if mine.length ≥ 2 then
+        modify fun g => g.forget (if ms.any fun m => m.any (·.blind) then [] else [p]) mine
+    for p in owners.eraseDups do
+      shuffleLibrary p (owners.count p) (placed.map (·.1)) (result.filterMap id)
     -- something put into a certain position at the same time is there after the shuffle (701.24g)
     for (o, i) in placed do
       if owners.contains ((← get).obj o).owner then modify (·.placeInLibrary o i)
+    -- the top card of a library that is played revealed may be another one now
+    let now ← get
+    if !now.tops.isEmpty then checkTops
     notice e₀ facts
     match depth with
     | 0 => return result
@@ -1533,7 +1604,7 @@ def mill (p : PlayerId) (n : Nat) : M (List ObjId) := do
   return os
 
 /-- Draw one card (121.1), or do something else instead. -/
-@[cr "603.11" "607.2h" "702.94a" "702.94b" "121.1" "121.2" "121.4" "121.6" "121.6b" "702.52a" "704.5b" "614.11"]
+@[cr "603.11" "607.2h" "702.94a" "702.94b" "121.1" "121.2" "121.4" "121.6" "121.6b" "121.9" "702.52a" "704.5b" "614.11"]
 def drawOne (p : PlayerId) : M (List ObjId) := do
   let e₀ := (← get).env
   let g := e₀.g
@@ -1564,6 +1635,7 @@ def drawOne (p : PlayerId) : M (List ObjId) := do
     if ((← get).player p).stats.cardsDrawn == 1 then
       if let some k := ((← get).env.chars new).keywords.find? (·.kind == .miracle) then
         if ← yesNo p (.may new) then
+          modify fun g => g.learn (List.range g.numPlayers) [new]
           modify fun g => { g with pending := g.pending ++ [{
             body := Body.of (.castFree (.ref .event) 1 { cost := .alternative k.cost, tag := "miracle" })
             key := { obj := new, index := 995 }

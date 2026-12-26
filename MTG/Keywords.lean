@@ -170,7 +170,7 @@ def expand (k : Keyword) : List Ability :=
   | .gravestorm => [.triggered { event := .casts .you self, zones := [.stack], body := Body.of (.copySpell .self .permanentsDiedThisTurn) }]
   | .cascade => [.triggered { event := .casts .you self, zones := [.stack], body := Body.of (.exileUntilCheaper (.stat .manaValue .self) false false) }]
   | .ripple => [.triggered { event := .casts .you self, zones := [.stack], body := Body.of (Effect.may
-      (.consider (.top .you n) >> .note 0 >>
+      (.reveal (.top .you n) >> .note 0 >>
         .castFree (.only (.ref (.noted 0)) (.sameNameAs .self)) n >>
         .toLibrary (.all .library (.is (.noted 0))) .bottom)) }]
   | .demonstrate => [.triggered { event := .casts .you self, zones := [.stack], body := Body.of (Effect.may
@@ -310,8 +310,8 @@ def expand (k : Keyword) : List Ability :=
   | .recover => [when (.dies (creature &&& .ownedBy .you))
       (.mayPay .you k.cost (.toHand (.ref .self)) (.exile (.ref .self))) (zones := [.graveyard])]
   | .hideaway => [when (.enters self)
-      (.consider (.top .you n) >> .note 0 >>
-        .chooseObjects .you .library (.is (.noted 0)) 1 1 >> .exile (.ref .it) >>
+      (.lookAt (.top .you n) >> .note 0 >>
+        .chooseObjects .you .library (.is (.noted 0)) 1 1 >> .exileFaceDown (.ref .it) (some .you) >>
         .toLibrary (.all .library (.is (.noted 0))) .bottomRandom)]
   | .champion => [
       when (.enters self) (.chooseObjects .you .battlefield (yours &&& ~~~self &&& k.quality) 0 1 >>

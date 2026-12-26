@@ -250,6 +250,8 @@ def noteChanges : M Unit := do
       let who := (e.g.obj o).heldBy
       let was : Env := { e with v := { e.v with map := e.v.map.insert o { e.chars o with controller := who } } }
       notice was [.did .loseControl who (some o) none 0 []]
+      -- the new controller of a face-down permanent may look at it (708.5)
+      if (e.g.obj o).faceDown then modify (·.learn [c] [o])
       modify fun g => g.modifyObj o fun ob => { ob with
         heldBy := c, sick := true
         designations := ob.designations.filter fun d => d != "held since upkeep" && d != "ring-bearer" }
@@ -659,6 +661,13 @@ def perform (p : PlayerId) : Action → M Unit
     let _ ← moveAll [{ obj := o, dest := .hand, by_ := some p }]
   | .concede => playersLeave [p]
 
+/-- While a special action is being taken, the top card of a library that changes isn't shown (401.5). -/
+@[cr "401.5"]
+def acting (m : M Unit) : M Unit := do
+  modify fun g => { g with acting := true }
+  m
+  modify fun g => { g with acting := false }
+
 /-- The player with priority acts or passes (117.3, 117.4).  After an action that player gets priority
 again; when all players pass in succession the top of the stack resolves, or the step ends. -/
 @[cr "724.6" "117.3" "117.3b" "117.3c" "117.3d" "117.4" "117.7" "405.5" "500.2" "601.2" "734.1"]
@@ -684,7 +693,7 @@ def takePriority (p : PlayerId) (passed : Nat) : M Unit := do
       set { g with stage := if g.stack.isEmpty then .stepEnds else .resolveTop }
     else set { g with stage := .priority (g.nextPlayer p) (passed + 1) }
   | a =>
-    match ← attempt (perform p a) with
+    match ← attempt (acting (perform p a)) with
     | .ok _ =>
       modify fun g => { g with idle := 0, seen := [], busy := g.busy + 1 }
       modify fun g => if g.outcome.isSome then g else
@@ -697,6 +706,7 @@ then triggered abilities are put on the stack, and this repeats until nothing ha
 @[cr "800.4j" "117.5" "704.3" "603.3b"]
 def settle (next : PlayerId) : M Unit := do
   noteChanges
+  checkTops
   if ← checkSBA then watchForLoop; return
   if (← get).outcome.isSome then return
   noticeStates
@@ -765,6 +775,7 @@ def revealCompanions : M Unit := do
       | .static (.companion d) .. => e.fulfills p d
       | _ => false
     let os ← choose p .openingHand (opts.map fun o => (.object o, o)) 0 1
+    modify fun g => g.learn (List.range g.numPlayers) os
     modify fun g => g.modifyPlayer p fun q => { q with companion := os.head? }
 
 @[cr "103.1" "103.3" "103.4" "103.5" "103.6" "103.6a" "103.6b" "103.8" "607.2n" "607.2p" "903.6"]
@@ -774,6 +785,7 @@ def setupStage (n : Nat) : M Unit := do
   | 0 =>
     -- what is done before the game begins (607.2n, 607.2p)
     for q in g.livingPlayers do
+      modify (·.learn [q] (g.player q).library)
       for o in (g.player q).library ++ g.command.filter fun o => (g.obj o).owner == q do
         for a in (← get).env.abilities o do
           match a.ability with
@@ -807,6 +819,7 @@ def setupStage (n : Nat) : M Unit := do
         for a in (← get).env.abilities o do
           if let .static (.revealOpening eff) .. := a.ability then
             if ← yesNo p (.may o) then
+              reveal [o]
               let _ ← execWith manaAct (ctxFor (← get) p o) eff
     modify fun g => { g with
       turn := 1, step := .untap, upcoming := turnSteps, stage := .stepBegins

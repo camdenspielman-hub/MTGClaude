@@ -148,7 +148,7 @@ def leaveStack (o : ObjId) (resolved : Bool) : M Unit := do
       { p with designations := s!"paradigm: {(g.env.chars o).name}" :: p.designations }
     addLasting (.trigger (.begins .main1 .you) (Body.of (.castCopy .it)) false)
       { you, source := o, it := r.filterMap id } .forever
-  else if has .cipher && (← chooseCipher you o) then return
+  else if ← andThen (has .cipher) (chooseCipher you o) then return
   else
   if ob.cast.exileAfter then
     let _ ← moveAll [{ obj := o, dest := .exile }]
@@ -269,7 +269,8 @@ def arrange (owner : PlayerId) (os : List ObjId) (pos : LibraryPos) : M (List Mo
   | .bottom =>
     return (← order owner .orderCards (os.map fun o => (.object o, o))).map fun o =>
       { obj := o, dest := .library, atBottom := true }
-  | .bottomRandom => return (← randomOrder os).map fun o => { obj := o, dest := .library, atBottom := true }
+  | .bottomRandom => return (← randomOrder os).map fun o =>
+      { obj := o, dest := .library, atBottom := true, blind := os.length ≥ 2 }
   | .shuffled => return os.map fun o => { obj := o, dest := .library, shuffle := true }
   | .nth n => return os.map fun o => { obj := o, dest := .library, nth := some n }
   | .ownersChoice => os.mapM fun o => do
@@ -392,6 +393,17 @@ def ventureInto (p : PlayerId) (into : Option String) : M Unit := do
     | some i => enterRoom p o d i
     | none => completeDungeon o; start
 
+/-- These players look at cards.  When several cards of a library are looked at, the others can't tell which
+of them is which any more. -/
+@[cr "701.20e"]
+def lookAt (ps : List PlayerId) (os : List ObjId) : M Unit := modify fun g =>
+  let inLibrary := os.filter fun o => (g.obj o).zone == .library
+  (if inLibrary.length ≥ 2 then g.forget ps inLibrary else g).learn ps os
+
+/-- Everyone sees these cards. -/
+@[cr "701.20a"]
+def reveal (os : List ObjId) : M Unit := modify fun g => g.learn (List.range g.numPlayers) os
+
 /-- Look at the top cards of a library: some go to the bottom or graveyard, the rest go back on top in
 any order. -/
 @[cr "701.22" "701.22a" "701.22b" "701.25" "701.25a" "701.25b" "701.25c"]
@@ -399,6 +411,7 @@ def scryOrSurveil (who : PlayerId) (n : Nat) (surveil : Bool) (of : PlayerId := 
   let g ← get
   let top := (g.player of).library.take n
   if n == 0 then return
+  lookAt [who] top
   let away ← choose who (if surveil then .surveilGraveyard else .scryBottom)
     (top.map fun o => (.object o, o)) 0 top.length
   let keep := top.filter (!away.contains ·)
@@ -444,7 +457,7 @@ def offerCopy (act : ManaActivator) (c : Ctx) (card : Card) (free : Bool) : M Ct
   set g
   let ways := g.env.waysToCast c.you copy { zone := .exile, cost := if free then .free else .normal }
   let mut done : List ObjId := []
-  if !ways.isEmpty && (← yesNo c.you (.may copy)) then
+  if ← andThen (!ways.isEmpty) (yesNo c.you (.may copy)) then
     if let some q ← chooseWay c.you copy ways then
       match ← attempt (castSpell act c.you copy q) with
       | .ok s => done := [s]
@@ -464,16 +477,20 @@ def _root_.MTG.Game.textOf (g : Game) (o : ObjId) : List Ability :=
 
 /-- One player searches their library for up to `n` cards that match.  Something may make them search only
 its top cards, or let somebody else make their choices. -/
-@[cr "701.23" "701.23a" "701.23b" "701.23d" "701.23f" "701.23h" "701.23i" "724.2"]
+@[cr "701.23" "701.23a" "701.23b" "701.23d" "701.23e" "701.23f" "701.23h" "701.23i" "724.2"]
 def lookFor (e : Env) (p : PlayerId) (f : Filter) (n : Nat) (already : List ObjId) : M (List ObjId) := do
   let qs := e.playerQualities p
   let lib := (e.g.player p).library
   let lib := qs.foldl (init := lib) fun l (q, _) => match q with | .searchesTop k => l.take k | _ => l
   let who := (qs.findSome? fun (q, c) => if q == .controlledWhileSearching then some c.you else none).getD p
+  lookAt [p, who].eraseDups lib
   let opts := lib.filter fun o => e.sat f o && !already.contains o
   -- cards with a stated quality needn't be found, but "a card" must be (701.23b, 701.23d)
   let lo := if f matches .any then min n opts.length else 0
-  choose who .search (opts.map fun o => (.object o, o)) lo n
+  let os ← choose who .search (opts.map fun o => (.object o, o)) lo n
+  -- effects that look for a certain kind of card have it revealed
+  if !(f matches .any) then reveal os
+  return os
 
 /-- An object became another one, and what refers to it follows it there (400.7c, 400.7k). -/
 @[cr "400.7c" "400.7k"]
@@ -672,6 +689,14 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
   | .consider s => do
     let os := ((← get).env.withCtx c).select s
     return { c with it := os, num := os.length }
+  | .lookAt s => do
+    let os := ((← get).env.withCtx c).select s
+    lookAt [c.you] os
+    return { c with it := os, num := os.length }
+  | .reveal s => do
+    let os := ((← get).env.withCtx c).select s
+    reveal os
+    return { c with it := os, num := os.length }
   -- life, damage and cards
   | .damage src objs players n => do
     let e := (← get).env.withCtx c
@@ -742,7 +767,9 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     return { c with it := all, num := all.length }
   | .revealHand w => do
     let e := (← get).env.withCtx c
-    return { c with it := (e.players w).flatMap fun p => (e.g.player p).hand }
+    let os := (e.players w).flatMap fun p => (e.g.player p).hand
+    reveal os
+    return { c with it := os }
   | .mill w n => do
     let e := (← get).env.withCtx c
     let mut all : List ObjId := []
@@ -759,10 +786,13 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
   | .surveil n => do
     scryOrSurveil c.you (((← get).env.withCtx c).nat n) true
     return c
-  | .dig n f m dest rest pos tapped => do
+  | .dig n f m dest rest pos tapped openly => do
     let e := (← get).env.withCtx c
     let top := (e.g.player c.you).library.take (e.nat n)
+    if openly then reveal top else lookAt [c.you] top
     let picked ← choose c.you .search ((top.filter (e.sat f)).map fun o => (.object o, o)) 0 (e.nat m)
+    -- a card that has to be of a certain kind is revealed
+    if !(f matches .any) then reveal picked
     let others := top.filter (!picked.contains ·)
     let restMoves ← if rest == .library then arrange c.you others pos
       else pure (others.map fun o => { obj := o, dest := rest })
@@ -772,6 +802,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
   | .digKeepTop n => do
     let g ← get
     let top := (g.player c.you).library.take n
+    lookAt [c.you] top
     let keep ← choose c.you .search (top.map fun o => (.object o, o)) 0 1
     let _ ← moveAll ((top.filter (!keep.contains ·)).map fun o => { obj := o, dest := .graveyard })
     return { c with it := keep, num := top.length }
@@ -782,6 +813,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
       let lib := (e.g.player p).library
       let before := lib.takeWhile fun o => !e.sat f o
       let hit := (lib.drop before.length).take 1
+      reveal (before ++ hit)
       let others := if dest == rest then [] else before
       let r ← moveAll (hit.map fun o => { obj := o, dest, tapped, under := some p })
       found := found ++ r.filterMap id
@@ -792,8 +824,10 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
   | .piles n => do
     let g ← get
     let top := (g.player c.you).library.take n
+    lookAt [c.you] top
     let faceDown ← choose c.you (.choose c.source) (top.map fun o => (.object o, o)) 0 top.length
     let faceUp := top.filter (!faceDown.contains ·)
+    reveal faceUp
     match ← chooseOne c.you (.choose c.source) ((g.opponents c.you).map fun p => (.player p, p)) with
     | none => return c
     | some opp =>
@@ -827,11 +861,11 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     return { c with it := r.filterMap id, num := (r.filterMap id).length }
   | .searchToTop f => do
     let e := (← get).env.withCtx c
+    lookAt [c.you] (e.g.player c.you).library
     let opts := (e.g.player c.you).library.filter (e.sat f)
     let picked ← choose c.you .search (opts.map fun o => (.object o, o)) 0 1
-    shuffleLibrary c.you
-    modify fun g => g.modifyPlayer c.you fun p =>
-      { p with library := picked ++ p.library.filter (!picked.contains ·) }
+    if !(f matches .any) then reveal picked
+    shuffleLibrary c.you (found := picked)
     return { c with it := picked, num := picked.length }
   | .shuffle w => do
     for p in ((← get).env.withCtx c).players w do shuffleLibrary p
@@ -881,7 +915,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     let e := (← get).env.withCtx c
     let os := e.acting s
     let hidden := some ((ps.map e.players).getD [])
-    let r ← moveAll (os.map fun o => { obj := o, dest := .exile, exiledBy := some c.source, exiledVia := c.granter, hidden })
+    let r ← moveAll (os.map fun o => { obj := o, dest := .exile, exiledBy := some c.source, exiledVia := c.granter, hidden, by_ := some c.you })
     return { c with it := r.filterMap id, num := os.length }
   | .wish w f n dest => do
     let e := (← get).env.withCtx c
@@ -890,6 +924,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
       -- a dungeon card stays outside unless someone ventures into it (309.2d)
       let opts := (e.g.player p).outside.filter fun o => e.sat f o && !(e.chars o).hasType .dungeon
       let os ← choose p .search (opts.map fun o => (.object o, o)) 0 n
+      if !(f matches .any) then reveal os
       all := all ++ (← moveAll (os.map fun o => { obj := o, dest, by_ := some p })).filterMap id
     return { c with it := all, num := all.length }
   | .exchangeCards a za b zb => do
@@ -939,7 +974,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     let mut moves : List Move := []
     for p in (os.map fun o => (g.obj o).owner).eraseDups do
       moves := moves ++ (← arrange p (os.filter fun o => (g.obj o).owner == p) pos)
-    let _ ← moveAll moves
+    let _ ← moveAll (moves.map fun m => { m with by_ := some c.you })
     -- a library is shuffled even if there was nothing to shuffle into it (701.24d)
     if os.isEmpty && pos == .shuffled then
       let owners := (((g.env.withCtx c).select s).map fun o => (g.obj o).owner).eraseDups
@@ -1280,7 +1315,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     let optional := (e.abilities o).any fun a => match a.ability with
       | .static (.additionalCost cs) .. => cs.any hidden
       | _ => false
-    if optional && !(← yesNo c.you (.may c.source)) then return { c with it := [], num := 0 }
+    if ← andThen optional (return !(← yesNo c.you (.may c.source))) then return { c with it := [], num := 0 }
     let some q ← chooseWay c.you o ways | return { c with it := [], num := 0 }
     match ← attempt (castSpell act c.you o q) with
     | .ok s => return { c with it := [s], num := 1 }
@@ -1312,7 +1347,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
       let ways := (e.waysToCast c.you o { zone := .exile, cost := .free }).filter fun q =>
         let mv : Int := (((e.g.obj o).faceFor q).manaCost.getD []).manaValue
         if orEqual then mv ≤ n else mv < n
-      if !ways.isEmpty && (← yesNo c.you (.may o)) then
+      if ← andThen (!ways.isEmpty) (yesNo c.you (.may o)) then
         if let some q ← chooseWay c.you o ways then
           match ← attempt (castSpell act c.you o q) with
           | .ok s => done := [s]
@@ -1584,6 +1619,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
       let e := g.env
       let tops := (g.apnap.filter fun p => p == c.you || p == opp).flatMap fun p =>
         ((g.player p).library.take 1).map (p, ·)
+      reveal (tops.map (·.2))
       let value (p : PlayerId) : Int := match tops.lookup p with
         | some o => e.manaValue o
         | none => -1

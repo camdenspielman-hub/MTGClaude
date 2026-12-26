@@ -1,4 +1,4 @@
-import MTG.Session
+import MTG.Sight
 import MTG.Agent
 import MTG.Cards.Prelude
 
@@ -47,30 +47,51 @@ def position (sides : List Side) (format : Format := {}) : Game :=
       (put .battlefield s.field g)))
   { g with turn := 5, step := .main1, upcoming := turnSteps.drop 3, stage := .settle 0, clock := 1000 }
 
+/-- What the scripts don't say, but the questions tell. -/
+structure Watch where
+  script : Script
+  /-- what the player asked could see at each question that `Script.asked` counts -/
+  views : List (Unit → Game) := []
+  /-- questions that offered a card the player can't see -/
+  blind : List String := []
+  deriving Inhabited
+
+/-- The scripted agent, watched. -/
+def Watch.agent : Prog.Agent Game Watch := fun g q w =>
+  let (a, script) := Script.agent g q w.script
+  let views := if script.asked.length == w.script.asked.length then w.views else
+    w.views ++ (q.who.map fun p _ => g.asSeenBy (g.decider p)).toList
+  let blind := (q.blind g).map fun o => s!"{(g.obj o).card.name} is hidden, but offered"
+  (a, { script, views, blind := w.blind ++ blind })
+
 structure Result where
   game : Game
   left : List (List Say)
   /-- who had to choose something, in order -/
   asked : List PlayerId := []
+  /-- what they saw at that time -/
+  views : List (Unit → Game) := []
   error : Option String := none
   deriving Inhabited
 
 /-- Run until the scripts are used up and nothing is on the stack, or `extra` holds. -/
 def runScript (g : Game) (lines : List (List Say)) (lastTurn : Option Nat := none)
     (fuel : Nat := 3000) : Result :=
-  let rec go : Nat → Session → Script → Result
-    | 0, { game := g, .. }, st => { game := g, left := st.lines, asked := st.asked, error := some "out of fuel" }
-    | fuel + 1, s, st =>
+  let finish (g : Game) (w : Watch) (error : Option String := none) (left := w.script.lines) : Result :=
+    { game := g, left, asked := w.script.asked, views := w.views, error := error.orElse fun _ => w.blind.head? }
+  let rec go : Nat → Session → Watch → Result
+    | 0, s, w => finish s.game w (some "out of fuel")
+    | fuel + 1, s, w =>
       let g := s.game
-      if g.stage == .over && s.suspended.isEmpty then { game := g, left := st.lines, asked := st.asked } else
+      if g.stage == .over && s.suspended.isEmpty then finish g w else
       let quiet := g.stack.isEmpty && g.pending.isEmpty && match g.stage with
         | .priority _ 0 => true | _ => false
-      if quiet && st.lines.all (·.isEmpty) then { game := g, left := [], asked := st.asked } else
-      if lastTurn.any (g.turn > ·) then { game := g, left := st.lines, asked := st.asked } else
-      match s.tick.run Script.agent st with
-      | (.ok s', st') => go fuel s' st'
-      | (.error e, st') => { game := g, left := st'.lines, error := some (reprStr e) }
-  go fuel { game := g } { lines := lines ++ List.replicate (g.numPlayers - lines.length) [] }
+      if quiet && w.script.lines.all (·.isEmpty) then finish g w (left := []) else
+      if lastTurn.any (g.turn > ·) then finish g w else
+      match s.tick.run Watch.agent w with
+      | (.ok s', w') => go fuel s' w'
+      | (.error e, w') => finish g w' (some (reprStr e))
+  go fuel { game := g } { script := { lines := lines ++ List.replicate (g.numPlayers - lines.length) [] } }
 
 /-! ## Questions about the result -/
 
@@ -105,6 +126,14 @@ def Result.tapped (r : Result) (n : String) : Bool :=
   (r.named .battlefield n).head?.any fun o => (r.game.obj o).tapped
 
 def Result.won (r : Result) (p : PlayerId) : Bool := r.game.outcome == some (.winner p)
+
+/-- The cards in a zone as this player sees them; those that are hidden have no name. -/
+def cardsSeen (view : Game) (z : ZoneKind) (owner : PlayerId) : List String :=
+  ((view.zone z).filter fun o => (view.obj o).owner == owner).map fun o => (view.obj o).card.name
+
+/-- What `p` knows about the cards in a zone at the end. -/
+def Result.seenBy (r : Result) (p : PlayerId) (z : ZoneKind) (owner : PlayerId) : List String :=
+  cardsSeen (r.game.asSeenBy p) z owner
 
 structure Test where
   name : String

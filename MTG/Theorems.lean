@@ -1,4 +1,4 @@
-import MTG.Session
+import MTG.Sight
 
 /-!
 # Theorems
@@ -624,6 +624,159 @@ theorem offered_targets_legal (e : Env) (src about : ObjId) (spec : TargetSpec) 
 
 end Targets
 
+/-! ## Hidden information -/
+
+section Sight
+
+/-- What a player sees of an object doesn't depend on the card, if they can't see which card it is. -/
+theorem Obj.asSeenBy_card (eyes : List PlayerId) (ob : Obj) (c : Card) (h : ob.hiddenFrom eyes) :
+    ({ ob with card := c } : Obj).asSeenBy eyes = ob.asSeenBy eyes := by
+  have h' : ({ ob with card := c } : Obj).hiddenFrom eyes = true := h
+  unfold Obj.asSeenBy
+  rw [h, h']
+  simp only [Bool.not_true, Bool.false_eq_true, if_false]
+
+private theorem hides_card (g : Game) (eyes : List PlayerId) (o x : ObjId) (c : Card) :
+    (g.modifyObj o fun ob => { ob with card := c }).hides eyes x = g.hides eyes x := by
+  simp only [Game.hides, Game.obj, Game.modifyObj, Array.getElem?_modify]
+  split
+  · cases g.objs[x]? <;> rfl
+  · rfl
+
+private theorem disguise_congr {g g' : Game} {eyes : List PlayerId} (h : ∀ x, g'.hides eyes x = g.hides eyes x) :
+    ∀ (os : List ObjId) (n : Nat), g'.disguise eyes n os = g.disguise eyes n os
+  | [], _ => rfl
+  | o :: os, n => by simp only [Game.disguise, h, disguise_congr h os]
+
+private theorem disguiseHand_congr {g g' : Game} {eyes : List PlayerId} (h : ∀ x, g'.hides eyes x = g.hides eyes x)
+    (n : Nat) (os : List ObjId) : g'.disguiseHand eyes n os = g.disguiseHand eyes n os := by
+  simp only [Game.disguiseHand, h]
+
+/-- 400.2: the position that a player sees is the same whatever card lies behind an object they can't see. -/
+@[cr "400.2" "401.2" "402.3" "708.5"]
+theorem Game.asSeenBy_card (g : Game) (p : PlayerId) (o : ObjId) (c : Card) (h : g.hides (g.eyes p) o) :
+    (g.modifyObj o fun ob => { ob with card := c }).asSeenBy p = g.asSeenBy p := by
+  let g' := g.modifyObj o fun ob => { ob with card := c }
+  have hh : ∀ x, g'.hides (g.eyes p) x = g.hides (g.eyes p) x := fun x => hides_card g _ o x c
+  have hb : ∀ i, g'.backs i = g.backs i := fun i => by simp [g', Game.backs, Game.modifyObj]
+  have ho : g'.objs.map (·.asSeenBy (g.eyes p)) = g.objs.map (·.asSeenBy (g.eyes p)) := by
+    apply Array.ext
+    · simp [g', Game.modifyObj]
+    · intro i h₁ h₂
+      simp only [g', Game.modifyObj, Array.getElem_map, Array.getElem_modify]
+      split
+      · next e =>
+        subst e
+        apply Obj.asSeenBy_card
+        have hi : o < g.objs.size := by simpa using h₂
+        simpa [Game.hides, Game.obj, hi] using h
+      · rfl
+  show g'.asSeenBy p = g.asSeenBy p
+  have he : g'.eyes p = g.eyes p := rfl
+  have hp : g'.players = g.players := rfl
+  have h₁ : g'.cardBacks = g.cardBacks := by funext q; simp only [Game.cardBacks, hb]
+  have h₂ : g'.cardsSeenBy (g.eyes p) = g.cardsSeenBy (g.eyes p) := by
+    funext q; simp only [Game.cardsSeenBy, hb, disguise_congr hh, disguiseHand_congr hh, hh]
+  simp only [Game.asSeenBy, he, hp, ho, h₁, h₂]
+  rfl
+
+/-- Two libraries that differ only in cards that can't be seen. -/
+def Game.SameToEyes (g : Game) (eyes : List PlayerId) : List ObjId → List ObjId → Prop
+  | [], [] => True
+  | a :: l, b :: l' => (a = b ∨ (g.hides eyes a ∧ g.hides eyes b)) ∧ g.SameToEyes eyes l l'
+  | _, _ => False
+
+private theorem disguise_order {g : Game} {eyes : List PlayerId} :
+    ∀ {l l' : List ObjId}, g.SameToEyes eyes l l' → ∀ n, g.disguise eyes n l' = g.disguise eyes n l
+  | [], [], _, _ => rfl
+  | a :: l, b :: l', h, n => by
+    obtain ⟨hab, h⟩ := h
+    rcases hab with rfl | ⟨ha, hb⟩ <;> simp [Game.disguise, disguise_order h, *]
+
+private theorem disguise_length (g : Game) (eyes : List PlayerId) :
+    ∀ (l : List ObjId) (n : Nat), (g.disguise eyes n l).length = l.length
+  | [], _ => rfl
+  | _ :: l, n => by simp [Game.disguise, disguise_length g eyes l]
+
+/-- 401.2: the position that a player sees doesn't say in what order the cards are that they can't tell apart:
+it's the same if hidden cards of a library change places, or are other objects altogether.  In a hand, only
+the cards that can be seen and the number of the others matter. -/
+@[cr "401.2" "401.4" "402.3" "701.24a"]
+theorem Game.asSeenBy_order (g : Game) (p q : PlayerId) (library hand : List ObjId)
+    (hl : g.SameToEyes (g.eyes p) (g.player q).library library)
+    (hh : (g.player q).hand.filter (fun o => !g.hides (g.eyes p) o) = hand.filter (fun o => !g.hides (g.eyes p) o))
+    (hn : (g.player q).hand.length = hand.length) :
+    (g.modifyPlayer q fun a => { a with library, hand }).asSeenBy p = g.asSeenBy p := by
+  let f : Player → Player := fun a => { a with library, hand }
+  have hlen : library.length = (g.player q).library.length := by
+    have := congrArg List.length (disguise_order hl 0)
+    simpa [disguise_length] using this
+  have hq : ∀ i a, g.players.toList[i]? = some a → i = q → a = g.player q := by
+    intro i a h e; subst e
+    simp [Game.player, Array.getElem?_toList] at h ⊢
+    simp [h]
+  have get : ∀ i, (g.players.modify q f).toList[i]? = (g.players.toList[i]?).map fun a => if i = q then f a else a := by
+    intro i
+    simp only [Array.getElem?_toList, Array.getElem?_modify]
+    by_cases e : q = i <;> simp [e, eq_comm]
+  have hb : ∀ i, (g.modifyPlayer q f).backs i = g.backs i := by
+    intro i
+    simp only [Game.backs, Game.modifyPlayer]
+    congr 2
+    rw [List.map_take, List.map_take]
+    congr 1
+    apply List.ext_getElem?
+    intro j
+    simp only [List.getElem?_map, get]
+    cases h : g.players.toList[j]? with
+    | none => rfl
+    | some a =>
+      by_cases e : j = q
+      · simp [e, f, hq j a h e, hlen, hn]
+      · simp [e]
+  have same : ∀ {β : Type} (F F' : Player × Nat → β), (∀ a i, i ≠ q → F' (a, i) = F (a, i)) →
+      F' (f (g.player q), q) = F (g.player q, q) →
+      (g.players.modify q f).toList.zipIdx.map F' = g.players.toList.zipIdx.map F := by
+    intro β F F' h₁ h₂
+    apply List.ext_getElem?
+    intro j
+    simp only [List.getElem?_map, List.getElem?_zipIdx, get]
+    cases h : g.players.toList[j]? with
+    | none => rfl
+    | some a =>
+      by_cases e : j = q
+      · have := hq j a h e
+        subst this; subst e
+        simpa using h₂
+      · simpa [e] using h₁ a j e
+  show (g.modifyPlayer q f).asSeenBy p = g.asSeenBy p
+  have hps : (g.modifyPlayer q f).players = g.players.modify q f := rfl
+  have hobjs : (g.modifyPlayer q f).objs = g.objs := rfl
+  have he : (g.modifyPlayer q f).eyes p = g.eyes p := rfl
+  have hhide : ∀ x, (g.modifyPlayer q f).hides (g.eyes p) x = g.hides (g.eyes p) x := fun _ => rfl
+  have h₁ : (g.players.modify q f).toList.zipIdx.map (g.modifyPlayer q f).cardBacks
+      = g.players.toList.zipIdx.map g.cardBacks := by
+    apply same
+    · intro a i _; simp only [Game.cardBacks, hb]
+    · simp only [Game.cardBacks, hb, f, hlen, hn]
+  have h₂ : (g.players.modify q f).toList.zipIdx.map ((g.modifyPlayer q f).cardsSeenBy (g.eyes p))
+      = g.players.toList.zipIdx.map (g.cardsSeenBy (g.eyes p)) := by
+    apply same
+    · intro a i _
+      simp only [Game.cardsSeenBy, hb, disguise_congr hhide, disguiseHand_congr hhide, hhide]
+    · simp only [Game.cardsSeenBy, hb, disguise_congr hhide, hhide, f, hlen,
+        disguise_order hl, Game.disguiseHand, ← hh, ← hn]
+  simp only [Game.asSeenBy, he, hps, hobjs, List.flatMap_def, h₁, h₂]
+  rfl
+
+/-- What a strategy decides depends only on what its player sees: if two positions, and the questions asked in
+them, look the same to the player, the decision is the same. -/
+theorem Strategy.decide_sees {τ : Type} (s : Strategy τ) (g g' : Game) (p : PlayerId) (q q' : Query) (memory : τ)
+    (hg : g.asSeenBy p = g'.asSeenBy p) (hq : q.asSeenBy g p = q'.asSeenBy g' p) :
+    s.decide g p q memory = s.decide g' p q' memory := by
+  simp only [Strategy.decide, hg, hq]
+
+end Sight
 /-! ## Audit
 
 Nothing above rests on `sorry` or on trusting compiled code: only on Lean's three standard axioms. -/

@@ -41,10 +41,11 @@ def tell (g : Game) (q : Query) (answer : List Nat) : Option String :=
     | _ => none
   | _ => none
 
-/-- A random player who also writes down what happens. -/
-def spectated : Prog.Agent Game (Rng × List String) := fun g q (r, log) =>
-  let (l, r) := randomCore g q r
-  (q.answer l, r, match tell g q l with | some s => s :: log | none => log)
+/-- Two random players at a table, and a spectator who writes down what happens. -/
+def spectated : Prog.Agent Game ((List Rng × Rng) × List String) := fun g q (s, log) =>
+  let (a, s) := table (fun _ => randomCore) g q s
+  let l : List Nat := match q, a with | .choose .., a => a.1.map (·.val) | _, _ => []
+  (a, s, match tell g q l with | some s => s :: log | none => log)
 
 def board (g : Game) : String :=
   let e := g.env
@@ -58,16 +59,16 @@ def board (g : Game) : String :=
       ", ".intercalate rest}"
 
 def watch (seed : Nat) : IO UInt32 := do
-  let mut r : Rng := { state := lcg (seed * 7919 + 13) }
+  let r : Rng := { state := lcg (seed * 7919 + 13) }
   let (a, r₁) := MTG.Test.randomDeck r
   let (b, r₂) := MTG.Test.randomDeck r₁
-  r := r₂
+  let mut s : List Rng × Rng := ([a.length, b.length].map fun n => { state := lcg (r₂.state + n) }, r₂)
   let mut g := Game.start [(a, []), (b, [])]
   let mut turn := 0
   for _ in List.range 6000 do
     if g.stage == .over then break
-    let (res, r', log) := g.tick.run spectated (r, [])
-    r := r'
+    let (res, s', log) := g.tick.run spectated (s, [])
+    s := s'
     match res with
     | .error e => IO.println s!"stopped: {reprStr e}"; return 1
     | .ok g' =>

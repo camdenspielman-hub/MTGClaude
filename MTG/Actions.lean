@@ -101,7 +101,7 @@ private def mine : Sel := .all .battlefield (creature &&& yours)
 private def has (k : KeywordKind) : Mod := .addAbility (.keyword { kind := k })
 
 /-- `n` cards looked at from the top of your library, remembered as note 0. -/
-private def lookAt (n : Amount) : Effect := .consider (.top .you n) >> .note 0
+private def lookAt (n : Amount) : Effect := .lookAt (.top .you n) >> .note 0
 /-- those of them that are still in the library -/
 private def looked : Sel := .all .library (.is (.noted 0))
 
@@ -162,7 +162,7 @@ def support : Effect := .putCounters (.ref (.target 0)) .p1p1 1
 
 @[cr "701.44a" "701.44b" "701.44c"]
 def explore (r : Ref) : Effect := .as (.controller r) (
-  lookAt 1 >> .ite (.isA (.noted 0) (.type .land)) (.toHand looked)
+  .reveal (.top .you 1) >> .note 0 >> .ite (.isA (.noted 0) (.type .land)) (.toHand looked)
     (.putCounters (.ref r) .p1p1 1 >> .may (.toGraveyard looked)))
 
 @[cr "701.46a"]

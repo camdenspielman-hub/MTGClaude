@@ -676,6 +676,8 @@ inductive PlayerQuality where
   | cantPlayLand (f : Filter)
   | cantDraw
   | lookAtTop
+  /-- plays with the top card of their library revealed (401.5) -/
+  | topRevealed
   | anyManaFor (f : Filter)
   /-- skips this step; skipping the beginning of combat step skips the whole combat phase -/
   | skips (s : Step)
@@ -943,6 +945,10 @@ inductive Effect where
   | note (slot : Nat)
   /-- make a selection the current "it" -/
   | consider (s : Sel)
+  /-- look at cards; they become "it" (701.20e) -/
+  | lookAt (s : Sel)
+  /-- reveal cards to all players; they become "it" (701.20a) -/
+  | reveal (s : Sel)
   /-- choose one of these objects as the current "it" -/
   | oneOf (s : Sel)
   /- life, damage and cards -/
@@ -962,9 +968,10 @@ inductive Effect where
   | fateseal (n : Amount)
   | scry (n : Amount)
   | surveil (n : Amount)
-  /-- look at the top `n`; put up to `m` matching cards into `dest`, the rest into `rest` -/
+  /-- look at the top `n`, or reveal them; put up to `m` matching cards into `dest`, the rest into `rest` -/
   | dig (n : Amount) (f : Filter) (m : Amount) (dest : ZoneKind := .hand)
       (rest : ZoneKind := .library) (pos : LibraryPos := .bottomRandom) (tapped : Bool := false)
+      (reveal : Bool := false)
   /-- look at the top `n`; you may put one back on top, the rest into your graveyard -/
   | digKeepTop (n : Nat)
   /-- reveal until a matching card; that card to `dest`, the rest to `rest` -/

@@ -64,7 +64,6 @@ impl	each draw is a separate event, in APNAP order, and is replaced one at a tim
 out	teams	121.2d
 impl	an offer to draw doesn't look at the library	121.3 121.3a
 impl	only `drawOne` counts as drawing	121.5
-partial	only miracle reveals a card as it's drawn	121.9
 impl	counters belong to the object, and a zone change makes a new one	122.2
 impl	last known counters are kept with the old object	122.9
 out	stickers	123.*
@@ -103,8 +102,7 @@ impl	zones are ordered lists	400.5
 impl	how something was cast or played stays with it (`CastInfo`)	400.7g-i
 impl	a move from exile to exile makes a new object	400.8 406.7
 impl	such instructions name all cards of the zone	400.12
-info	what players may look at, and how piles are kept	401.2 401.3 402.3 403.1 403.5 404.1 404.2 406.4 406.5 406.8 408.1
-partial	looking at the top card is allowed (`PlayerQuality.lookAtTop`), but nothing hides the others	401.5 401.6
+info	how piles are kept	403.1 403.5 404.1 406.4 406.5 406.8 408.1
 impl	`Env.visible .battlefield` is what effects see by default	403.2 403.3 403.4
 impl	only spells and abilities are ever put on the stack	405.6 405.6a-h
 impl	`Effect.exile`	406.1 406.2
@@ -173,11 +171,9 @@ impl	`Effect.exile`	701.13a
 impl	`Effect.fight`	701.14c 701.14d
 impl	goading twice changes nothing	701.15d
 impl	`Ref.it` finds the milled cards	701.17c 701.17d
-info	revealing and looking change nothing, because the engine has no hidden information	701.20a-e
 impl	players scry one after another in APNAP order	701.22c
 impl	`Trigger.scries` and `Trigger.surveils` see the finished action	701.22d 701.25d
-info	what a search may find is left to the player who searches	701.23c 701.23e
-impl	the found card is put on top after shuffling (`Effect.searchToTop`)	701.24b
+info	what a search may find is left to the player who searches	701.23c
 info	physical handling	701.27b
 impl	`transformObjs` ignores what can't transform	701.27e 701.28d 701.28e
 impl	`EnterHow.back`	701.27j 701.28h
@@ -229,7 +225,7 @@ info	dice and result tables	706.1b 706.3b 707.1
 impl	`Effect.rollDie` gives the number to an effect, which may be a table of conditions	706.3
 impl	a copy takes `Obj.toCopy` when it's made: the printed values, or those of an earlier copy effect	707.2a 707.2b 707.6 707.7 707.8 707.8a
 info	names in text track the object	707.11
-info	keeping face-down cards apart, and showing them	708.1 708.5 708.6 708.9 708.12
+info	keeping face-down cards apart, and showing them	708.1 708.6 708.12
 impl	`EnterHow.faceDown`; being face down comes after copy effects	708.3 708.10
 impl	a split card is one object with two faces	709.2
 info	both halves are part of the card	709.5b 716.2b 719.2a 721.2b 723.2b
@@ -246,7 +242,6 @@ impl	the inset frame is `Card.back`, used only while it's cast that way (`Obj.pr
 out	Attractions	718.*
 impl	an ability without a station symbol is an ordinary ability	722.4
 impl	`Effect.undesignate`	723.3b
-info	what a controlling player may see	724.4
 impl	`Game.decider` changes who answers, not what is asked	724.5b
 impl	`endTheTurn` stops only for state-based actions; triggers wait for the cleanup step	725.1e 725.1f 725.2c 725.2f
 impl	`Game.monarch` holds at most one player	726.3

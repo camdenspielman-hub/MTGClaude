@@ -450,8 +450,8 @@ def Rng.sample (r : Rng) (n : Nat) : Nat → List Nat × Rng
     | some x => (x :: l, r)
     | none => (l, r)
 
-/-- Plays random legal moves, but taps mana sensibly, prefers doing things to passing, and doesn't
-concede. -/
+/-- What a player who makes random legal moves answers, and what chance does.  The player taps mana
+sensibly, prefers doing things to passing, and doesn't concede. -/
 def randomCore (g : Game) (q : Query) (r : Rng) : List Nat × Rng :=
   match q with
   | .choose who why opts lo hi =>
@@ -513,9 +513,5 @@ def randomCore (g : Game) (q : Query) (r : Rng) : List Nat × Rng :=
   | .random n =>
     let (k, r) := r.next (n + 1)
     ([k], r)
-
-def randomAgent : Prog.Agent Game Rng := fun g q r =>
-  let (l, r) := randomCore g q r
-  (q.answer l, r)
 
 end MTG

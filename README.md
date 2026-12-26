@@ -4,13 +4,13 @@ The Comprehensive Rules (effective November 6, 2026) as a Lean 4 program that pl
 that theorems can be proved about, with all 517 differently named cards of Foundations ported to it.
 
 - **Rules.** About 13,000 lines of Lean, no dependencies. Each definition cites the rules it
-  implements, as in `@[cr "704.5a"]`. Of the 2,235 rules that say something to compute and are in
-  scope, 2,228 are implemented and 7 are simplified. Those numbers are the author's
+  implements, as in `@[cr "704.5a"]`. Of the 2,248 rules that say something to compute and are in
+  scope, 2,244 are implemented and 4 are simplified. Those numbers are the author's
   claims, not proofs; [COVERAGE.md](COVERAGE.md) lists the decision for each rule that isn't
   implemented.
 - **Cards.** Each card is data, written close to its printed text. All 517 have been compared with
   the official text, and each is played once by the tests.
-- **Theorems.** 56, about the same definitions the engine runs.
+- **Theorems.** 60, about the same definitions the engine runs.
 
 ## Try it
 
@@ -30,9 +30,10 @@ That plays a game between two random players with random Foundations decks. The 
 lake test
 ```
 
-That runs 1,322 scenarios, plays every card once, and plays ten random games, in about 40 seconds.
+That runs 1,392 scenarios, plays every card once, and plays ten random games, in about half a minute.
 After every step of a card test or random game it checks properties such as "no object is in two
-zones" and "nobody gets priority while a state-based action is waiting".
+zones" and "nobody gets priority while a state-based action is waiting". The random players see only what
+the rules let them see, and all tests check that nobody is offered a card that's hidden from them.
 
 ## What a card looks like
 
@@ -60,8 +61,12 @@ t "block and trade" [{ field := [c "Bear Cub"] }, { field := [c "Swab Goblin"] }
 A game is a value of type `Game`. `Game.tick` advances it by one small step. When a player has to
 decide something, or something is random, the step stops at a `Query` whose answer type contains only
 legal answers. A step is therefore a tree of questions, and the engine never picks an answer itself.
-An `Agent` does: a script in the tests, a random player in `mtg watch`. Theorems speak about all
-answers at once.
+An `Agent` does. Theorems speak about all answers at once.
+
+Hands, libraries and face-down cards are hidden. `Game.asSeenBy` is the position as one player sees it:
+cards they don't know are blank, and nothing tells which of them is which. A player is a `Strategy`, a
+function from that view and a question to an answer, and `table` lets several of them play each other, as in
+`mtg watch`. The scripts in the tests do see everything.
 
 | File in `MTG/` | Contents |
 |---|---|
@@ -80,6 +85,7 @@ answers at once.
 | `Commander` | partner commanders and color identity (903) |
 | `Dungeons` | the dungeons (309) |
 | `Agent` | the scripted and the random player |
+| `Sight` | hidden information: what each player can see, and players who see only that |
 | `Theorems` | what's proved |
 | `Cards/` | Foundations, and in `Special` a few old cards whose rules need them, such as Shahrazad |
 | `Test/` | scenarios, random games, the test driver |
@@ -96,17 +102,21 @@ The theorems in `MTG/Theorems.lean` rest only on Lean's standard axioms. Among t
 - Players at 0 life or with ten poison counters lose, unless something says they can't
   (`zero_life_loses`, `ten_poison_loses`, `cant_lose`).
 - Every target offered to a player is legal (`offered_targets_legal`).
+- What a player sees depends neither on which card lies behind an object they can't see nor on the order of
+  cards they can't tell apart (`Game.asSeenBy_card`, `Game.asSeenBy_order`).
 
 There is no proof that the engine as a whole matches the English text. The evidence for that is the
 citations and the scenarios.
 
 ## What it doesn't do
 
-[COVERAGE.md](COVERAGE.md) lists the seven rules that are simplified. The limits most likely to
+[COVERAGE.md](COVERAGE.md) lists the four rules that are simplified. The limits most likely to
 matter:
 
-- **Nothing is hidden.** An agent sees the whole position, including hands, libraries and face-down
-  cards. Two players who shouldn't know everything need a layer that filters it.
+- **A view can know less than a perfect memory.** What a player sees contains every card they know for
+  certain. When only something vaguer is known, such as "one of these two cards went back to the hand", it
+  shows nothing. When a card has to be named, the names on offer are those of the cards in the game, unless
+  the game is given a list in `Game.oracle`.
 - **Loops are recognized by their pattern.** No program can tell for every position whether the mandatory
   actions in it ever end, because Magic can simulate any computer. The game is a draw (104.4b) when the same
   things keep happening and every number that changes keeps growing, past any number written on a card.

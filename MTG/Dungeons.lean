@@ -83,7 +83,7 @@ def undercity : Dungeon := { name := "Undercity", rooms := [
     { Token.creature "Skeleton" [.black] [.skeleton] 4 1 with
       abilities := [.keyword { kind := .menace }] }) [8],
   room "Throne of the Dead Three"
-    (.consider (.top .you 10) >> .note 0 >>
+    (.reveal (.top .you 10) >> .note 0 >>
       .chooseObjects .you .library (creature &&& .is (.noted 0)) 0 1 >>
       .toBattlefield (.ref .it) (counters := [(.p1p1, 3)]) >>
       .modify (.ref .it) [.addAbility (.keyword { kind := .hexproof })] .untilYourNextTurn >>

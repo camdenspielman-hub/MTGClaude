@@ -225,6 +225,9 @@ structure Obj where
   /-- a card that nobody knows anything about, except that these players may look at it: one that was
   exiled face down (406.3a) or drawn while a spell was being cast (121.8) -/
   hidden : Option (List PlayerId) := none
+  /-- players who know which card this is, although its zone or being face down hides it: they looked at it,
+  it was revealed, or it came from somewhere they could see it.  Forgotten when it's shuffled away. -/
+  seenBy : List PlayerId := []
   /-- phased out until the lasting effect with this number ends (610.4) -/
   phasedUntil : Option Nat := none
   designations : List String := []
@@ -349,6 +352,8 @@ structure Player where
   companion : Option ObjId := none
   /-- who will control this player during their next turn (724.1) -/
   nextController : Option PlayerId := none
+  /-- the top card of this player's library, if the library is being played with that card revealed -/
+  shown : Option ObjId := none
   deriving Repr, BEq, Inhabited
 
 /-! ## Combat -/
@@ -589,6 +594,10 @@ structure Game where
   followUps : List (Ctx × Effect) := []
   /-- a spell or ability is being put on the stack: cards drawn now stay face down (121.8) -/
   casting : Bool := false
+  /-- a special action is being taken (401.5) -/
+  acting : Bool := false
+  /-- players the top card of whose library certain players can see, as of the last check (401.5) -/
+  tops : List (PlayerId × List PlayerId) := []
   /-- the static abilities, given by their sources, that players ignore this turn (116.2d) -/
   ignoring : List (PlayerId × ObjId) := []
   /-- what happens first in the next turn, because an earlier one was skipped (614.10b) -/
@@ -671,6 +680,21 @@ def copiable (o : Obj) : Face :=
 @[cr "707.2" "110.5a"]
 def toCopy (o : Obj) : Face :=
   if o.card.layout == .flip && !o.faceDown && o.copyOf.isNone then o.card.front else o.copiable
+
+/-- Can this player see which card this is?  Hands and libraries are hidden, and so are cards outside the
+game (400.2, 401.2, 402.3), face-down cards in exile (406.3) and face-down spells and permanents (708.5),
+unless the player knows the card some other way. -/
+@[cr "400.2" "401.2" "402.3" "404.2" "406.3" "708.5"]
+def visibleTo (o : Obj) (p : PlayerId) : Bool :=
+  o.seenBy.contains p || match o.zone with
+  | .battlefield | .stack | .command => !o.faceDown
+  | .graveyard => true
+  | .exile => match o.hidden with
+    | none => !o.faceDown
+    | some ps => ps.contains p
+  | .hand => o.hidden.isNone && o.owner == p
+  | .library => false
+  | .outside => o.kind != .card || o.owner == p
 
 end Obj
 
@@ -792,6 +816,23 @@ def removeFromZone (g : Game) (o : ObjId) (owner : PlayerId) (z : ZoneKind) : Ga
   | .graveyard => g.modifyPlayer owner fun p => { p with graveyard := p.graveyard.filter (· != o) }
   | .outside => g.modifyPlayer owner fun p => { p with outside := p.outside.filter (· != o) }
 
+/-- The players who can see which card an object is. -/
+def watchers (g : Game) (ob : Obj) : List PlayerId := (List.range g.numPlayers).filter ob.visibleTo
+
+/-- These players get to know which cards these are: they look at them, or the cards are revealed to
+everyone (701.20).  Nothing else about the cards changes (701.20b). -/
+@[cr "701.20a" "701.20b" "701.20c" "701.20e"]
+def learn (g : Game) (ps : List PlayerId) (os : List ObjId) : Game :=
+  os.foldl (init := g) fun g o =>
+    if ps.all (g.obj o).seenBy.contains then g else
+    g.modifyObj o fun ob => { ob with seenBy := ob.seenBy ++ ps.filter (!ob.seenBy.contains ·) }
+
+/-- From now on, only these players know which of these cards is which. -/
+def forget (g : Game) (except : List PlayerId) (os : List ObjId) : Game :=
+  os.foldl (init := g) fun g o =>
+    if (g.obj o).seenBy.all except.contains then g else
+    g.modifyObj o fun ob => { ob with seenBy := ob.seenBy.filter except.contains }
+
 /-- Create a brand new object. -/
 def newObj (g : Game) (mk : ObjId → Obj) (atBottom : Bool := false) : Game × ObjId :=
   let id := g.objs.size
@@ -872,6 +913,9 @@ def chooseObjects (who : PlayerId) (why : Prompt) (os : List ObjId) (lo hi : Nat
 
 def yesNo (who : PlayerId) (why : Prompt) : M Bool := do
   return (← choose who why [(.no, false), (.yes, true)] 1 1).headD false
+
+/-- `b`, and then `m`.  (In `b && (← m)`, `m` would be carried out whatever `b` is.) -/
+def andThen (b : Bool) (m : M Bool) : M Bool := if b then m else return false
 
 def number (who : PlayerId) (why : Prompt) (lo hi : Nat) : M Nat := do
   if hi ≤ lo then return lo
