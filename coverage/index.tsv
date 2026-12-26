@@ -26,7 +26,7 @@ rule	class	declarations or note
 101.4a	impl	the position shown to a player who chooses doesn't contain what earlier players chose until everyone has
 101.4b	impl	choices are made one at a time in APNAP order (`Game.apnap`)
 101.4c	impl	choices are made one at a time in APNAP order (`Game.apnap`)
-101.4d	gap	players choose one after another and see each other's choices, even hidden ones
+101.4d	gap	a later player's choice never makes an earlier player choose again
 101.4e	impl	choices are made one at a time in APNAP order (`Game.apnap`)
 102.1	cited	MTG.Player MTG.Game.turnOrderFrom MTG.nextTurn MTG.nextTurn_passes
 102.2	cited	MTG.Who MTG.Game.opponents MTG.Env.players

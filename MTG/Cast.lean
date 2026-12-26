@@ -861,6 +861,8 @@ def Env.canCast (e : Env) (p : PlayerId) (o : ObjId) (q : Permission) (anyTime :
     && (if q.sorcerySpeed then e.g.sorceryTiming p else anyTime || fast || e.g.sorceryTiming p)
     && (f.manaCost.isSome || !(q.cost matches .normal) || q.faceDown)
     && (let b := c.spellBody
+        -- the text that it has when it's cast this way: overload, cleave, awaken
+        let ctx := { ctx with cast := { ctx.cast with tags := q.tag :: ctx.cast.tags } }
         let ok := (e.withCtx ctx).modeFeasible e.g.objs.size o
         b.modes.isEmpty || if b.modal then b.modes.any ok else b.modes.all ok)
 
@@ -1190,7 +1192,10 @@ def activateAbility (act : ManaActivator) (who : PlayerId) (i : AbilityInst) (a 
     | some .saddle => helped .saddle
     | _ => []
   let targeted := (chosen.flatMap fun m => m.targets.flatten).eraseDups
-  notice e ((if cycling then [Fact.cycled who o] else []) ++ targetFacts e who s targeted ++ named)
+  -- the card is somewhere else by now, and its own abilities trigger from there (702.29c)
+  let now ← get
+  let card := ((now.obj o).movedTo).getD o
+  notice e ((if cycling then [Fact.cycled who card] else []) ++ targetFacts e who s targeted ++ named)
   doneCasting
   return s
 

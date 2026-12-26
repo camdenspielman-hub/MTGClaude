@@ -8,9 +8,9 @@ The document has 3183 numbered rules.  496 of them have nothing to compute and
 453 are about things outside the scope of this project (casual variants, deck
 construction, tournaments, nontraditional cards).  Of the remaining 2234:
 
-- 2224 (100%) are implemented: 1691 are cited by a declaration, 35 of those by a theorem
-- 9 (0%) are implemented with a simplification
-- 1 (0%) are not implemented
+- 2224 (99.6%) are implemented: 1691 are cited by a declaration, 35 of those by a theorem
+- 9 (0.4%) are implemented with a simplification
+- 1 (0.0%) are not implemented
 
 What this measures: a citation or a decision is the author's claim, so the numbers say which rules
 were considered and what was decided, not that every sentence of a rule was verified.  The
@@ -40,7 +40,7 @@ scenarios in `MTG/Test` are the evidence for behavior, and the theorems for what
 
 ## Not implemented
 
-- 101.4d: players choose one after another and see each other's choices, even hidden ones
+- 101.4d: a later player's choice never makes an earlier player choose again
 
 ## Implemented with a simplification
 

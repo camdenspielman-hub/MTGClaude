@@ -1404,8 +1404,10 @@ def doomed (os : List ObjId) (noRegen : Bool := false) (byEffect : Bool := true)
     let umbra := (e.visible .battlefield).find? fun a =>
       (e.g.obj a).attachedTo == some (.object o) && (e.g.obj a).live &&
         (e.abilities a).any fun i => i.ability matches .static (.replacement .umbra) ..
+    -- a static ability regenerates it every time (701.19b)
+    let always := (e.abilities o).any fun i => i.ability matches .static (.replacement .regenerate) ..
     if byEffect && ob.counter .shield > 0 then let _ ← removeCounters o .shield 1
-    else if ob.regenerationShields > 0 && !noRegen && !(e.chars o).quality .cantBeRegenerated then
+    else if (ob.regenerationShields > 0 || always) && !noRegen && !(e.chars o).quality .cantBeRegenerated then
       modify fun g => g.modifyObj o fun ob => { ob with
         regenerationShields := ob.regenerationShields - 1, damage := 0, deathtouched := false }
       let _ ← tapObjs [o]

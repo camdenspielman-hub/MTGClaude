@@ -3,13 +3,14 @@
 The Comprehensive Rules (effective November 6, 2026) as a Lean 4 program that plays the game and
 that theorems can be proved about, with all 517 differently named cards of Foundations ported to it.
 
-- **Rules.** About 10,000 lines of Lean, no dependencies. Each definition cites the rules it
-  implements, as in `@[cr "704.5a"]`. Of the 2,240 rules that say something to compute and are in
-  scope, 84% are implemented, 2% are simplified and 14% are missing.
-  [COVERAGE.md](COVERAGE.md) lists the missing and simplified ones by number.
+- **Rules.** About 13,000 lines of Lean, no dependencies. Each definition cites the rules it
+  implements, as in `@[cr "704.5a"]`. Of the 2,234 rules that say something to compute and are in
+  scope, 2,224 are implemented, 9 are simplified and 1 is missing. Those numbers are the author's
+  claims, not proofs; [COVERAGE.md](COVERAGE.md) lists the decision for each rule that isn't
+  implemented.
 - **Cards.** Each card is data, written close to its printed text. All 517 have been compared with
   the official text, and each is played once by the tests.
-- **Theorems.** 53, about the same definitions the engine runs.
+- **Theorems.** 56, about the same definitions the engine runs.
 
 ## Try it
 
@@ -29,7 +30,7 @@ That plays a game between two random players with random Foundations decks. The 
 lake test
 ```
 
-That runs 886 scenarios, plays every card once, and plays ten random games, in about half a minute.
+That runs 1,322 scenarios, plays every card once, and plays ten random games, in about 40 seconds.
 After every step of a card test or random game it checks properties such as "no object is in two
 zones" and "nobody gets priority while a state-based action is waiting".
 
@@ -72,11 +73,14 @@ answers at once.
 | `Keywords`, `Actions` | keyword abilities (702) and keyword actions (701) written out as abilities and effects |
 | `Events` | zone changes, replacement effects (614–616), triggers (603) |
 | `Cast`, `Resolve` | casting, activating, targets, costs, mana; carrying out effects |
-| `Combat`, `Turn` | combat (506–511), the turn, priority, state-based actions (704) |
+| `Combat`, `Turn` | combat (506–511), the turn, priority, state-based actions (704), loops, restarting the game (728) |
+| `Session` | subgames: a game together with the games it interrupts (730) |
+| `Text`, `TextChange`, `Equal` | effects that change words in a card's text (612); comparing abilities |
+| `Commander` | partner commanders and color identity (903) |
 | `Dungeons` | the dungeons (309) |
 | `Agent` | the scripted and the random player |
 | `Theorems` | what's proved |
-| `Cards/` | Foundations |
+| `Cards/` | Foundations, and in `Special` a few old cards whose rules need them, such as Shahrazad |
 | `Test/` | scenarios, random games, the test driver |
 
 ## What is proved
@@ -97,22 +101,24 @@ citations and the scenarios.
 
 ## What it doesn't do
 
-[COVERAGE.md](COVERAGE.md) is complete about rules. These are the gaps most likely to matter:
+[COVERAGE.md](COVERAGE.md) lists the ten rules that are missing or simplified. The limits most likely to
+matter:
 
 - **Nothing is hidden.** An agent sees the whole position, including hands, libraries and face-down
   cards. Two players who shouldn't know everything need a layer that filters it.
-- **A loop of mandatory actions isn't recognized as a draw** (104.4b); the game goes on.
-- **Not implemented:** subgames, restarting the game, banding, text-changing effects, companions and
-  partner commanders, and cards from outside the game.
+- **Only an exact repetition counts as a loop.** The game is a draw when the same position keeps coming
+  back (104.4b). A mandatory loop in which a number keeps growing, such as a life total, goes on
+  forever.
 - **Multiplayer** covers free-for-all and the main rules of Commander. The other variants of sections
   8 and 9 are out of scope, and so are deck construction and tournament rules.
 
-The one known difference in a Foundations card: Sorcerous Spyglass can name only cards that are in the
-game being played. Every one of the 517 cards is used in at least one scenario, but a scenario doesn't
-always try everything its card can do.
+One Foundations card differs from its text in play: Sorcerous Spyglass can name only cards that are in
+the game being played, unless the game is given a longer list in `Game.oracle`. Every one of the 517
+cards is used in at least one scenario, but a scenario doesn't always try everything its card can do.
 
-Many keywords and predefined tokens aren't in Foundations. They're tested with made-up cards, so
-expect to find more mistakes there than in Foundations.
+Most keywords and many effects aren't in Foundations. They're tested with made-up cards, usually in one
+simple situation, so expect to find more mistakes there than in Foundations, above all where two of
+them meet.
 
 ## Checking it
 
@@ -122,6 +128,9 @@ it only reports problems, such as a citation of a rule that doesn't exist.
 
 `scripts/check_cards.py` compares costs, types, power, toughness, keywords and numbers of the ported
 cards with a card list in MTGJSON format, which isn't included.
+
+`scripts/textchange.py` writes `MTG/TextChange.lean`, the functions that visit every word in a card's
+text. Run it after changing a type in `MTG/Syntax.lean`; `--check` reports whether the file is current.
 
 A citation is a claim by the author that a definition implements a rule, not a proof, so it can be wrong.
 

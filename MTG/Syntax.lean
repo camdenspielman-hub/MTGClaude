@@ -1341,7 +1341,7 @@ inductive Replacement where
   | draw (w : Who) (c : Change)
   /-- instead of drawing, mill `n` and return this card from the graveyard to hand (702.52) -/
   | dredge (n : Nat)
-  /-- the next time this would be destroyed, regenerate it instead (701.19) -/
+  /-- every time this would be destroyed, regenerate it instead (701.19b) -/
   | regenerate
   /-- if the attached permanent would be destroyed, destroy this Aura instead (702.89) -/
   | umbra
