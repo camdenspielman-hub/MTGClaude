@@ -15,7 +15,10 @@ holds effects that don't change characteristics (613.11). -/
 @[cr "613.1" "613.1a" "613.1b" "613.1c" "613.1d" "613.1e" "613.1f" "613.1g" "613.4" "613.4a" "613.4b"
      "613.4c" "613.4d" "613.11"]
 inductive Layer where
-  | control | text | types | colors | abilities
+  | control | text | types | colors
+  /-- "can't have" an ability: decided before any ability is added or removed (113.11) -/
+  | forbid
+  | abilities
   /-- 7a: characteristic-defining abilities -/
   | ptDefine
   /-- 7b: set to a value -/
@@ -28,13 +31,15 @@ inductive Layer where
   deriving DecidableEq, Repr, Inhabited
 
 def Layer.order : List Layer :=
-  [.control, .text, .types, .colors, .abilities, .ptDefine, .ptSet, .ptModify, .ptSwitch, .rules]
+  [.control, .text, .types, .colors, .forbid, .abilities, .ptDefine, .ptSet, .ptModify, .ptSwitch, .rules]
 
 /-- The layer in which a change is made. -/
 @[cr "613.1" "613.3"]
 def Mod.layer (cda : Bool) : Mod → Layer
   | .control _ => .control
-  | .name _ | .noManaCost => .text
+  | .name _ | .noManaCost | .reword _ | .rulesText _ | .fullText _ | .allNames _ => .text
+  | .cantHave _ => .forbid
+  | .keep _ => .rules
   | .addTypes _ | .setTypes _ | .removeTypes _ | .addSupertypes _ | .removeSupertypes _ | .addSubtypes _
   | .setSubtypes _ | .allCreatureTypes | .addChosenType | .setLandType _ => .types
   | .setColors _ | .addColors _ | .isChosenColor => .colors
@@ -67,11 +72,61 @@ def replaceSubtypes (c : Chars) (new : List Subtype) : Chars :=
 def dropMisfits (c : Chars) : Chars :=
   { c with subtypes := c.subtypes.filter fun s => c.types.any s.fits }
 
+/-- The faces and halves of a card, each as an object of its own whose characteristics can be looked at.
+Half of a split card, or a flipped card, is described by that part alone; the back of a double-faced card
+keeps the mana value of its front. -/
+@[cr "201.4b" "201.4c" "201.4d" "201.4e" "201.4f"]
+def Card.parts (c : Card) : List Obj :=
+  let whole : Obj := { id := 0, owner := 0, controller := 0, zone := .outside, card := c }
+  match c.back with
+  | none => [whole]
+  | some b => match c.layout with
+    | .transforming | .modalDoubleFaced | .meld => [whole, { whole with back := true }]
+    | .flip => [{ whole with copyOf := some c.front }, { whole with copyOf := some { b with manaCost := c.front.manaCost } }]
+    | _ => [{ whole with copyOf := some c.front }, { whole with copyOf := some b }]
+
+/-- The cards an effect may ask for by name. -/
+@[cr "108.1" "201.4"]
+def Game.knownCards (g : Game) : List Card :=
+  if !g.oracle.isEmpty then g.oracle else
+  (g.objs.toList.filter fun ob => ob.kind == .card).map (·.card)
+
+/-- The names of cards with stated characteristics: any face or half may be named. -/
+@[cr "201.4" "201.4a"]
+def Game.cardNames (g : Game) (e : Env) (f : Filter) : List String :=
+  let parts := g.knownCards.flatMap Card.parts
+  let fits (ob : Obj) : Bool :=
+    let id := g.objs.size
+    let g' := { g with objs := g.objs.push { ob with id } }
+    ({ e with g := g', v := { map := e.v.map.erase id } } : Env).sat f id
+  ((parts.filter fun ob => ob.copiable.name != "" && (f == .any || fits ob)).map (·.copiable.name)).eraseDups
+
 /-- Apply one change to one object.  `tag` numbers the abilities that the effect grants. -/
-@[cr "613.1" "205.1a" "205.1b" "613.4b" "613.4c" "613.4d" "105.3" "113.10" "113.10b" "707.9d"]
-def Mod.apply (e : Env) (src : ObjId) (tag : Nat) (o : ObjId) (c : Chars) : Mod → Chars
+@[cr "613.1" "205.1a" "205.1b" "613.4b" "613.4c" "613.4d" "105.3" "113.10" "113.10b" "113.11" "612.5" "612.6" "612.7" "707.9d"]
+def Mod.apply (e : Env) (src : ObjId) (tag : Nat) (o : ObjId) (c : Chars) : Mod → Chars :=
+  -- text that comes from another object is the object's own text (612.5, 612.6)
+  let textFrom (as : List Ability) : List AbilityInst := as.zipIdx.map fun (a, i) =>
+    { ability := a, key := { obj := o, granter := src + 1, index := 4000000 + tag * 100 + i } }
+  fun
   | .control w => { c with controller := (e.player? w).getD c.controller }
   | .name s => { c with name := s }
+  | .reword r => { c with
+      subtypes := c.subtypes.map r.onSubtype
+      abilities := c.abilities.map fun a => { a with ability := a.ability.reword r } }
+  | .rulesText as => { c with abilities := textFrom as }
+  | .fullText s => match (e.select s).head? with
+    | none => c
+    | some x =>
+      let b := (e.g.current x).baseChars
+      { b with
+        controller := c.controller, textPT := some (b.power, b.toughness), qualities := c.qualities
+        abilities := textFrom (b.abilities.map (·.ability)) }
+  | .allNames f => { c with moreNames := c.moreNames ++ (e.g.cardNames e f) }
+  | .cantHave k => { c with
+      forbidden := k :: c.forbidden
+      abilities := c.abilities.filter fun a => match a.ability with
+        | .keyword k' => k'.kind != k
+        | _ => true }
   | .addTypes ts => { c with types := c.types ++ ts.filter (!c.types.contains ·) }
   | .setTypes ts => dropMisfits { c with types := ts }
   | .removeTypes ts => dropMisfits { c with types := c.types.filter (!ts.contains ·) }
@@ -92,6 +147,7 @@ def Mod.apply (e : Env) (src : ObjId) (tag : Nat) (o : ObjId) (c : Chars) : Mod 
   | .addColors cs => { c with colors := Color.all.filter fun k => c.colors.contains k || cs.contains k }
   | .addAbility a =>
     let key : AbilityKey := { obj := o, granter := src + 1, index := tag }
+    if (match a with | .keyword k => c.forbidden.contains k.kind | _ => false) then c else
     { c with abilities := c.abilities ++ [{ ability := a, key, granter := some src }] }
   | .loseAllAbilities => { c with abilities := [], lostAbilities := true }
   | .loseKeyword k => { c with abilities := c.abilities.filter fun a => match a.ability with
@@ -110,15 +166,22 @@ def Mod.apply (e : Env) (src : ObjId) (tag : Nat) (o : ObjId) (c : Chars) : Mod 
   | .modPT p t => { c with power := c.power.map (· + e.amount p)
                            toughness := c.toughness.map (· + e.amount t) }
   | .switchPT => { c with power := c.toughness, toughness := c.power }
+  | .keep _ => c
   | .quality q => { c with qualities := c.qualities ++ [(q, src)] }
 
 /-! ## Exceptions to copying -/
 
 /-- "… except it has haste and its name is …": changes that become part of the copiable values of a
 copy.  Only changes that make sense there have an effect. -/
-@[cr "707.9" "707.9a" "707.9b" "707.9d"]
-def Face.except (f : Face) (ms : List Mod) : Face :=
+@[cr "707.9" "707.9a" "707.9b" "707.9c" "707.9d"]
+def Face.except (f : Face) (ms : List Mod) (original : Face := {}) : Face :=
   ms.foldl (init := f) fun f m => match m with
+    | .keep .colors => { f with colorsAre := some original.colors }
+    | .keep .name => { f with name := original.name }
+    | .keep .powerToughness => { f with power := original.power, toughness := original.toughness }
+    | .keep .types => { f with line := original.line }
+    | .keep .abilities => { f with abilities := original.abilities }
+    | .keep .manaCost => { f with manaCost := original.manaCost, colorsAre := some f.colors }
     | .name s => { f with name := s }
     | .addTypes ts => { f with line.types := f.line.types ++ ts.filter (!f.line.types.contains ·) }
     | .setTypes ts => { f with line.types := ts }
@@ -218,7 +281,7 @@ def Filter.readsPT : Filter → Bool
   | .stat s _ _ => isStat s
   | _ => false
 def Sel.readsPT : Sel → Bool
-  | .ref _ => false
+  | .ref _ | .topOfGraveyard _ => false
   | .all _ f => f.readsPT
   | .union a b => a.readsPT || b.readsPT
   | .only s f => s.readsPT || f.readsPT
@@ -238,7 +301,13 @@ def viewScope (g : Game) : List ObjId :=
   g.battlefield ++ g.stack ++ g.command ++ g.exile ++ g.zone .graveyard ++ g.zone .hand
 
 def startView (g : Game) : View :=
-  { map := g.viewScope.foldl (init := {}) fun m o => m.insert o (g.obj o).baseChars }
+  let copies := g.copying
+  { map := g.viewScope.foldl (init := {}) fun m o =>
+      let ob := g.obj o
+      let ob := if copies.isEmpty then ob else match copies.reverse.lookup o with
+        | some f => { ob with copyOf := some f }
+        | none => ob
+      m.insert o ob.baseChars }
 
 /-- Every static ability that is functioning now, seen from its source (113.6, 604.2). -/
 @[cr "113.6" "113.6a" "113.6b" "604.1" "604.2" "604.3" "611.3a" "611.3b"]
@@ -397,7 +466,9 @@ def runLayers (g : Game) (start : View) (base : View) : View :=
     let s := if ly == .ptDefine then
         { s with v := { map := s.v.map.fold (init := {}) fun m o c =>
           match base.map[o]? with
-          | some b => m.insert o { c with power := b.power, toughness := b.toughness }
+          | some b =>
+            let (p, t) := c.textPT.getD (b.power, b.toughness)
+            m.insert o { c with power := p, toughness := t, basePower := p, baseToughness := t }
           | none => m.insert o c } }
       else s
     let s := { s with v := applyCounters g ly s.v }

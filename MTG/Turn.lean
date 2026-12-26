@@ -518,6 +518,7 @@ mana cost of a creature card that was manifested or cloaked. -/
 def Env.faceUpCosts (e : Env) (o : ObjId) : List (List Cost) :=
   let ob := e.g.obj o
   if !ob.faceDown then [] else
+  let ob := e.g.current o
   let f := ob.copyOf.getD ob.printedFace
   (f.abilities.filterMap fun
     | .keyword k => if k.kind == .morph || k.kind == .disguise then some k.cost else none

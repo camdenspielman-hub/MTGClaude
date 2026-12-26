@@ -174,7 +174,7 @@ def counterObjs (os : List ObjId) (by_ : PlayerId := 0) : M (List ObjId) := do
   notice e (os.map fun o => .did .counter by_ (some o) none 0 [])
   return os
 
-@[cr "106.3" "106.4" "106.5" "106.7" "605.3b" "605.5"]
+@[cr "106.6a" "106.12b" "106.3" "106.4" "106.5" "106.7" "605.3b" "605.5"]
 def addMana (who : PlayerId) (c : Ctx) (ms : List ManaType) (rider : ManaRider) : M Nat := do
   let e := (← get).env
   -- a permanent that is tapped for mana may produce more (106.12b); all of it gets the riders (106.6a)
@@ -336,7 +336,7 @@ def merge (who : PlayerId) (spell target : ObjId) : M Unit := do
   let e := (← get).env
   let top ← choose who (.choose spell) [(.label "on top", true), (.label "on the bottom", false)] 1 1
   let onTop := top.headD true
-  let new := (e.g.obj spell).copiable
+  let new := (e.g.current spell).copiable
   modify fun g =>
     let g := g.removeFromZone spell (g.obj spell).owner .stack
     let g := g.modifyObj spell fun ob => { ob with
@@ -429,6 +429,33 @@ def attackPlace (c : Ctx) : M (Option Defender) := do
     if let some p := c.currentPlayer then return some (.player p)
     let opts := (g.opponents c.you).map fun p => (Choice.player p, Defender.player p)
     chooseOne c.you (.choose c.source) opts
+
+/-- Create a copy of a card outside the game, which the player may cast.  A copy of a split card has both
+halves, and either can be cast (709.3c). -/
+@[cr "707.12" "707.13" "707.14" "709.3c"]
+def offerCopy (act : ManaActivator) (c : Ctx) (card : Card) (free : Bool) : M Ctx := do
+  let (g, copy) := (← get).newObj fun id =>
+    { id, kind := .copy, owner := c.you, controller := c.you, zone := .exile, card, timestamp := (id : Nat) }
+  set g
+  let ways := g.env.waysToCast c.you copy { zone := .exile, cost := if free then .free else .normal }
+  let mut done : List ObjId := []
+  if !ways.isEmpty && (← yesNo c.you (.may copy)) then
+    if let some q ← chooseWay c.you copy ways then
+      match ← attempt (castSpell act c.you copy q) with
+      | .ok s => done := [s]
+      | .error _ => pure ()
+  if done.isEmpty then cease copy
+  return { c with it := done, num := done.length }
+
+/-- The rules text of an object, with the text-changing effects that apply to it. -/
+@[cr "612.5"]
+def _root_.MTG.Game.textOf (g : Game) (o : ObjId) : List Ability :=
+  g.lasting.foldl (init := (g.current o).copiable.abilities) fun as l => match l.kind with
+    | .modify os ms => if !os.contains o then as else ms.foldl (init := as) fun as m => match m with
+      | .reword r => as.map (·.reword r)
+      | .rulesText new => new
+      | _ => as
+    | _ => as
 
 /-- One player searches their library for up to `n` cards that match.  Something may make them search only
 its top cards, or let somebody else make their choices. -/
@@ -529,7 +556,7 @@ much it did, which is what "if you do" and "that much" ask about. -/
      "701.30d" "701.38a" "701.38b" "701.56a" "701.57a" "701.69a" "702.85a" "705.1" "705.2" "706.1"
      "706.1a" "706.3a" "706.3c" "706.8" "706.8a" "706.8b" "701.10f" "106.13" "118.8c" "118.12b" "500.10a" "603.12a" "603.2h" "701.24d" "702.85b" "729.1" "729.1a" "707.12" "707.12a" "104.4c" "701.12a" "701.12b" "701.12c" "701.42a" "701.42b"
      "701.42c" "713.5c" "713.6" "724.1" "724.1a" "614.10" "614.10a" "727.1" "727.2" "727.3" "727.5"
-     "121.7" "400.11c" "609.7" "609.7a" "610.4b" "610.4c" "615.11" "309.2d" "614.15" "616.1a" "700.8d" "701.12d" "701.12e" "701.12f" "701.12g"
+     "121.7" "400.11c" "609.7" "609.7a" "610.4b" "610.4c" "615.11" "111.11" "201.4a" "309.2d" "612.2" "701.12h" "707.4" "707.14" "709.5g" "903.4f" "614.15" "616.1a" "700.8d" "701.12d" "701.12e" "701.12f" "701.12g"
      "701.23g" "701.23j" "701.29a" "701.38d" "800.4f" "800.4i"]
 def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
   | .skip => return c
@@ -947,7 +974,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     match (e.refs r).head? with
     | none => return { c with it := [], num := 0 }
     | some o =>
-      let t := (e.g.obj o).toCopy.except (exceptions.map (Mod.freeze e))
+      let t := (e.g.current o).toCopy.except (exceptions.map (Mod.freeze e))
       let mut all : List ObjId := []
       for p in e.players w do all := all ++ (← createTokens p (e.nat n) t tapped defender)
       return { c with it := all, num := all.length }
@@ -1281,19 +1308,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     | none => return { c with it := [], num := 0 }
     | some o =>
       if !(e.g.obj o).live then return { c with it := [], num := 0 } else
-      let (g, copy) := (← get).newObj fun id =>
-        { id, kind := .copy, owner := c.you, controller := c.you, zone := .exile
-          card := (e.g.obj o).card, timestamp := e.g.clock }
-      set g
-      let ways := g.env.waysToCast c.you copy { zone := .exile, cost := .free }
-      let mut done : List ObjId := []
-      if !ways.isEmpty && (← yesNo c.you (.may o)) then
-        if let some q ← chooseWay c.you copy ways then
-          match ← attempt (castSpell act c.you copy q) with
-          | .ok s => done := [s]
-          | .error _ => pure ()
-      if done.isEmpty then cease copy
-      return { c with it := done, num := done.length }
+      offerCopy act c (e.g.obj o).card true
   | .addMana m rider => do
     let e := (← get).env.withCtx c
     let color : M (Option Color) := chooseOne c.you (.choose c.source)
@@ -1307,6 +1322,8 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
           let ks := (← color).toList
           pure (ks.flatMap fun k => List.replicate (e.nat n) (ManaType.color k))
       | .chosenColor => pure ((e.g.obj c.source).chosenColor.map ManaType.color).toList
+      | .commanderIdentity => do
+        pure (← chooseOne c.you (.choose c.source) ((e.g.commanderColors c.you).map fun k => (.color k, ManaType.color k))).toList
       | .symbols ss => pure (← ss.mapM (manaOfSymbol c.you c.source)).flatten
     let n ← addMana c.you c ms rider
     return { c with num := (n : Nat) }
@@ -1393,6 +1410,71 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
       if let some right ← chooseOne c.you (.choose o) (locked.map fun (l, r, _) => (.label l, r)) then
         unlockHalf c.you o right
     return c
+  | .lockDoor s => do
+    let e := (← get).env.withCtx c
+    for o in e.acting s do
+      let ds := (e.g.obj o).designations
+      let open_ := [("left door", "left unlocked"), ("right door", "right unlocked")].filter
+        fun (_, tag) => ds.contains tag
+      if let some tag ← chooseOne c.you (.choose o) (open_.map fun (l, tag) => (.label l, tag)) then
+        modify fun g => g.modifyObj o fun ob => { ob with designations := ob.designations.erase tag }
+    return c
+  | .becomeCopy s r ms d => do
+    let e := (← get).env.withCtx c
+    let some x := (e.refs r).head? | return { c with it := [], num := 0 }
+    let os := e.acting s
+    for o in os do
+      let now ← get
+      addLasting (.copy [o] ((e.g.current x).toCopy.except (ms.map (Mod.freeze e)) (now.current o).copiable)) c d
+    return { c with it := os, num := os.length }
+  | .changeText s kinds d => do
+    let e := (← get).env.withCtx c
+    let pairs : List (Choice × WordKind × Nat) := kinds.flatMap fun k => match k with
+      | .color => Color.all.zipIdx.map fun (x, i) => (.color x, k, i)
+      | .basicLand => LandType.basics.zipIdx.map fun (x, i) => (.label x.1, k, i)
+      | .creature => CreatureType.table.zipIdx.map fun ((_, x), i) => (.creatureType x, k, i)
+    let some (kind, i) ← chooseOne c.you (.choose c.source) pairs | return c
+    let some (_, j) ← chooseOne c.you (.choose c.source) (pairs.filter fun (_, k, j) => k == kind && j != i) | return c
+    let change : Option Reword := match kind with
+      | .color => return .color (← Color.all[i]?) (← Color.all[j]?)
+      | .basicLand => return .land (← LandType.basics[i]?).2 (← LandType.basics[j]?).2
+      | .creature => return .creature (← CreatureType.table[i]?).2 (← CreatureType.table[j]?).2
+    let os := e.acting s
+    if let some r := change then addLasting (.modify os [.reword r]) c d
+    return { c with it := os, num := os.length }
+  | .exchangeText a b d => do
+    let e := (← get).env.withCtx c
+    if let (some a, some b) := ((e.refs a).head?, (e.refs b).head?) then
+      if (e.g.obj a).live && (e.g.obj b).live && a != b then
+        let (ta, tb) := (e.g.textOf a, e.g.textOf b)
+        addLasting (.modify [a] [.rulesText tb]) c d
+        addLasting (.modify [b] [.rulesText ta]) c d
+    return c
+  | .createNamed w n name => do
+    let e := (← get).env.withCtx c
+    let faces := e.g.knownCards.flatMap fun k => k.parts.map (·.copiable)
+    let some face := faces.find? (·.name == name) | return { c with it := [], num := 0 }
+    let mut all : List ObjId := []
+    for p in e.players w do all := all ++ (← createTokens p (e.nat n) face)
+    return { c with it := all, num := all.length }
+  | .nameCard f among => do
+    let e := (← get).env.withCtx c
+    let names := (e.g.cardNames e f).filter fun s => among.isEmpty || among.contains s
+    if let some s ← chooseOne c.you .nameCard (names.map fun s => (.cardName s, s)) then
+      modify fun g => g.modifyObj c.source fun ob => { ob with chosenName := some s }
+    return c
+  | .noteCard s on => do
+    let e := (← get).env.withCtx c
+    if let some x := (e.select s).head? then
+      for o in e.acting on do modify fun g => g.modifyObj o fun ob => { ob with notedCard := some (e.g.obj x).card }
+    return c
+  | .castOracleCopy noted free => do
+    let g ← get
+    let me := g.obj c.source
+    let card := if noted then me.notedCard else
+      me.chosenName.bind fun s => g.knownCards.find? fun k => k.parts.any (·.copiable.name == s)
+    let some card := card | return { c with it := [], num := 0 }
+    offerCopy act c card free
   | .exchangeControl a b => do
     let e := (← get).env.withCtx c
     if let (some a, some b) := ((e.refs a).head?, (e.refs b).head?) then
@@ -1669,7 +1751,7 @@ def endOfTurnFates : List (String × Effect) := [
     .mayPlay (.ref .self) { zone := .exile, cond := ~~~(.isA .selfCard .arrivedThisTurn) } .forever)]
 
 /-- Resolve the top object of the stack (608). -/
-@[cr "400.7b" "603.7g" "607.2c" "607.2q" "608.1" "608.2" "608.2a" "608.2b" "701.27g" "608.2m" "608.2n" "608.3" "608.3a" "608.3b" "608.3d" "608.3e"
+@[cr "110.2b" "400.7b" "603.7g" "607.2c" "607.2q" "608.1" "608.2" "608.2a" "608.2b" "701.27g" "608.2m" "608.2n" "608.3" "608.3a" "608.3b" "608.3d" "608.3e"
      "608.3f" "608.3g" "303.4a" "405.5" "603.4" "307.1" "304.1" "302.1" "301.1" "303.1" "306.1"
      "310.1" "702.103e" "702.131a" "702.190b" "702.140b"]
 def resolveTop : M Unit := do
@@ -1677,6 +1759,8 @@ def resolveTop : M Unit := do
   let some o := g.stack.head? | return
   let e := g.env
   let ob := g.obj o
+  -- somebody else may control the spell now, and will control the permanent it becomes (110.2b)
+  let who := e.controller o
   match ob.text with
   | some t =>
     let k := getCount g.resolutions t.key + 1
@@ -1697,7 +1781,7 @@ def resolveTop : M Unit := do
     if ((← get).obj o).live then cease o
   | none =>
     let ch := e.chars o
-    let c : Ctx := { you := ob.controller, source := o, cast := ob.cast }
+    let c : Ctx := { you := who, source := o, cast := ob.cast }
     if ch.isPermanentCard then
       -- a permanent spell becomes a permanent; an Aura needs its target to still be legal
       let b := ch.spellBody
@@ -1712,13 +1796,13 @@ def resolveTop : M Unit := do
         -- a mutating creature spell with a legal target merges with it instead (702.140)
         if ob.cast.tags.contains "mutating" then
           if let some (.object t) := host then
-            merge ob.controller o t
+            merge who o t
             return
         -- a spell cast with sneak enters attacking in place of the creature that was returned
         let sneak := ob.cast.tags.contains "sneak"
         let attacking ← if sneak then attackPlace c else pure none
         let r ← moveAll [{ obj := o, dest := .battlefield, attachTo := if ch.isAura then host else none
-                           tapped := sneak, attacking, by_ := some ob.controller }]
+                           tapped := sneak, attacking, by_ := some who }]
         -- dash, blitz and warp: something happens to it at the beginning of the next end step
         if let [some new] := r then
           modify fun g =>
@@ -1735,14 +1819,14 @@ def resolveTop : M Unit := do
           for (tag, eff) in endOfTurnFates do
             if ob.cast.tags.contains tag then
               addLasting (.trigger (.begins .endStep .each) (Body.of eff) true)
-                { you := ob.controller, source := new } .forever
+                { you := who, source := new } .forever
         -- if it couldn't enter, it's put into its owner's graveyard (608.3e)
         if ((← get).obj o).live && ((← get).obj o).zone == .stack then leaveStack o false
     else
       -- ascend on an instant or sorcery (702.131a)
       if ch.hasKeyword .ascend then
-        let mine := (e.visible .battlefield).filter fun x => e.controller x == ob.controller
-        if mine.length ≥ 10 then modify fun g => g.modifyPlayer ob.controller fun p =>
+        let mine := (e.visible .battlefield).filter fun x => e.controller x == who
+        if mine.length ≥ 10 then modify fun g => g.modifyPlayer who fun p =>
           { p with designations := ("city's blessing" :: p.designations).eraseDups }
       let _ ← followBody o o ch.spellBody c
       leaveStack o true

@@ -147,6 +147,12 @@ structure Chars where
   subtypes : List Subtype := []
   /-- has every creature type (702.73) -/
   everyCreatureType : Bool := false
+  /-- names besides `name` (612.7) -/
+  moreNames : List String := []
+  /-- keyword abilities it can't have (113.11) -/
+  forbidden : List KeywordKind := []
+  /-- power and toughness from another object's text (612.6) -/
+  textPT : Option (Option Int × Option Int) := none
   abilities : List AbilityInst := []
   /-- it lost all abilities, those that come with its subtypes included -/
   lostAbilities : Bool := false
@@ -239,6 +245,10 @@ structure Obj where
   room : Nat := 0
   /-- a number noted for it (607.2e) -/
   noted : Option Int := none
+  /-- copiable values noted as it entered (707.2c) -/
+  notedFace : Option Face := none
+  /-- a card noted for it (707.14) -/
+  notedCard : Option Card := none
   /-- the object whose ability this is linked to (607.2) -/
   linkedTo : Option ObjId := none
   /-- die rolls stored on it: kind of die and result (706.8) -/
@@ -268,6 +278,8 @@ inductive LastingKind where
   | phaseInWhenLeaves (objs : List ObjId)
   /-- the next matching spell its controller casts is changed like this (611.2f) -/
   | nextSpell (f : Filter) (mods : List Mod)
+  /-- these objects are copies of something with these copiable values (707.4) -/
+  | copy (objs : List ObjId) (face : Face)
   deriving Inhabited
 
 @[cr "611.2" "613.7b" "603.7"]
@@ -484,6 +496,9 @@ structure DeedRecord where
 structure Game where
   objs : Array Obj := #[]
   players : Array Player := #[]
+  /-- the cards that exist, for effects that ask for a card by name (108.1); if it's empty, those that are
+  part of this game stand in for it -/
+  oracle : List Card := []
   /-- in order of arrival -/
   battlefield : List ObjId := []
   /-- top object first (405.2) -/
@@ -603,6 +618,30 @@ def getCount {α} [BEq α] (l : List (α × Nat)) (k : α) : Nat := (l.lookup k)
 namespace Game
 
 def obj (g : Game) (o : ObjId) : Obj := g.objs[o]?.getD default
+
+/-- The copy effects in force, in timestamp order: those that last for a while (707.4), and Auras that make
+what they enchant a copy of something chosen as they entered (707.2c). -/
+@[cr "707.2c" "707.4" "613.2a"]
+def copying (g : Game) : List (ObjId × Face) :=
+  let lasting := g.lasting.flatMap fun l => match l.kind with
+    | .copy os f => os.map fun o => (l.timestamp, o, f)
+    | _ => []
+  let auras := g.battlefield.filterMap fun a =>
+    let ob := g.obj a
+    match ob.notedFace, ob.attachedTo with
+    | some f, some (.object o) =>
+      if !ob.phasedOut && ob.copiable.abilities.any (· matches .static .hostIsCopy ..) then
+        some (ob.timestamp, o, f) else none
+    | _, _ => none
+  ((lasting ++ auras).mergeSort fun a b => a.1 ≤ b.1).map (·.2)
+
+/-- An object with the copy effects that apply to it. -/
+@[cr "613.2a"]
+def current (g : Game) (o : ObjId) : Obj :=
+  let ob := g.obj o
+  match g.copying.reverse.lookup o with
+  | some f => { ob with copyOf := some f }
+  | none => ob
 
 def player (g : Game) (p : PlayerId) : Player := g.players[p]?.getD default
 

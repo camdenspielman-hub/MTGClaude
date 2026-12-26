@@ -26,6 +26,7 @@ def possibleMana (e : Env) : Effect → List (List ManaType)
     | .oneOf ms => ms.map ([·])
     | .anyOneColor n => Color.all.map fun c => List.replicate (e.nat n) (.color c)
     | .many n t => [List.replicate (e.nat n) t]
+    | .commanderIdentity => (e.g.commanderColors e.c.you).map fun c => [ManaType.color c]
     | .chosenColor => ((e.g.obj e.c.source).chosenColor.map fun c => [ManaType.color c]).toList
     | .symbols ss => ss.foldl (init := [[]]) fun all s =>
       let ways : List (List ManaType) := match s with

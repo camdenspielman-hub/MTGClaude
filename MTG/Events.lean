@@ -384,6 +384,12 @@ structure Move where
   chosenPlayer : Option PlayerId := none
   chosenWord : Option String := none
   noted : Option Int := none
+  notedFace : Option Face := none
+  /-- what comes along with a copy effect (707.9e), and the source of that effect -/
+  extra : List CopyExtra := []
+  extraCtx : Ctx := { you := 0, source := 0 }
+  /-- triggered abilities linked to a copy effect (707.9g) -/
+  after : List Body := []
   exiledBy : Option ObjId := none
   /-- designations it has from the start -/
   marks : List String := []
@@ -417,7 +423,7 @@ def Game.move (g : Game) (v : View) (m : Move) : Game × ObjId :=
       chosenPlayer := m.chosenPlayer, chosenWord := m.chosenWord, devoured := m.devours
       cast := if resolving then old.cast else {}
       exiledBy := m.exiledBy, exiledVia := m.exiledVia, isCommander := old.isCommander, noted := m.noted
-      chosenEarly := old.chosenEarly
+      chosenEarly := old.chosenEarly, notedFace := m.notedFace
       hidden := if m.dest == .exile then m.hidden else none
       -- the half of a Room that was cast is unlocked (709.5d)
       designations := m.marks ++ if resolving && old.card.layout == .room then
@@ -545,6 +551,7 @@ structure Chosen where
   player : Option PlayerId := none
   word : Option String := none
   number : Option Int := none
+  face : Option Face := none
 
 /-- Make one of the choices of an "as …" ability. -/
 @[cr "614.1c" "614.1e" "614.12a" "614.12c" "607.2f" "607.2g" "607.2m"]
@@ -568,11 +575,16 @@ def chooseAs (who : PlayerId) (c : AsEnters) : M Chosen := do
     let w ← chooseOne who .asEnters (ws.map fun w => (.label w, w))
     return { word := w }
   | .cardName | .cardNameAfterLooking =>
-    -- any half or face may be named; the candidates are the names of cards in this game
-    let names := (g.objs.toList.flatMap fun o =>
-      o.card.front.name :: (o.card.back.map (·.name)).toList).eraseDups.filter (· != "")
-    let s ← chooseOne who .nameCard (names.map fun s => (.cardName s, s))
+    let s ← chooseOne who .nameCard ((g.cardNames g.env .any).map fun s => (.cardName s, s))
     return { name := s }
+  | .nameOf f =>
+    let s ← chooseOne who .nameCard ((g.cardNames { g.env with c := { you := who, source := g.objs.size } } f).map
+      fun s => (.cardName s, s))
+    return { name := s }
+  | .permanentToCopy f =>
+    let e : Env := { g.env with c := { you := who, source := g.objs.size } }
+    let o ← chooseOne who .asEnters (((e.visible .battlefield).filter (e.sat f)).map fun o => (.object o, o))
+    return { face := o.map fun o => (g.current o).toCopy }
 
 /-- Can this card show its other face as it transforms? -/
 @[cr "701.27c" "701.27d"]
@@ -582,7 +594,7 @@ def _root_.MTG.Game.canTurnOver (g : Game) (o : ObjId) : Bool :=
 
 /-- Apply everything that modifies how a permanent enters the battlefield.  To find out which effects
 apply, the permanent is looked at as it would exist on the battlefield (614.12). -/
-@[cr "616.1d" "702.155a" "702.155b" "702.150a" "702.82a" "702.82c" "702.38a" "702.104a" "614.12b" "614.1c" "614.1d" "614.12" "614.12a" "614.13" "616.1" "616.1b" "616.1c" "616.1e" "616.2"
+@[cr "707.9e" "707.9f" "707.9g" "616.1d" "702.155a" "702.155b" "702.150a" "702.82a" "702.82c" "702.38a" "702.104a" "614.12b" "614.1c" "614.1d" "614.12" "614.12a" "614.13" "616.1" "616.1b" "616.1c" "616.1e" "616.2"
      "707.5" "122.6" "122.6a" "113.6i" "208.2b" "702.82b"]
 def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
   | 0, _, m => return m
@@ -604,6 +616,13 @@ def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
     let choices := ws.filter fun w => w.r matches .asEnters _
     -- then come those that make its back face enter (616.1d)
     let backs := ws.filter fun w => w.r matches .entersBackUp _
+    if copies.isEmpty && !m.extra.isEmpty then
+      let e := { g.env with c := m.extraCtx }
+      let mut counters := m.counters
+      for x in m.extra do
+        for (k, n) in x.counters do counters := addCount counters k (e.nat n)
+      replaceEntering fuel done { m with extra := [], counters, after := m.extra.filterMap (·.trigger) }
+    else
     match copies.head?.orElse fun _ => backs.head?.orElse fun _ => choices.head?.orElse fun _ => ws.head? with
     | none =>
       -- all counters are known now; see how many are really put on it
@@ -630,10 +649,17 @@ def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
           if ← yesNo who .asEnters then
             pure { m with counters := addCount m.counters k (outside.nat n) }
           else pure { m with mods := m.mods ++ otherwise }
-        | .entersAsCopy f mods => do
+        | .entersAsCopy f mods extra => do
           let opts := (outside.visible .battlefield).filter fun o => outside.sat f o
           match (← chooseObjects who .asEnters opts 0 1).head? with
-          | some o => pure { m with copyOf := some ((g.obj o).toCopy.except mods) }
+          | some o =>
+            let original := (g'.obj id).copiable
+            let face := (g.current o).toCopy.except mods original
+            -- some exceptions depend on what the copy would be without them (707.9f)
+            let (g₁, new) := g.move g.view { m with copyOf := some face }
+            let e₁ : Env := { g := g₁, v := g₁.view, c := { you := who, source := new } }
+            let extra := extra.filter fun x => e₁.sat x.onlyIf new
+            pure { m with copyOf := some (face.except (extra.flatMap (·.mods)) original), extra, extraCtx := w.c }
           | none => pure m
         | .entersDesignated tag => pure { m with marks := tag :: m.marks }
         | .devour f n => do
@@ -661,12 +687,16 @@ def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
                         chosenName := r.name.orElse fun _ => m.chosenName
                         chosenPlayer := r.player.orElse fun _ => m.chosenPlayer
                         chosenWord := r.word.orElse fun _ => m.chosenWord
-                        noted := r.number.orElse fun _ => m.noted }
+                        noted := r.number.orElse fun _ => m.noted
+                        notedFace := r.face.orElse fun _ => m.notedFace }
         | .asEntersBecomes options => do
           let some ms ← chooseOne who .asEnters (options.zipIdx.map fun (ms, i) => (.mode i, ms)) | pure m
           pure { m with copyOf := some ((g'.obj id).copiable.except ms) }
         | _ => pure m
-      replaceEntering fuel (w.id :: done) m
+      -- an ability that it has only as a copy is a different one, even if it is in the same place
+      let done := if m.copyOf.isSome && w.r matches .entersAsCopy .. then done.filter (·.1 != w.id.1)
+        else w.id :: done
+      replaceEntering fuel done m
 
 /-- Apply everything that sends an object to a different zone, then everything that modifies how it
 enters the battlefield. -/
@@ -883,6 +913,9 @@ def moveAllAux : Nat → List Move → M (List (Option ObjId))
                 | _ => false then
               facts := facts ++ [.did .unattach (e₀.controller a) (some a) (some m.obj) 0 []]
         result := result ++ [some id]
+        for body in m.after do modify fun g => { g with pending := g.pending ++ [{
+          body, key := { obj := id, index := 995 }
+          ctx := { you := (g'.obj id).controller, source := id, event := { object := some id, newObject := some id } } }] }
         -- entering with counters counts as its controller putting them on it (122.6, 122.6a)
         if m.dest == .battlefield then
           facts := facts ++ m.counters.map fun (k, n) => .countersPut (g'.obj id).controller id k 0 n

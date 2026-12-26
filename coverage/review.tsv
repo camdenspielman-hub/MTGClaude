@@ -38,10 +38,8 @@ impl	a selection names the zone it looks in (`Sel.all`)	109.2a-c
 out	schemes, planes, vanguards and conspiracies	109.2d 109.4d-g
 impl	`ctxFor` gives every ability its controller	109.4a-c
 impl	permanents are the objects on the battlefield, with characteristics computed by `Game.view`	110.1 110.3 110.4a-c
-gap	taking control of a permanent spell	110.2b
 impl	status is kept in `Obj`, outside the characteristics, until something changes it	110.5c
 impl	tokens are ordinary objects of kind `token`	111.6 111.9 111.13
-gap	creating a token by naming a card	111.11
 impl	`Effect.copyToken` of nothing creates nothing	111.12
 impl	copies on the stack are objects of kind `copy`	112.1a 112.1b 112.2a
 impl	a spell's characteristics are computed like a permanent's, and lasting changes follow it (`Game.move`)	112.3 112.4
@@ -50,7 +48,6 @@ impl	each ability lists the zones it functions in	113.6c-h 113.6j-m
 out	abilities about deck construction	113.6n
 impl	filters tell spells from abilities	113.9
 impl	granted abilities are whole abilities, applied in timestamp order	113.10a 113.10c
-gap	"can't have" an ability	113.11
 impl	an emblem is an object of kind `emblem` with nothing but its abilities	114.3 114.5
 impl	targets are exactly the `TargetSpec`s of a body	115.1a-e 115.10 115.10a 115.10b
 impl	new targets are chosen within the modes already chosen	115.8
@@ -80,8 +77,6 @@ out	stickers	123.*
 # 2. Parts of a card
 info	parts of the card that are printed for people	200.2 200.3 201.1 201.2 201.5c 201.6 202.1a 203.1 205.3a 205.3f 206.1 206.2 206.5 207.1 207.2 207.2a-d 207.3 209.2 213.1 213.1a-g
 gap	interchangeable names	201.3 201.3a-c 201.4g
-partial	any half or face can be named, but only of cards that are in this game	201.4 201.4b-f
-gap	choosing a card name with stated characteristics	201.4a
 impl	`Ref.self` and `Ref.granter`	201.5 201.5a 201.5b
 impl	colors come from the mana cost (`Face.colors`) and layer 5	202.2a-c 202.2f 204.2
 impl	additional costs aren't part of `Face.manaCost`	202.4
@@ -166,7 +161,6 @@ impl	`Replacement.damage` describes the source with a filter	609.7b 609.7c 615.2
 impl	objects that return at the same time move together	610.3d
 impl	variables are fixed when the effect starts (`Mod.freeze`)	611.2d
 impl	`EnterHow.mods` applies as the permanent enters	611.2e 611.3c
-gap	text-changing effects	612.1 612.2 612.2a 612.5 612.6 612.7
 impl	changing abilities or the name doesn't touch other text	612.3 612.4 612.8
 out	stickers	612.9
 impl	`Obj.timestamp` is set when an object enters a zone or turns face up	613.7d 613.7f
@@ -192,7 +186,6 @@ impl	`Effect.unattach`	701.3d
 impl	`Cost.behold`	701.4a
 impl	`Effect.discard`	701.9b 701.9c
 impl	doubling is written with `Amount` arithmetic, `gainLife` and `doubleCounters`	701.10a-e 701.11a-c
-gap	exchanging zones, numbers or text boxes	701.12h
 impl	`Effect.exile`	701.13a
 impl	`Effect.fight`	701.14c 701.14d
 impl	goading twice changes nothing	701.15d
@@ -238,7 +231,7 @@ impl	`checkSBA` ends bestow for an Aura that isn't attached	702.103g
 impl	`CastInfo.tags` of a copy are those of the original	702.103c 702.103d 702.146b
 impl	the tribute that was paid is a designation	702.104b 702.112b
 out	conspiracies and Attractions	702.106a-f 702.159a 702.159b
-gap	two commanders	702.124a-k 702.124m 702.124n
+gap	two commanders	702.124b-h 702.124j-n
 impl	players who left aren't opponents any more	702.125b
 impl	`Obj.designations`	702.128b 702.171b
 impl	a player's designations are permanent and are seen by the next computation	702.131c 702.131d 702.195c
@@ -256,15 +249,11 @@ out	casual variants and Attractions	703.4e 703.4g 703.4h 704.6a 704.6b 704.6e 70
 info	dice and result tables	706.1b 706.3b 707.1
 impl	`Effect.rollDie` gives the number to an effect, which may be a table of conditions	706.3
 impl	a copy takes `Obj.toCopy` when it's made: the printed values, or those of an earlier copy effect	707.2a 707.2b 707.6 707.7 707.8 707.8a
-gap	copy effects of static abilities, a new choice of what to copy, and exceptions that depend on the copy	707.2c 707.4 707.9c 707.9e-g
 info	names in text track the object	707.11
-gap	cards that name another card to copy	707.13 707.14
 info	keeping face-down cards apart, and showing them	708.1 708.5 708.6 708.9 708.12
 impl	`EnterHow.faceDown`; being face down comes after copy effects	708.3 708.10
 impl	a split card is one object with two faces	709.2
-gap	casting a copy of a split card's right half	709.3c
 info	both halves are part of the card	709.5b 716.2b 719.2a 721.2b 723.2b
-gap	locking a door	709.5g
 info	appearance and handling	710.3 711.1 711.3 711.7 712.2a-c 712.3 712.3a-c 712.4 712.5 712.14 713.1 713.1a 713.2 713.2a-g 713.3 713.4 715.1 715.1a 715.2a 716.2c 717.1 717.2c 717.4 719.1 720.1 720.2 721.2c 722.1 722.3 723.1 723.2c
 impl	`Effect.flip` ignores what is already flipped	710.4
 impl	any half or face can be named	710.5 712.16 713.9 716.5 721.5 723.5
@@ -302,9 +291,7 @@ out	Grand Melee and team variants	807.* 808.* 809.* 810.* 811.*
 info	what the variants are	900.1 900.2 903.1 903.2 903.9
 out	Planechase, Vanguard, Archenemy and Conspiracy Draft	901.* 902.* 904.* 905.*
 out	building a Commander deck	903.3a 903.4a-e 903.5 903.5a-f
-gap	color identity in the text of a card	903.4 903.4f
 impl	`Filter.commander`	903.3d
-gap	characteristics of "your commander"	903.3e
 info	the additional loss condition is 903.10a	903.10
 out	cards from outside the game, Brawl and Commander Draft	903.11 903.11a 903.12a-h 903.13a-g
 
@@ -313,7 +300,7 @@ out	cards from outside the game, Brawl and Commander Draft	903.11 903.11a 903.12
 # Rules that are only a title for their subrules
 info	title	205.2 205.4
 info	title	701.4 701.5 701.11 701.13 701.16 701.28 701.29 701.30 701.31 701.32 701.33 701.35 701.37 701.38 701.39 701.40 701.41 701.42 701.43 701.44 701.45 701.46 701.47 701.48 701.49 701.50 701.51 701.52 701.53 701.54 701.55 701.56 701.57 701.58 701.59 701.60 701.61 701.62 701.63 701.64 701.65 701.66 701.67 701.68 701.69 701.70 701.71 701.72
-info	title	702.2 702.3 702.4 702.5 702.6 702.7 702.8 702.9 702.10 702.11 702.12 702.13 702.14 702.15 702.16 702.17 702.18 702.19 702.20 702.21 702.22 702.23 702.24 702.25 702.26 702.27 702.28 702.29 702.30 702.31 702.32 702.33 702.34 702.35 702.36 702.37 702.38 702.39 702.40 702.41 702.42 702.43 702.44 702.45 702.46 702.47 702.48 702.49 702.50 702.51 702.52 702.53 702.54 702.55 702.56 702.57 702.58 702.59 702.60 702.61 702.62 702.63 702.64 702.65 702.66 702.67 702.68 702.69 702.70 702.71 702.72 702.73 702.74 702.75 702.76 702.77 702.78 702.79 702.80 702.81 702.82 702.83 702.84 702.85 702.86 702.87 702.88 702.89 702.90 702.91 702.92 702.93 702.94 702.95 702.96 702.97 702.98 702.99 702.100 702.101 702.102 702.103 702.104 702.105 702.106 702.107 702.108 702.109 702.110 702.111 702.112 702.113 702.114 702.115 702.116 702.117 702.118 702.119 702.120 702.121 702.122 702.123 702.124 702.125 702.126 702.127 702.128 702.129 702.130 702.131 702.132 702.133 702.134 702.135 702.136 702.137 702.138 702.139 702.140 702.141 702.142 702.143 702.144 702.145 702.146 702.147 702.148 702.149 702.150 702.151 702.152 702.153 702.154 702.155 702.156 702.157 702.158 702.159 702.160 702.161 702.162 702.163 702.164 702.165 702.166 702.167 702.168 702.169 702.170 702.171 702.172 702.173 702.174 702.175 702.176 702.177 702.178 702.179 702.180 702.181 702.182 702.183 702.184 702.185 702.186 702.187 702.188 702.189 702.190 702.191 702.192 702.193 702.194 702.195 702.196
+info	title	702.2 702.3 702.4 702.5 702.6 702.7 702.8 702.9 702.10 702.11 702.12 702.13 702.14 702.15 702.16 702.17 702.18 702.19 702.20 702.21 702.22 702.23 702.24 702.25 702.26 702.27 702.28 702.29 702.30 702.31 702.32 702.33 702.34 702.35 702.36 702.37 702.38 702.39 702.40 702.41 702.42 702.43 702.44 702.45 702.46 702.47 702.48 702.49 702.50 702.51 702.52 702.53 702.54 702.55 702.56 702.57 702.58 702.59 702.60 702.61 702.62 702.63 702.64 702.65 702.66 702.67 702.68 702.69 702.70 702.71 702.72 702.73 702.74 702.75 702.76 702.77 702.78 702.79 702.80 702.81 702.82 702.83 702.84 702.85 702.86 702.87 702.88 702.89 702.90 702.91 702.92 702.93 702.94 702.95 702.96 702.97 702.98 702.99 702.100 702.101 702.102 702.103 702.104 702.105 702.106 702.107 702.108 702.109 702.110 702.111 702.112 702.113 702.114 702.115 702.116 702.117 702.118 702.119 702.120 702.121 702.122 702.123 702.125 702.126 702.127 702.128 702.129 702.130 702.131 702.132 702.133 702.134 702.135 702.136 702.137 702.138 702.139 702.140 702.141 702.142 702.143 702.144 702.145 702.146 702.147 702.148 702.149 702.150 702.151 702.152 702.153 702.154 702.155 702.156 702.157 702.158 702.159 702.160 702.161 702.162 702.163 702.164 702.165 702.166 702.167 702.168 702.169 702.170 702.171 702.172 702.173 702.174 702.175 702.176 702.177 702.178 702.179 702.180 702.181 702.182 702.183 702.184 702.185 702.186 702.187 702.188 702.189 702.190 702.191 702.192 702.193 702.194 702.195 702.196
 info	title	903.12 903.13
 info	how cards are written; there's nothing to do	609.5
 out	only for the attack-one-player and range-of-influence options	508.7d 508.7e

@@ -1,4 +1,5 @@
 import MTG.State
+import MTG.Text
 
 /-!
 # Reading card text
@@ -35,7 +36,7 @@ def isAura (c : Chars) : Bool := c.hasSubtype (.enchantment .aura)
 def isEquipment (c : Chars) : Bool := c.hasSubtype (.artifact .equipment)
 /-- The names of an object: two for a split card, none for a face-down permanent. -/
 @[cr "201.2a" "709.4a"]
-def names (c : Chars) : List String := (c.name.splitOn " // ").filter (· != "")
+def names (c : Chars) : List String := (c.name.splitOn " // ").filter (· != "") ++ c.moreNames
 
 def isLegendary (c : Chars) : Bool := c.supertypes.contains .legendary
 
@@ -84,7 +85,7 @@ def chars (e : Env) (o : ObjId) : Chars :=
   let ob := e.g.obj o
   match ob.lki with
   | some c => c
-  | none => (e.v.map[o]?).getD ob.baseChars
+  | none => (e.v.map[o]?).getD (e.g.current o).baseChars
 
 def controller (e : Env) (o : ObjId) : PlayerId := (e.chars o).controller
 
@@ -92,7 +93,7 @@ def controller (e : Env) (o : ObjId) : PlayerId := (e.chars o).controller
 front face's cost. -/
 @[cr "202.3c" "202.3" "202.3a" "202.3b" "202.3e" "708.2a"]
 def manaValue (e : Env) (o : ObjId) : Nat :=
-  let ob := e.g.obj o
+  let ob := e.g.current o
   let cost :=
     if ob.back && ob.card.layout == .transforming && ob.copyOf.isNone && !ob.faceDown then
       ob.card.front.manaCost
@@ -109,6 +110,12 @@ that is part of it. -/
 def _root_.MTG.Game.commanderIn (g : Game) (o : ObjId) : Option ObjId :=
   (o :: (g.obj o).components).find? fun x => (g.obj x).isCommander
 
+/-- The colors in the color identity of a player's commanders; none if they don't have one. -/
+@[cr "903.4" "903.4f"]
+def _root_.MTG.Game.commanderColors (g : Game) (p : PlayerId) : List Color :=
+  let mine := g.objs.toList.filter fun ob => ob.isCommander && ob.owner == p
+  Color.all.filter fun c => mine.any fun ob => ob.card.colorIdentity.contains c
+
 /-- If an object moved while the current spell or ability was resolving, the object it became. -/
 @[cr "400.7" "400.7e" "400.7j"]
 def follow (e : Env) (o : ObjId) : ObjId :=
@@ -117,7 +124,7 @@ def follow (e : Env) (o : ObjId) : ObjId :=
   | none => o
 
 /-- The objects a noun phrase refers to. -/
-@[cr "400.7f" "109.5" "608.2k" "607.1" "607.2"]
+@[cr "903.3e" "400.7f" "109.5" "608.2k" "607.1" "607.2"]
 def refs (e : Env) : Ref → List ObjId
   | .self => [e.c.source]
   | .selfCard => [((e.g.obj e.c.source).movedTo).getD e.c.source]
@@ -132,6 +139,8 @@ def refs (e : Env) : Ref → List ObjId
   | .noted i => (e.c.notes.lookup i).getD []
   | .current => e.c.current.toList
   | .granter => e.c.granter.toList
+  | .yourCommander => (List.range e.g.objs.size).filter fun o =>
+      (e.g.obj o).live && (e.g.obj o).owner == e.c.you && (e.g.commanderIn o).isSome
   | .linked => (e.g.obj e.c.source).linked.filter fun o => (e.g.obj o).live
   | .paid => e.c.cast.paid
   | .partner => (e.g.obj e.c.source).pairedWith.toList
@@ -368,6 +377,7 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
   | .counter k => (e.g.obj o).counter k > 0
   | .anyCounter => (e.g.obj o).counters.any (·.2 > 0)
   | .named s => (e.chars o).names.contains s
+  | .namedAmong ns => (e.chars o).names.any ns.contains
   | .sameNameAs r => (e.refs r).any fun a => (e.chars a).names.any (e.chars o).names.contains
   | .sharesColorWith r => (e.refs r).any fun a =>
       (e.chars a).colors.any (e.chars o).colors.contains
@@ -431,7 +441,7 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
   | .sameSector r => (e.refs r).any fun x => ["alpha sector", "beta sector", "gamma sector"].any fun s =>
       (e.g.obj o).designations.contains s && (e.g.obj x).designations.contains s
   | .linkedTo r => (e.g.obj o).linkedTo.any (e.refs r).contains
-  | .transformed => let ob := e.g.obj o
+  | .transformed => let ob := e.g.current o
     ob.zone == .battlefield && ob.back && ob.card.layout == .transforming && !ob.faceDown &&
       ob.components.isEmpty && ob.copyOf.isNone
 
@@ -441,6 +451,7 @@ def select (e : Env) : Sel → List ObjId
   | .all z f => (e.visible z).filter fun o => e.sat f o
   | .union a b => (e.select a ++ e.select b).eraseDups
   | .only s f => (e.select s).filter fun o => e.sat f o
+  | .topOfGraveyard w => (e.players w).flatMap fun p => (e.g.player p).graveyard.take 1
   | .top w n => (e.players w).flatMap fun p => (e.g.player p).library.take (e.amount n).toNat
 
 end

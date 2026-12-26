@@ -157,6 +157,8 @@ inductive Ref where
   | current
   /-- the object whose effect granted this ability -/
   | granter
+  /-- "your commander", wherever it is (903.3e) -/
+  | yourCommander
   /-- "the exiled card", "cards exiled with this": rule 607 -/
   | linked
   /-- objects used to pay the cost: "the sacrificed creature" -/
@@ -347,6 +349,8 @@ inductive Filter where
   | anyCounter
   | named (s : String)
   | sameNameAs (r : Ref)
+  /-- has one of these names, like "a name originally printed in the … expansion" (206.3) -/
+  | namedAmong (names : List String)
   | sharesColorWith (r : Ref)
   | sharesTypeWith (r : Ref)
   /-- of the type / color / name chosen for the source as it entered -/
@@ -400,6 +404,8 @@ inductive Sel where
   | ref (r : Ref)
   | all (z : ZoneKind) (f : Filter)
   | union (a b : Sel)
+  /-- the top card of a graveyard -/
+  | topOfGraveyard (w : Who)
   /-- the top `n` cards of a library -/
   | top (w : Who) (n : Amount)
   /-- those of `s` that match `f`: "each creature card milled this way" -/
@@ -789,9 +795,13 @@ inductive AsEnters where
   | host
   /-- look at an opponent's hand, then choose a card name -/
   | cardNameAfterLooking
+  /-- the name of a card with stated characteristics (201.4a) -/
+  | nameOf (f : Filter)
+  /-- a permanent, whose copiable values are noted for `Static.hostIsCopy` (707.2c) -/
+  | permanentToCopy (f : Filter)
   /-- one of these anchor words (607.2f, 614.12c) -/
   | word (ws : List String)
-  deriving DecidableEq, Repr, Inhabited
+  deriving BEq, Repr, Inhabited
 
 /-- What mana an effect adds. -/
 @[cr "106.3" "106.5"]
@@ -803,6 +813,8 @@ inductive ManaSpec where
   | anyOneColor (n : Amount)
   | many (n : Amount) (m : ManaType)
   | chosenColor
+  /-- one mana of any color in your commander's color identity (903.4f) -/
+  | commanderIdentity
   /-- mana given by symbols, which may be hybrid, Phyrexian or generic (106.8–106.10) -/
   | symbols (ms : ManaCost)
   deriving Repr, BEq, Inhabited
@@ -852,6 +864,39 @@ inductive DiscardHow where
 /-! ## Effects, abilities and card faces
 
 These are mutually recursive because effects grant abilities and create tokens that have abilities. -/
+
+/-- What a copy effect may leave as it was (707.9c). -/
+@[cr "707.9c"]
+inductive CopyPart where
+  | colors | name | powerToughness | types | abilities | manaCost
+  deriving DecidableEq, Repr, Inhabited
+
+/-- One word of a text replaced by another of the same sort. -/
+@[cr "612.1" "612.2"]
+inductive Reword where
+  | color (old new : Color)
+  | land (old new : LandType)
+  | creature (old new : CreatureType)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- The sorts of words that a text-changing effect may replace. -/
+inductive WordKind where
+  | color | basicLand | creature
+  deriving DecidableEq, Repr, Inhabited
+
+/-- The variants of partner (702.124). -/
+@[cr "702.124" "702.124a" "702.124i"]
+inductive Partner where
+  | partner
+  /-- "partner—[text]" -/
+  | group (text : String)
+  /-- "partner with [name]" -/
+  | with (name : String)
+  | friendsForever
+  | characterSelect
+  | doctorsCompanion
+  | chooseABackground
+  deriving DecidableEq, Repr, Inhabited
 
 mutual
 
@@ -990,6 +1035,23 @@ inductive Effect where
   | meld (a : Ref) (b : Sel)
   /-- unlock a door of each of these Rooms (709.5f) -/
   | unlockDoor (s : Sel)
+  /-- lock an unlocked half (709.5g) -/
+  | lockDoor (s : Sel)
+  /-- these permanents become copies of `r`, with exceptions (707.4) -/
+  | becomeCopy (s : Sel) (r : Ref) (exceptions : List Mod) (d : Duration)
+  /-- "replacing all instances of one color word with another, or …" (612.2) -/
+  | changeText (s : Sel) (kinds : List WordKind) (d : Duration := .forever)
+  /-- exchange the text boxes of two objects (612.5, 701.12h) -/
+  | exchangeText (a b : Ref) (d : Duration := .forever)
+  /-- create a token that has the characteristics of the card with this name (111.11) -/
+  | createNamed (w : Who) (n : Amount) (name : String)
+  /-- choose the name of a card that matches, possibly from a list; it's the source's chosen name -/
+  | nameCard (f : Filter) (among : List String := [])
+  /-- these objects note a card (707.14) -/
+  | noteCard (card : Sel) (on : Sel)
+  /-- create a copy of the card with the chosen name, or of the noted card, outside the game.  You may cast
+  it (707.13, 707.14) -/
+  | castOracleCopy (noted : Bool) (free : Bool)
   | exchangeControl (a b : Ref)
   /-- you and this player exchange life totals (701.12c) -/
   | exchangeLife (w : Who)
@@ -1135,6 +1197,16 @@ structure EnterHow where
   /-- "It's a Demon in addition to its other types": changes that last as long as it remains -/
   mods : List Mod := []
 
+/-- A part of a copy effect that comes with the copying: more exceptions, counters it enters with, or a
+triggered ability linked to it (707.9e–g). -/
+structure CopyExtra where
+  /-- what the copy has to be for this to apply -/
+  onlyIf : Filter := .any
+  mods : List Mod := []
+  counters : List (CounterKind × Amount) := []
+  /-- "when you do, …" -/
+  trigger : Option Body := none
+
 /-- One mode, or the whole text of a nonmodal spell or ability. -/
 structure Mode where
   targets : List TargetSpec := []
@@ -1170,6 +1242,14 @@ inductive Mod where
   | name (s : String)
   /-- has no mana cost, as an exception to copying -/
   | noManaCost
+  /-- some words of its text are replaced by others (612.2) -/
+  | reword (r : Reword)
+  /-- its rules text is replaced by this (612.5) -/
+  | rulesText (as : List Ability)
+  /-- has the full text of an object (612.6) -/
+  | fullText (s : Sel)
+  /-- has the names of all cards that match (612.7) -/
+  | allNames (f : Filter)
   /- layer 4 -/
   | addTypes (ts : List CardType)
   | setTypes (ts : List CardType)
@@ -1189,12 +1269,16 @@ inductive Mod where
   | addColors (cs : List Color)
   /- layer 6 -/
   | addAbility (a : Ability)
+  /-- can't have this ability: loses it, and nothing can add it (113.11) -/
+  | cantHave (k : KeywordKind)
   | loseAllAbilities
   | loseKeyword (k : KeywordKind)
   /-- gains flashback with cost equal to its mana cost -/
   | flashbackForManaCost
   /- layer 7 -/
   | setPT (p t : Option Amount)
+  /-- in an exception to a copy effect: this isn't copied, and the original value stays (707.9c) -/
+  | keep (part : CopyPart)
   | modPT (p t : Amount)
   | switchPT
   /-- a statement about the object, applied after its characteristics are known (613.11) -/
@@ -1216,7 +1300,7 @@ inductive Replacement where
   | entersBackUp (f : Filter)
   /-- enters with a designation, such as "prepared" -/
   | entersDesignated (tag : String)
-  | entersAsCopy (f : Filter) (mods : List Mod)
+  | entersAsCopy (f : Filter) (mods : List Mod) (extra : List CopyExtra)
   /-- as it enters, sacrifice any number of these; `n` +1/+1 counters for each (702.82) -/
   | devour (f : Filter) (n : Nat)
   /-- as it enters, reveal any number of cards that share a creature type; `n` +1/+1 counters for each
@@ -1316,12 +1400,16 @@ inductive Static where
   | companion (c : DeckCond)
   /-- objects matching `f` can't enter the battlefield from these zones (614.17d) -/
   | cantEnter (f : Filter) (froms : List ZoneKind)
+  /-- "enchanted creature is a copy of the chosen creature" (707.2c) -/
+  | hostIsCopy
   /-- "cast this spell only …": a condition for casting it at all -/
   | castOnly
   /-- you may begin the game with this on the battlefield (103.6a) -/
   | beginOnBattlefield
   /-- a deck can have any number of this card -/
   | anyNumberInDeck
+  /-- partner, and its variants (702.124); see `Card.canPartner` -/
+  | partner (p : Partner)
 
 structure Activated where
   cost : List Cost
@@ -1379,7 +1467,7 @@ structure Face where
 end
 
 deriving instance Inhabited for
-  Effect, EnterHow, Mode, Body, Mod, Replacement, Static, Activated, Triggered, Ability, Face
+  Effect, EnterHow, CopyExtra, Mode, Body, Mod, Replacement, Static, Activated, Triggered, Ability, Face
 
 attribute [cr "608.2c" "609.1" "610.1"] Effect
 attribute [cr "700.2" "700.2h"] Mode Body

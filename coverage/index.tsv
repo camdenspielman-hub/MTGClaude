@@ -171,7 +171,7 @@ rule	class	declarations or note
 107.17	out	Planechase and tickets
 107.17a	out	Planechase and tickets
 107.18	cited	MTG.chooseModes
-108.1	cited	MTG.Card
+108.1	cited	MTG.Card MTG.Game.knownCards
 108.2	cited	MTG.Card
 108.2a	info	what counts as a card
 108.2b	info	what counts as a card
@@ -201,7 +201,7 @@ rule	class	declarations or note
 110.1	impl	permanents are the objects on the battlefield, with characteristics computed by `Game.view`
 110.2	cited	MTG.Game.move
 110.2a	cited	MTG.Game.move
-110.2b	gap	taking control of a permanent spell
+110.2b	cited	MTG.resolveTop
 110.3	impl	permanents are the objects on the battlefield, with characteristics computed by `Game.view`
 110.4	cited	MTG.CardType.isPermanent
 110.4a	impl	permanents are the objects on the battlefield, with characteristics computed by `Game.view`
@@ -244,7 +244,7 @@ rule	class	declarations or note
 111.10v	cited	MTG.Token.mutagen
 111.10w	cited	MTG.Token.vibranium
 111.10x	cited	MTG.Token.heartwood
-111.11	gap	creating a token by naming a card
+111.11	cited	MTG.execWith
 111.12	impl	`Effect.copyToken` of nothing creates nothing
 111.13	impl	tokens are ordinary objects of kind `token`
 112.1	cited	MTG.ObjKind MTG.Chars.spellBody MTG.castSpell
@@ -293,7 +293,7 @@ rule	class	declarations or note
 113.10a	impl	granted abilities are whole abilities, applied in timestamp order
 113.10b	cited	MTG.Mod.apply
 113.10c	impl	granted abilities are whole abilities, applied in timestamp order
-113.11	gap	"can't have" an ability
+113.11	cited	MTG.Mod.apply
 113.12	cited	MTG.Quality
 114.1	cited	MTG.ObjKind MTG.execWith
 114.2	cited	MTG.execWith
@@ -517,13 +517,13 @@ rule	class	declarations or note
 201.3a	gap	interchangeable names
 201.3b	gap	interchangeable names
 201.3c	gap	interchangeable names
-201.4	partial	any half or face can be named, but only of cards that are in this game
-201.4a	gap	choosing a card name with stated characteristics
-201.4b	partial	any half or face can be named, but only of cards that are in this game
-201.4c	partial	any half or face can be named, but only of cards that are in this game
-201.4d	partial	any half or face can be named, but only of cards that are in this game
-201.4e	partial	any half or face can be named, but only of cards that are in this game
-201.4f	partial	any half or face can be named, but only of cards that are in this game
+201.4	cited	MTG.Game.knownCards MTG.Game.cardNames
+201.4a	cited	MTG.Game.cardNames MTG.execWith
+201.4b	cited	MTG.Card.parts
+201.4c	cited	MTG.Card.parts
+201.4d	cited	MTG.Card.parts
+201.4e	cited	MTG.Card.parts
+201.4f	cited	MTG.Card.parts
 201.4g	gap	interchangeable names
 201.5	impl	`Ref.self` and `Ref.granter`
 201.5a	impl	`Ref.self` and `Ref.granter`
@@ -1224,14 +1224,14 @@ rule	class	declarations or note
 611.3b	cited	MTG.Game.statics
 611.3c	impl	`EnterHow.mods` applies as the permanent enters
 611.3d	cited	MTG.Permission
-612.1	gap	text-changing effects
-612.2	gap	text-changing effects
-612.2a	gap	text-changing effects
+612.1	cited	MTG.Reword MTG.Reword.words MTG.Ability.reword
+612.2	cited	MTG.Reword MTG.Reword.words MTG.Ability.reword MTG.execWith
+612.2a	cited	MTG.Reword.words
 612.3	impl	changing abilities or the name doesn't touch other text
 612.4	impl	changing abilities or the name doesn't touch other text
-612.5	gap	text-changing effects
-612.6	gap	text-changing effects
-612.7	gap	text-changing effects
+612.5	cited	MTG.Mod.apply MTG.Game.textOf
+612.6	cited	MTG.Mod.apply
+612.7	cited	MTG.Mod.apply
 612.8	impl	changing abilities or the name doesn't touch other text
 612.9	out	stickers
 612.10	cited	MTG.castSpell
@@ -1244,7 +1244,7 @@ rule	class	declarations or note
 613.1f	cited	MTG.Layer MTG.applyCounters
 613.1g	cited	MTG.Layer
 613.2	cited	MTG.Obj.copiable
-613.2a	cited	MTG.Obj.copiable
+613.2a	cited	MTG.Obj.copiable MTG.Game.copying MTG.Game.current
 613.2b	cited	MTG.Obj.copiable
 613.2c	cited	MTG.Obj.copiable
 613.3	cited	MTG.Mod.layer MTG.nextEffect
@@ -1421,7 +1421,7 @@ rule	class	declarations or note
 701.12e	cited	MTG.execWith
 701.12f	cited	MTG.execWith
 701.12g	cited	MTG.execWith
-701.12h	gap	exchanging zones, numbers or text boxes
+701.12h	cited	MTG.execWith
 701.13	info	title
 701.13a	impl	`Effect.exile`
 701.14	cited	MTG.execWith
@@ -2177,8 +2177,8 @@ rule	class	declarations or note
 702.123	info	title
 702.123a	cited	MTG.Keyword.expand
 702.123b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
-702.124	info	title
-702.124a	gap	two commanders
+702.124	cited	MTG.Partner
+702.124a	cited	MTG.Partner
 702.124b	gap	two commanders
 702.124c	gap	two commanders
 702.124d	gap	two commanders
@@ -2186,7 +2186,7 @@ rule	class	declarations or note
 702.124f	gap	two commanders
 702.124g	gap	two commanders
 702.124h	gap	two commanders
-702.124i	gap	two commanders
+702.124i	cited	MTG.Partner
 702.124j	gap	two commanders
 702.124k	gap	two commanders
 702.124m	gap	two commanders
@@ -2536,9 +2536,9 @@ rule	class	declarations or note
 707.2	cited	MTG.Obj.copiable MTG.Obj.toCopy MTG.copyOnStack
 707.2a	impl	a copy takes `Obj.toCopy` when it's made: the printed values, or those of an earlier copy effect
 707.2b	impl	a copy takes `Obj.toCopy` when it's made: the printed values, or those of an earlier copy effect
-707.2c	gap	copy effects of static abilities, a new choice of what to copy, and exceptions that depend on the copy
+707.2c	cited	MTG.Game.copying
 707.3	cited	MTG.Obj.copiable
-707.4	gap	copy effects of static abilities, a new choice of what to copy, and exceptions that depend on the copy
+707.4	cited	MTG.Game.copying MTG.execWith
 707.5	cited	MTG.replaceEntering
 707.6	impl	a copy takes `Obj.toCopy` when it's made: the printed values, or those of an earlier copy effect
 707.7	impl	a copy takes `Obj.toCopy` when it's made: the printed values, or those of an earlier copy effect
@@ -2547,11 +2547,11 @@ rule	class	declarations or note
 707.9	cited	MTG.Face.except
 707.9a	cited	MTG.Face.except
 707.9b	cited	MTG.Face.except
-707.9c	gap	copy effects of static abilities, a new choice of what to copy, and exceptions that depend on the copy
+707.9c	cited	MTG.CopyPart MTG.Face.except
 707.9d	cited	MTG.Mod.apply MTG.Face.except
-707.9e	gap	copy effects of static abilities, a new choice of what to copy, and exceptions that depend on the copy
-707.9f	gap	copy effects of static abilities, a new choice of what to copy, and exceptions that depend on the copy
-707.9g	gap	copy effects of static abilities, a new choice of what to copy, and exceptions that depend on the copy
+707.9e	cited	MTG.replaceEntering
+707.9f	cited	MTG.replaceEntering
+707.9g	cited	MTG.replaceEntering
 707.10	cited	MTG.ObjKind MTG.copyOnStack
 707.10a	cited	MTG.copyOnStack
 707.10b	cited	MTG.copyOnStack
@@ -2561,10 +2561,10 @@ rule	class	declarations or note
 707.10f	cited	MTG.Game.move
 707.10g	cited	MTG.copyOnStack
 707.11	info	names in text track the object
-707.12	cited	MTG.rechooseTargets MTG.execWith
+707.12	cited	MTG.rechooseTargets MTG.offerCopy MTG.execWith
 707.12a	cited	MTG.execWith
-707.13	gap	cards that name another card to copy
-707.14	gap	cards that name another card to copy
+707.13	cited	MTG.offerCopy
+707.14	cited	MTG.offerCopy MTG.execWith
 708.1	info	keeping face-down cards apart, and showing them
 708.2	cited	MTG.Obj.faceDownFace
 708.2a	cited	MTG.Obj.faceDownFace MTG.Env.manaValue
@@ -2584,7 +2584,7 @@ rule	class	declarations or note
 709.3	cited	MTG.Obj.faceFor MTG.Card.twoWays MTG.Env.permissions MTG.Env.waysToCast
 709.3a	cited	MTG.Obj.faceFor MTG.Env.canCast
 709.3b	cited	MTG.Obj.printedFace
-709.3c	gap	casting a copy of a split card's right half
+709.3c	cited	MTG.offerCopy
 709.4	cited	MTG.Face.combine MTG.Obj.printedFace
 709.4a	cited	MTG.Face.combine MTG.Chars.names
 709.4b	cited	MTG.Face.combine
@@ -2597,7 +2597,7 @@ rule	class	declarations or note
 709.5d	cited	MTG.Game.move
 709.5e	cited	MTG.perform
 709.5f	cited	MTG.unlockHalf
-709.5g	gap	locking a door
+709.5g	cited	MTG.execWith
 709.5h	cited	MTG.Trigger.matches MTG.unlockHalf
 709.5i	cited	MTG.Trigger.matches MTG.unlockHalf
 709.5j	cited	MTG.unlockHalf
@@ -3103,14 +3103,14 @@ rule	class	declarations or note
 903.3b	cited	MTG.Game.commanderIn
 903.3c	cited	MTG.Game.commanderIn
 903.3d	impl	`Filter.commander`
-903.3e	gap	characteristics of "your commander"
-903.4	gap	color identity in the text of a card
+903.3e	cited	MTG.Env.refs
+903.4	cited	MTG.Card.colorIdentity MTG.Game.commanderColors
 903.4a	out	building a Commander deck
 903.4b	out	building a Commander deck
 903.4c	out	building a Commander deck
 903.4d	out	building a Commander deck
 903.4e	out	building a Commander deck
-903.4f	gap	color identity in the text of a card
+903.4f	cited	MTG.Game.commanderColors MTG.execWith
 903.5	out	building a Commander deck
 903.5a	out	building a Commander deck
 903.5b	out	building a Commander deck
