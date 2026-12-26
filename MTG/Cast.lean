@@ -57,9 +57,18 @@ def Env.compatible (e : Env) (spec : TargetSpec) (chosen : List Target) (t : Tar
     | .object a, .object b => (e.g.obj a).owner == (e.g.obj b).owner
     | _, _ => true)
 
+/-- Who makes a choice that the text gives to somebody else.  If several players could, the controller
+says who does. -/
+@[cr "601.7" "601.7a" "602.3" "602.3a" "700.2e" "800.4g"]
+def chooserFor (src : ObjId) (c : Ctx) : Option Who → M PlayerId
+  | none => return c.you
+  | some w => do
+    let ps := ((← get).env.withCtx c).players w
+    return (← chooseOne c.you (.choose src) (ps.map fun p => (.player p, p))).getD c.you
+
 /-- Choose targets for one instance of the word "target". `none` if there aren't enough. -/
 @[cr "601.2c" "115.1" "115.3" "115.6" "603.3d"]
-def chooseTargets (src about : ObjId) (slot : Nat) (spec : TargetSpec) (c : Ctx) :
+def chooseTargets (src about : ObjId) (slot : Nat) (spec : TargetSpec) (c : Ctx) (by_ : PlayerId := c.you) :
     M (Option (List Target)) := do
   let e := (← get).env.withCtx c
   let opts := (e.legalTargets src about spec).filter fun t =>
@@ -68,7 +77,7 @@ def chooseTargets (src about : ObjId) (slot : Nat) (spec : TargetSpec) (c : Ctx)
   let hi := e.nat spec.hi
   if opts.length < lo then return none
   let ask (opts : List Target) (lo hi : Nat) :=
-    choose c.you (.target src slot) (opts.map fun t => (t.choice, t)) lo hi
+    choose by_ (.target src slot) (opts.map fun t => (t.choice, t)) lo hi
   if !spec.differentControllers && !spec.singleOwner then
     return some (← ask opts lo hi)
   -- pick one at a time, so that each choice respects the earlier ones
@@ -89,22 +98,24 @@ def divideAmong (who : PlayerId) (src : ObjId) (total : Nat) : List Target → M
     let n ← number who (.divide src t) 1 (total - ts.length)
     return n :: (← divideAmong who src (total - n) ts)
 
-/-- Choose all targets of one mode. -/
-@[cr "601.2c" "601.2d"]
+/-- Choose all targets of one mode: first those that the controller chooses (601.7b). -/
+@[cr "601.2c" "601.2d" "601.7b" "602.3b"]
 def chooseModeTargets (src about : ObjId) (i : Nat) (m : Mode) (c : Ctx) :
     M (Option ModeChoice) := do
-  let mut targets : List (List Target) := []
-  let mut division : List (List Nat) := []
-  for (spec, slot) in m.targets.zipIdx do
-    let some ts ← chooseTargets src about slot spec { c with targets } | return none
+  let mut targets : List (List Target) := m.targets.map fun _ => []
+  let mut division : List (List Nat) := m.targets.map fun _ => []
+  let specs := m.targets.zipIdx
+  for (spec, slot) in specs.filter (·.1.chooser.isNone) ++ specs.filter (·.1.chooser.isSome) do
+    let by_ ← chooserFor src { c with targets } spec.chooser
+    let some ts ← chooseTargets src about slot spec { c with targets } by_ | return none
     let ds ← match spec.divide with
       | none => pure []
       | some n =>
         let total := ((← get).env.withCtx c).nat n
         if ts.length > total then return none
         divideAmong c.you src total ts
-    targets := targets ++ [ts]
-    division := division ++ [ds]
+    targets := targets.set slot ts
+    division := division.set slot ds
   return some { index := i, targets, division }
 
 /-- Are there enough legal targets for this mode?  Targets described in terms of earlier targets are
@@ -117,7 +128,7 @@ def Env.modeFeasible (e : Env) (src about : ObjId) (m : Mode) : Bool :=
       (spec.filter.map (·.asksAbout fun | .attachedTo (.target _) => true | _ => false)).getD false
 
 /-- Choose modes (601.2b, 700.2).  `none` if not enough modes can be chosen. -/
-@[cr "601.2b" "603.3c" "700.2" "700.2a" "700.2b" "700.2d" "702.42a" "702.42b"]
+@[cr "107.18" "700.2e" "700.2i" "601.2b" "603.3c" "700.2" "700.2a" "700.2b" "700.2d" "702.42a" "702.42b"]
 def chooseModes (src about : ObjId) (key : AbilityKey) (b : Body) (c : Ctx) : M (Option (List Nat)) := do
   let e := (← get).env.withCtx c
   if !b.modal then
@@ -131,15 +142,28 @@ def chooseModes (src about : ObjId) (key : AbilityKey) (b : Body) (c : Ctx) : M 
   let entwined := c.cast.tags.contains "entwined"
   let lo := if entwined then b.modes.length else e.nat b.lo
   let hi := if entwined then b.modes.length else e.nat b.hi
-  if ok.isEmpty || (!b.mayRepeat && ok.length < lo) then return none
-  let picked ← if b.mayRepeat then do
+  if ok.isEmpty || (!b.mayRepeat && b.pawprints.isNone && ok.length < lo) then return none
+  let by_ ← chooserFor src c b.chooser
+  let picked ← if let some total := b.pawprints then do
+      -- any number of modes, as long as there are enough pawprints (700.2i)
+      let price (i : Nat) := (b.modes[i]?.map (·.pawprints)).getD 0
+      let mut l : List Nat := []
+      let mut left := total
+      for _ in List.range total do
+        let opts := ok.filter fun i => price i ≤ left && (b.mayRepeat || !l.contains i)
+        let more ← choose by_ (.modes src) (opts.map fun i => (.mode i, i)) 0 1
+        if more.isEmpty then break
+        l := l ++ more
+        left := left - (more.map price).sum
+      pure l
+    else if b.mayRepeat then do
       let mut l : List Nat := []
       for i in List.range hi do
-        let more ← choose c.you (.modes src) (ok.map fun i => (.mode i, i)) (if i < lo then 1 else 0) 1
+        let more ← choose by_ (.modes src) (ok.map fun i => (.mode i, i)) (if i < lo then 1 else 0) 1
         if more.isEmpty then break
         l := l ++ more
       pure l
-    else choose c.you (.modes src) (ok.map fun i => (.mode i, i)) lo hi
+    else choose by_ (.modes src) (ok.map fun i => (.mode i, i)) lo hi
   if b.unchosenOnly then
     modify fun g => g.modifyObj key.obj fun o =>
       { o with usedModes := o.usedModes ++ picked.map fun i => (key, i) }
@@ -679,6 +703,14 @@ def _root_.MTG.Card.twoWays (c : Card) : Bool :=
     | _ => false) &&
   (c.layout matches .split | .room | .modalDoubleFaced | .adventure | .omen | .prototype)
 
+/-- The game as a player sees it who may look at a card that is face down in exile.  To play the card,
+they would turn it face up first (406.3a). -/
+@[cr "406.3" "406.3a" "406.3b" "601.3f"]
+def Env.peek (e : Env) (p : PlayerId) (o : ObjId) : Env :=
+  if !((e.g.obj o).hidden.any (·.contains p)) then e else
+  let g := e.g.modifyObj o fun ob => { ob with hidden := none }
+  { e with g, v := { map := e.v.map.insert o (g.obj o).baseChars } }
+
 /-- The position in which `o` has only the characteristics it would be cast with (601.3e). -/
 @[cr "601.3e"]
 def Env.asFace (e : Env) (o : ObjId) (q : Permission) : Env :=
@@ -711,6 +743,7 @@ this list identifies the way the card is played. -/
 @[cr "601.3" "601.3b" "604.6" "118.9" "305.1" "903.8" "116.2a" "709.3" "712.11b"
      "702.127a" "702.160a" "719.3" "702.102a" "721.3"]
 def Env.permissions (e : Env) (p : PlayerId) (o : ObjId) : List Permission :=
+  let e := e.peek p o
   let ob := e.g.obj o
   let owner := ob.owner == p
   let backKeyword (k : KeywordKind) := (ob.card.back.map (·.abilities)).getD [] |>.any fun
@@ -762,6 +795,7 @@ def Env.onceSource (e : Env) (o : ObjId) : Option ObjId :=
 
 @[cr "305.2" "305.2a" "305.2b" "305.3" "116.2a"]
 def Env.canPlayLand (e : Env) (p : PlayerId) (o : ObjId) (q : Permission) : Bool :=
+  let e := e.peek p o
   let extra := (e.playerQualities p).foldl (fun n (q, _) => match q with
     | .extraLands k => n + k | _ => n) 0
   q.lands && ((e.g.obj o).faceFor q).line.types.contains .land && e.g.sorceryTiming p
@@ -785,9 +819,10 @@ def Chars.spellBody (c : Chars) : Body :=
   | [] => { modes := if aura.isEmpty then [{ effect := .skip }] else aura }
 
 /-- May `p` begin to cast `o` this way now? -/
-@[cr "601.3" "601.3a" "601.3e" "117.1a" "307.1" "304.1" "702.8a" "118.6" "118.6a" "101.2" "601.5" "205.4e" "709.3a" "716.3a" "721.3a" "712.8b" "712.8c"]
+@[cr "601.3" "601.3a" "601.3c" "601.3d" "601.3e" "117.1a" "307.1" "304.1" "702.8a" "118.6" "118.6a" "101.2" "601.5" "205.4e" "709.3a" "716.3a" "721.3a" "712.8b" "712.8c"]
 def Env.canCast (e : Env) (p : PlayerId) (o : ObjId) (q : Permission) (anyTime : Bool := false) :
     Bool :=
+  let e := e.peek p o
   let ob := e.g.obj o
   let f := ob.faceFor q
   let qs := e.playerQualities p
@@ -819,7 +854,7 @@ def Env.canCast (e : Env) (p : PlayerId) (o : ObjId) (q : Permission) (anyTime :
   let timely := c.abilities.all fun a => match a.ability with
     | .static .castOnly cond _ => (e.withCtx ctx).cond cond
     | _ => true
-  q.spells && patron && timely && !f.line.types.contains .land && !f.line.types.isEmpty && !banned && !e.splitSecond
+  ob.hidden.isNone && q.spells && patron && timely && !f.line.types.contains .land && !f.line.types.isEmpty && !banned && !e.splitSecond
     && (if q.sorcerySpeed then e.g.sorceryTiming p else anyTime || fast || e.g.sorceryTiming p)
     && (f.manaCost.isSome || !(q.cost matches .normal) || q.faceDown)
     && (let b := c.spellBody
@@ -837,6 +872,34 @@ def chooseWay (p : PlayerId) (o : ObjId) (ways : List Permission) : M (Option Pe
   chooseOne p (.choose o) (ways.map fun q => (.label (ob.faceFor q).name, q))
 
 /-! ## Casting -/
+
+/-- Cards drawn while a spell was being cast or an ability activated can be looked at now (121.8). -/
+@[cr "121.8"]
+def doneCasting : M Unit := modify fun g => if !g.casting then g else
+  { g with casting := false, objs := g.objs.map fun ob =>
+      if ob.zone == .hand && ob.hidden.isSome then { ob with hidden := none } else ob }
+
+/-- Effects that change a spell as it's cast: those that waited for the next one, and those of static
+abilities.  They last as long as the spell, or the permanent it becomes, exists. -/
+@[cr "611.2f" "610.5"]
+def changeAsCast (who : PlayerId) (s : ObjId) : M Unit := do
+  let e := (← get).env
+  let next := e.g.lasting.filter fun l => l.ctx.you == who && match l.kind with
+    | .nextSpell f _ => (e.withCtx l.ctx).sat f s
+    | _ => false
+  let waiting := next.filterMap fun l => match l.kind with
+    | .nextSpell _ ms => some (l.ctx, ms)
+    | _ => none
+  let fixed := (e.g.statics e.v).filterMap fun (_, c, st) => match st with
+    | .asCast w f ms =>
+      let ec := e.withCtx c
+      if (ec.players w).contains who && ec.sat f s then some (c, ms) else none
+    | _ => none
+  modify fun g => { g with lasting := g.lasting.filter fun l => !next.any (·.id == l.id) }
+  for (ctx, ms) in waiting ++ fixed do modify fun g => { g with
+    clock := g.clock + 1
+    lasting := g.lasting ++ [{ id := g.clock, kind := .modify [s] ms, ctx, timestamp := g.clock
+                               duration := .forever, turn := g.turn }] }
 
 /-- Additional costs, optional costs and cost changes that apply to a spell. -/
 @[cr "601.2f" "118.7" "118.8" "118.8a" "118.8b" "118.9" "903.8" "604.5"]
@@ -904,8 +967,9 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
     earlier := ((← get).player who).stats.instantsAndSorceriesCast
     tags := if q.tag == "" then [] else [q.tag] }
   let copyOf := if q.fused then some ((e₀.g.obj card).faceFor q) else (g'.obj s).copyOf
-  set (g'.modifyObj s fun o => { o with cast := info, controller := who, copyOf })
+  set { g'.modifyObj s (fun o => { o with cast := info, controller := who, copyOf }) with casting := true }
   notice e₀ [.moved card s fromZone .stack]
+  changeAsCast who s
   -- (b) optional costs, modes, X
   let mut e := (← get).env
   let mut info := info
@@ -1048,6 +1112,7 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
     if q.tag == "warped" then [.did .warp who (some s) none 0 []] else []
   notice e₁ (.cast who s :: .spentOnSpells who spent (spent + paid.mana.length) ::
     targetFacts e₁ who s targeted ++ named)
+  doneCasting
   return s
 
 /-- Play a land: a special action that doesn't use the stack (116.2a). -/
@@ -1077,7 +1142,7 @@ def activateAbility (act : ManaActivator) (who : PlayerId) (i : AbilityInst) (a 
     { id, kind := .ability, owner := who, controller := who, zone := .stack
       card := { front := {} }, timestamp := g.clock
       text := some { body := a.body, ctx := base, key := i.key } }
-  set g
+  set { g with casting := true }
   -- an exhaust ability counts as soon as someone begins to activate it (702.177b)
   if a.deed == some .exhaust then
     modify fun g => { g with deeds := g.deeds ++ [{ deed := .exhaust, who, what := some o }] }
@@ -1123,6 +1188,7 @@ def activateAbility (act : ManaActivator) (who : PlayerId) (i : AbilityInst) (a 
     | _ => []
   let targeted := (chosen.flatMap fun m => m.targets.flatten).eraseDups
   notice e ((if cycling then [Fact.cycled who o] else []) ++ targetFacts e who s targeted ++ named)
+  doneCasting
   return s
 
 /-- Put a triggered ability that has triggered on the stack (603.3).  If it needs targets or modes and
@@ -1152,9 +1218,10 @@ def putTriggered (t : Pending) : M Unit := do
 
 /-! ## Changing and copying -/
 
-/-- Let a player choose new targets for a spell or ability on the stack; each may be left as it is. -/
-@[cr "115.7" "115.7a" "115.7b" "115.7d" "707.10c" "707.12"]
-def rechooseTargets (who : PlayerId) (s : ObjId) (mustChange : Bool := false) : M Unit := do
+/-- Let a player choose new targets for a spell or ability on the stack.  "Change the targets" changes all
+of them or none, "change a target" only one. -/
+@[cr "115.7" "115.7a" "115.7b" "115.7c" "115.7d" "707.10c" "707.12"]
+def rechooseTargets (who : PlayerId) (s : ObjId) (how : TargetChange := .new) : M Unit := do
   let g ← get
   let ob := g.obj s
   let e := g.env
@@ -1162,6 +1229,8 @@ def rechooseTargets (who : PlayerId) (s : ObjId) (mustChange : Bool := false) : 
     | some t => (t.body, t.ctx)
     | none => ((e.chars s).spellBody, ({ you := ob.controller, source := s, cast := ob.cast } : Ctx))
   let mut modes : List ModeChoice := []
+  let mut moved := false
+  let mut stuck := false
   for mc in ob.cast.modes do
     let specs := (body.modes[mc.index]?.map (·.targets)).getD []
     let mut targets : List (List Target) := []
@@ -1172,11 +1241,17 @@ def rechooseTargets (who : PlayerId) (s : ObjId) (mustChange : Bool := false) : 
         let ec := e.withCtx { c with targets }
         let others := (ec.legalTargets s c.source spec).filter fun x =>
           x != t && !old.contains x && !new.contains x
-        let opts := if mustChange then others else t :: others
-        let pick ← chooseOne who (.target s slot) (opts.map fun x => (x.choice, x))
-        new := new ++ [pick.getD t]
+        let opts := match how with
+          | .all => others
+          | .one => if moved then [t] else t :: others
+          | .any | .new => t :: others
+        let pick := (← chooseOne who (.target s slot) (opts.map fun x => (x.choice, x))).getD t
+        if pick == t then stuck := true else moved := true
+        new := new ++ [pick]
       targets := targets ++ [new]
     modes := modes ++ [{ mc with targets }]
+  -- if one of the targets can't be changed, none of them are (115.7a)
+  if how == .all && stuck then return
   modify fun g => g.modifyObj s fun o => { o with cast := { o.cast with modes } }
   let changed := (modes.flatMap (·.targets.flatten)).filter fun t =>
     !(ob.cast.modes.flatMap (·.targets.flatten)).contains t
@@ -1197,6 +1272,37 @@ def copyOnStack (who : PlayerId) (s : ObjId) (n : Nat) : M (List ObjId) := do
     set g
     made := made ++ [id]
     rechooseTargets who id
+  return made
+
+/-- Could this be the target of every instance of "target" in a spell or ability, if `who` controlled it?
+(707.10d) -/
+@[cr "707.10d" "707.10e"]
+def Env.couldTarget (e : Env) (who : PlayerId) (s : ObjId) (t : Target) : Bool :=
+  let ob := e.g.obj s
+  let (body, c) := match ob.text with
+    | some t => (t.body, t.ctx)
+    | none => ((e.chars s).spellBody, ({ you := who, source := s, cast := ob.cast } : Ctx))
+  let specs := ob.cast.modes.flatMap fun mc => (body.modes[mc.index]?.map (·.targets)).getD []
+  !specs.isEmpty && specs.all fun spec => (e.withCtx { c with you := who }).canTarget s c.source spec t
+
+/-- Copy a spell or ability once for each of these, with that as its only target (707.10d, 707.10e). -/
+@[cr "707.10d" "707.10e"]
+def copyAimedAt (who : PlayerId) (s : ObjId) (ts : List Target) : M (List ObjId) := do
+  let e := (← get).env
+  let ob := e.g.obj s
+  let ts ← order who .orderCards ((ts.filter (e.couldTarget who s)).map fun t => (t.choice, t))
+  let mut made : List ObjId := []
+  for t in ts do
+    let modes := ob.cast.modes.map fun mc => { mc with targets := mc.targets.map (·.map fun _ => t) }
+    let cast : CastInfo := { ob.cast with wasCast := false, exileAfter := false, modes }
+    let (g, id) := (← get).newObj fun id =>
+      { id, kind := if ob.kind == .ability then .ability else .copy
+        owner := who, controller := who, zone := .stack, card := ob.card, back := ob.back
+        copyOf := ob.copyOf, faceDown := ob.faceDown, cast
+        text := ob.text.map fun x => { x with ctx := { x.ctx with you := who } } }
+    set g
+    made := made ++ [id]
+    notice (← get).env [.targeted t id]
   return made
 
 end MTG

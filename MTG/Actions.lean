@@ -114,9 +114,7 @@ def convert (s : Sel) : Effect := .transform s
 
 /-- Look at the top `n` cards of an opponent's library, and put any number on the bottom. -/
 @[cr "701.29a"]
-def fateseal (n : Amount) : Effect := .choosePlayer .opponents
-  (.consider (.top .current n) >> .note 0 >>
-    .chooseObjects .you .library (.is (.noted 0)) 0 n >> .toLibrary (.ref .it) .bottom)
+def fateseal (n : Amount) : Effect := .fateseal n
 
 @[cr "701.35a"]
 def detain (s : Sel) : Effect :=
@@ -179,10 +177,11 @@ def amass (t : CreatureType) (n : Amount) : Effect :=
     .chooseObjects .you .battlefield army 1 1 >> .putCounters (.ref .it) .p1p1 n >>
     .modify (.ref .it) [.addSubtypes [.creature t]] .forever
 
-/-- "You may discard a card. If you do, draw a card."  Lesson cards from outside the game aren't
-modelled. -/
+/-- "You may discard a card. If you do, draw a card. If you didn't, you may reveal a Lesson card you own
+from outside the game and put it into your hand." -/
 @[cr "701.48a"]
-def learn : Effect := .may (.discard .you 1) (yes := .draw .you 1)
+def learn : Effect := .mayDo .you (.discard .you 1) (.draw .you 1)
+  (.wish .you (.subtype (.spell .lesson)) 1 .hand)
 
 @[cr "701.50a" "701.50b" "701.50d" "701.50e"]
 def connive (r : Ref) (n : Amount := 1) : Effect := .as (.controller r) (
@@ -218,9 +217,9 @@ def ringTempts : Effect :=
     .whenC (.isA .it .any) (.note 0 >> .undesignate (.all .battlefield ringBearer) "ring-bearer" >>
       .designate (.ref (.noted 0)) "ring-bearer")
 
-@[cr "701.55a" "701.55b" "701.55d"]
+@[cr "701.55a" "701.55b" "701.55c" "701.55d"]
 def villainousChoice (w : Who) (la : String) (a : Effect) (lb : String) (b : Effect) : Effect :=
-  .eachPlayer w (.choose .current la a lb b)
+  .eachPlayer w (.dilemma (.choose .current la a lb b))
 
 @[cr "701.57a"]
 def discover (n : Amount) : Effect := .exileUntilCheaper n true true

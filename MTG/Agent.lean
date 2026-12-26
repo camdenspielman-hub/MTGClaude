@@ -229,6 +229,8 @@ inductive Say where
   /-- unlock the door with this name -/
   | unlock (name : String)
   | faceUp (name : String)
+  /-- another special action, by its label: "stop …", "ignore …", "throw away …", "companion" -/
+  | special (label : String)
   /-- do nothing until this step (of any turn, or of this player's turn) -/
   | wait (s : Step) (mine : Bool := false)
   /-- let the stack resolve completely before going on -/
@@ -256,7 +258,7 @@ def nameOf (g : Game) (o : ObjId) : String :=
   let n := (g.env.chars o).name
   if n == "" then match (g.obj o).text with
     | some t => (g.env.chars t.ctx.source).name
-    | none => "face-down"
+    | none => if (g.obj o).hidden.isSome then (g.obj o).card.front.name else "face-down"
   else n
 
 def Choice.describe (g : Game) : Choice → String
@@ -282,6 +284,11 @@ def Choice.describe (g : Game) : Choice → String
     | .turnFaceUp o => s!"turn up {nameOf g o}"
     | .setAside o i => s!"set aside {nameOf g o} ({i})"
     | .unlock o right => s!"unlock {(if right then (g.obj o).card.back.getD {} else (g.obj o).card.front).name}"
+    | .stopEffect group => "stop " ++ ((g.lasting.find? fun l => l.stop.any (·.2.2 == group)).map fun l =>
+        nameOf g l.ctx.source).getD "?"
+    | .ignoreEffect o => s!"ignore {nameOf g o}"
+    | .discardThis o => s!"throw away {nameOf g o}"
+    | .companion => "companion"
     | .concede => "concede"
 
 /-- A question and the answer it got, for traces. -/
@@ -338,6 +345,7 @@ def Script.core (g : Game) (q : Query) (st : Script) : Option (List Nat) × Scri
           | .unlock o r => (if r then (g.obj o).card.back.getD {} else (g.obj o).card.front).name == n
           | _ => false) rest
       | .aside n :: rest => act (find fun | .setAside o _ => nameOf g o == n | _ => false) rest
+      | .special s :: rest => act (find fun a => (Choice.action a).describe g == s) rest
       | .use n k :: rest =>
         let e := g.env
         let idx := opts.zipIdx.filterMap fun (c, i) => match c with

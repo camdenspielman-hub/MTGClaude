@@ -46,6 +46,14 @@ inductive Action where
   | setAside (o : ObjId) (method : Nat)
   /-- pay to unlock the left or the right door of a Room (709.5e) -/
   | unlock (o : ObjId) (right : Bool)
+  /-- pay to end an effect that allows it (116.2c) -/
+  | stopEffect (group : Nat)
+  /-- pay to ignore a static ability of this object for the turn (116.2d) -/
+  | ignoreEffect (o : ObjId)
+  /-- discard a card that says so (116.2e) -/
+  | discardThis (o : ObjId)
+  /-- pay {3} to put your companion into your hand (116.2g) -/
+  | companion
   | concede
   deriving DecidableEq, Repr, Inhabited
 
@@ -84,6 +92,8 @@ inductive Prompt where
   | attackers | blockers | band
   | damageAssignment (source : ObjId) (to : Option Target)
   | orderTriggers | orderReplacements | orderCards
+  /-- which of the objects that enter together gets an earlier timestamp (613.7m) -/
+  | timestamps
   | may (source : ObjId)
   | choose (source : ObjId)
   | search | discard | sacrifice | scryBottom | surveilGraveyard

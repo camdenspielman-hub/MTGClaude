@@ -315,13 +315,14 @@ def inherent (p : PlayerId) (e : Effect) : M Unit :=
     [{ body := Body.of e, ctx := { you := p, source := g.objs.size }, key := { obj := g.objs.size } }] }
 
 /-- The untap step: phasing, day and night, untapping (502). -/
-@[cr "502.1" "502.2" "502.3" "502.4" "703.4a" "703.4b" "703.4c" "702.26a" "702.26c" "732.2" "732.2a"
+@[cr "502.1" "502.2" "502.3" "502.4" "703.4a" "703.4b" "703.4c" "610.4a" "702.26a" "702.26c" "732.2" "732.2a"
      "732.2b" "732.2c"]
 def untapStep : M Unit := do
   let e := (← get).env
   let p := e.g.active
   let mine := e.g.battlefield.filter fun o => (e.g.obj o).heldBy == p
-  let back := mine.filter fun o => (e.g.obj o).phasedOut && !(e.g.obj o).phasedOutIndirectly
+  let back := mine.filter fun o => (e.g.obj o).phasedOut && !(e.g.obj o).phasedOutIndirectly &&
+    (e.g.obj o).phasedUntil.isNone
   let out := mine.filter fun o => !(e.g.obj o).phasedOut && (e.chars o).hasKeyword .phasing
   modify fun g => (g.phaseIn back).phaseOut out
   let now ← get
@@ -455,10 +456,15 @@ def Game.whoIsNext (g : Game) : Nat → Game × PlayerId
     else (g, p)
 
 /-- Whose turn is next (500.7), and a clean slate for everything that is counted per turn. -/
-@[cr "500.7" "102.1" "302.6" "800.4k" "305.2"]
+@[cr "500.7" "102.1" "302.6" "800.4k" "800.4m" "305.2"]
 def nextTurn (g : Game) : Game :=
   let spells := (g.player g.active).stats.spellsCast
+  let last := g.regularTurn
   let (g, p) := g.whoIsNext 100
+  -- players who have left and whose turn would have begun in between (800.4m)
+  let absent := if g.regularTurn == last then [] else
+    ((List.range g.numPlayers).map fun i => (last + 1 + i) % g.numPlayers).takeWhile (· != g.regularTurn)
+      |>.filter fun q => (g.player q).lost
   -- someone may control this player during the turn (724.1)
   let control := (g.player p).nextController.bind fun c => if (g.player c).lost then none else some (p, c)
   let g := g.modifyPlayer p fun q => { q with nextController := none }
@@ -466,13 +472,13 @@ def nextTurn (g : Game) : Game :=
     lastTurnSpells := spells, control
     active := p, turn := g.turn + 1, step := .untap, upcoming := turnSteps
     stage := .stepBegins, combat := {}, damageLog := [], creaturesDied := 0, permanentsDied := 0
-    uses := [], deeds := [], acted := [], history := []
+    uses := [], deeds := [], acted := [], history := [], ignoring := []
     resolutions := [], typesPlayed := [], endingTurn := false
     players := g.players.map fun q => { q with stats := {} }
     objs := g.objs.map fun ob =>
       if ob.zone == .battlefield && ob.movedTo.isNone && ob.heldBy == p then { ob with sick := false }
       else ob
-    lasting := g.lasting.filter fun l => !(l.duration == .untilYourNextTurn && l.ctx.you == p) }
+    lasting := g.lasting.filter fun l => !(l.duration == .untilYourNextTurn && (p :: absent).contains l.ctx.you) }
 
 /-- A step ends: unspent mana disappears, and the next step or turn begins. -/
 @[cr "500.4" "500.5" "106.4" "106.4a" "703.4q" "511.2" "511.3" "500.9" "500.10" "500.11" "614.10b"]
@@ -540,7 +546,7 @@ def Env.asides (e : Env) (p : PlayerId) (o : ObjId) :
     | _ => none
 
 /-- Everything the player with priority may start to do.  Passing is always possible. -/
-@[cr "117.1" "117.1a" "117.1b" "117.1c" "117.1d" "116.1" "116.2" "116.2a" "116.2b" "116.3" "104.3a"]
+@[cr "117.1" "117.1a" "117.1b" "117.1c" "117.1d" "116.1" "116.2" "116.2a" "116.2b" "116.2c" "116.2d" "116.2e" "116.2g" "116.3" "104.3a"]
 def Env.actions (e : Env) (p : PlayerId) : List Action :=
   let g := e.g
   let playable := (g.player p).hand ++ g.zone .graveyard ++ g.exile ++ g.command ++
@@ -560,11 +566,25 @@ def Env.actions (e : Env) (p : PlayerId) : List Action :=
     if e.controller o != p || ob.card.layout != .room || ob.faceDown then [] else
     (if ob.designations.contains "left unlocked" then [] else [Action.unlock o false]) ++
       if ob.designations.contains "right unlocked" then [] else [.unlock o true]
+  let stops := (g.lasting.filterMap fun l => l.stop.bind fun (w, _, group) =>
+    if ((e.withCtx l.ctx).players w).contains p then some (Action.stopEffect group) else none).eraseDups
+  let ignorable := (e.g.statics e.v).filterMap fun (_, c, s) => match s with
+    | .ignorable _ w _ => if ((e.withCtx c).players w).contains p && !g.ignoring.contains (p, c.source)
+        then some (Action.ignoreEffect c.source) else none
+    | _ => none
+  let tosses := ((g.player p).hand.filter fun o =>
+    (e.abilities o).any fun a => a.ability matches .static .discardAnyTime ..).map Action.discardThis
+  let friend := if g.sorceryTiming p && (g.player p).companion.isSome then [Action.companion] else []
   -- whoever controls another player can't make them concede (724.6)
-  .pass :: plays ++ acts ++ ups ++ asides ++ doors ++ if g.decider p == p then [.concede] else []
+  .pass :: plays ++ acts ++ ups ++ asides ++ doors ++ stops ++ ignorable ++ tosses ++ friend ++ if g.decider p == p then [.concede] else []
+
+/-- The value of X in the cost of a special action is chosen just before it's paid (107.3d). -/
+@[cr "107.3d"]
+def askX (p : PlayerId) (o : ObjId) (cost : List Cost) : M Nat :=
+  if cost.any fun | .mana m => m.hasX | _ => false then number p (.valueOfX o) 0 99 else pure 0
 
 /-- Do what the player chose. -/
-@[cr "116.2m" "709.5e" "116.2b" "702.37e" "708.7" "708.8" "104.3a" "116.2a" "116.2f" "116.2h" "116.2k" "701.40b" "701.40c"
+@[cr "116.2c" "116.2d" "116.2e" "116.2g" "702.139a" "702.139c" "702.139d" "702.37f" "702.168e" "116.2m" "709.5e" "116.2b" "702.37e" "708.7" "708.8" "104.3a" "116.2a" "116.2f" "116.2h" "116.2k" "701.40b" "701.40c"
      "701.58b" "701.58c" "702.62a" "702.143a" "702.143b" "702.170a" "702.170b" "702.170e" "702.37b"]
 def perform (p : PlayerId) : Action → M Unit
   | .pass => return
@@ -582,12 +602,12 @@ def perform (p : PlayerId) : Action → M Unit
     let e := (← get).env
     let some cost ← chooseOne p .whichCost ((e.faceUpCosts o).zipIdx.map fun (cs, i) => (.mode i, cs))
       | illegal "can't be turned face up"
-    let _ ← payAll manaAct p (ctxFor e.g p o) cost .other
-    modify fun g => g.modifyObj o fun ob => { ob with
-      faceDown := false, timestamp := g.clock
-      designations := ob.designations.filter fun d => d != "manifested" && d != "cloaked" }
-    modify fun g => { g with clock := g.clock + 1 }
-    turnedOver o fun | .asTurnedFaceUp c => some c | _ => none
+    let x ← askX p o cost
+    let _ ← payAll manaAct p { ctxFor e.g p o with cast := { x } } cost .other
+    -- other abilities of the permanent may refer to X (702.37f, 702.168e)
+    modify fun g => g.modifyObj o fun ob => { ob with cast := { ob.cast with x } }
+    turnUp o
+    if ((← get).obj o).faceDown then return
     -- megamorph is written as morph with `n := 1`
     if ((← get).env.chars o).keywords.any fun k => k.kind == .morph && k.n == 1 && k.cost == cost then
       putCounters p [o] .p1p1 1
@@ -595,8 +615,13 @@ def perform (p : PlayerId) : Action → M Unit
   | .setAside o i => do
     let e := (← get).env
     let some (name, cost, counters, later) := (e.asides p o)[i]? | illegal "not now"
-    let _ ← payAll manaAct p (ctxFor e.g p o) cost .other
-    let r ← moveAll [{ obj := o, dest := .exile, counters, marks := [name], cause := .rule, by_ := some p }]
+    let x ← askX p o cost
+    let _ ← payAll manaAct p { ctxFor e.g p o with cast := { x } } cost .other
+    -- "suspend X": as many counters as X
+    let counters := counters.map fun (k, n) => (k, if n == 0 then x else n)
+    -- a foretold card is exiled face down, and its owner may look at it (702.143b)
+    let hidden := if name == "foretold" then some [p] else none
+    let r ← moveAll [{ obj := o, dest := .exile, counters, marks := [name], cause := .rule, by_ := some p, hidden }]
     if let (some q, [some n]) := (later, r) then
       addLasting (.permission [n] q) { you := p, source := n } .forever
     if let [some n] := r then
@@ -609,6 +634,27 @@ def perform (p : PlayerId) : Action → M Unit
     let some m := f.manaCost | illegal "no mana cost"
     let _ ← payAll manaAct p (ctxFor (← get) p o) [.mana m] .other
     unlockHalf p o right
+  | .stopEffect group => do
+    let g ← get
+    let mine (l : Lasting) := l.stop.any (·.2.2 == group)
+    let some l := g.lasting.find? mine | illegal "nothing to stop"
+    let _ ← payAll manaAct p { l.ctx with you := p } ((l.stop.map (·.2.1)).getD []) .other
+    modify fun g => { g with lasting := g.lasting.filter (!mine ·) }
+  | .ignoreEffect o => do
+    let e := (← get).env
+    let some cost := (e.g.statics e.v).findSome? (fun (_, c, s) => match s with
+        | .ignorable cost .. => if c.source == o then some cost else none
+        | _ => none)
+      | illegal "nothing to ignore"
+    let _ ← payAll manaAct p (ctxFor e.g p o) cost .other
+    modify fun g => { g with ignoring := g.ignoring ++ [(p, o)] }
+  | .discardThis o => do
+    let _ ← discardCards [o]
+  | .companion => do
+    let some o := ((← get).player p).companion | illegal "no companion"
+    let _ ← payAll manaAct p (ctxFor (← get) p o) [.mana [.generic 3]] .other
+    modify fun g => g.modifyPlayer p fun q => { q with companion := none }
+    let _ ← moveAll [{ obj := o, dest := .hand, by_ := some p }]
   | .concede => playersLeave [p]
 
 /-- The player with priority acts or passes (117.3, 117.4).  After an action that player gets priority
@@ -632,7 +678,7 @@ def takePriority (p : PlayerId) (passed : Nat) : M Unit := do
 
 /-- A player would receive priority (117.5): state-based actions are performed until there are none,
 then triggered abilities are put on the stack, and this repeats until nothing happens. -/
-@[cr "117.5" "704.3" "603.3b"]
+@[cr "800.4j" "117.5" "704.3" "603.3b"]
 def settle (next : PlayerId) : M Unit := do
   noteChanges
   if ← checkSBA then return
@@ -649,13 +695,19 @@ def settle (next : PlayerId) : M Unit := do
 
 /-- Mulligans (103.5): each player who hasn't kept a hand decides, then those who mulligan do so
 together. A player who keeps puts one card on the bottom for each mulligan taken. -/
-@[cr "103.5" "103.5c" "800.6"]
+@[cr "103.5" "103.5b" "103.5c" "800.6"]
 def mulliganRound : M Bool := do
   let g ← get
   let undecided := g.apnap.filter fun p => !(g.player p).designations.contains "kept"
   let mut again : List PlayerId := []
   for p in undecided do
-    let q := g.player p
+    -- some cards offer something else at this time (103.5b)
+    for o in ((← get).player p).hand do
+      for a in (← get).env.abilities o do
+        if let .static (.whenMulligan eff) .. := a.ability then
+          if ((← get).obj o).live && (← yesNo p (.may o)) then
+            let _ ← execWith manaAct (ctxFor (← get) p o) eff
+    let q := (← get).player p
     let m ← if q.mulligans < g.format.handSize then yesNo p .mulligan else pure false
     if m then again := again ++ [p]
     else
@@ -672,14 +724,53 @@ def mulliganRound : M Bool := do
     modify fun g => g.modifyPlayer p fun q => { q with mulligans := q.mulligans + 1 }
   return !again.isEmpty
 
-@[cr "103.1" "103.3" "103.4" "103.5" "103.6" "103.6a" "103.8" "903.6"]
+/-- Does a starting deck, together with any commanders, fulfill the condition of a companion? -/
+@[cr "702.139a" "702.139b"]
+def Env.fulfills (e : Env) (p : PlayerId) (d : DeckCond) : Bool :=
+  let deck := (e.g.player p).library ++ e.g.command.filter fun o => (e.g.obj o).owner == p
+  match d with
+  | .each among f => deck.all fun o => !e.sat among o || e.sat f o
+  | .differentNames among => ((deck.filter (e.sat among)).map fun o => (e.chars o).name).Nodup
+  | .extraCards n => deck.length ≥ (if e.g.format.commander then 100 else e.g.format.minDeck) + n
+  | .sameType among =>
+    let cs := (deck.filter (e.sat among)).map fun o => (e.chars o).types
+    match cs with
+    | [] => true
+    | c :: cs => c.any fun t => cs.all (·.contains t)
+
+/-- Players may reveal a companion they own from outside the game (103.2b). -/
+@[cr "103.2b" "702.139a"]
+def revealCompanions : M Unit := do
+  let e := (← get).env
+  for p in e.g.livingPlayers do
+    let opts := (e.g.player p).outside.filter fun o => (e.abilities o).any fun a => match a.ability with
+      | .static (.companion d) .. => e.fulfills p d
+      | _ => false
+    let os ← choose p .openingHand (opts.map fun o => (.object o, o)) 0 1
+    modify fun g => g.modifyPlayer p fun q => { q with companion := os.head? }
+
+@[cr "103.1" "103.3" "103.4" "103.5" "103.6" "103.6a" "103.6b" "103.8" "607.2n" "607.2p" "903.6"]
 def setupStage (n : Nat) : M Unit := do
   let g ← get
   match n with
   | 0 =>
+    -- what is done before the game begins (607.2n, 607.2p)
+    for q in g.livingPlayers do
+      for o in (g.player q).library ++ g.command.filter fun o => (g.obj o).owner == q do
+        for a in (← get).env.abilities o do
+          match a.ability with
+          | .static (.beforeShuffle eff) .. =>
+            if (g.obj o).zone == .library then
+              if ← yesNo q (.may o) then let _ ← execWith manaAct (ctxFor (← get) q o) eff
+          | .static (.beforeGame c) .. =>
+            if (g.obj o).zone == .command then
+              let r ← chooseAs q c
+              modify fun g => g.modifyObj o fun ob => { ob with chosenColor := r.color, chosenEarly := true }
+          | _ => pure ()
     -- decide who goes first, and shuffle
     let some p ← randomOne g.livingPlayers | return
-    set { g with active := p, regularTurn := p, stage := .setup 1 }
+    modify fun g => { g with active := p, regularTurn := p, stage := .setup 1 }
+    revealCompanions
     for q in g.livingPlayers do shuffleLibrary q
   | 1 =>
     for p in g.apnap do let _ ← draw p g.format.handSize
@@ -693,6 +784,12 @@ def setupStage (n : Nat) : M Unit := do
         (e.abilities o).any fun a => a.ability matches .static .beginOnBattlefield ..
       let os ← choose p .openingHand (opts.map fun o => (.object o, o)) 0 opts.length
       let _ ← moveAll (os.map fun o => { obj := o, dest := .battlefield, cause := .rule })
+      -- other cards can be revealed (103.6b)
+      for o in ((← get).player p).hand do
+        for a in (← get).env.abilities o do
+          if let .static (.revealOpening eff) .. := a.ability then
+            if ← yesNo p (.may o) then
+              let _ ← execWith manaAct (ctxFor (← get) p o) eff
     modify fun g => { g with
       turn := 1, step := .untap, upcoming := turnSteps, stage := .stepBegins
       pending := [], uses := []
@@ -742,12 +839,20 @@ def Game.play {τ : Type} (agent : Prog.Agent Game τ) : Nat → Game → τ →
     | (.ok g', t') => play agent fuel g' t'
     | (.error e, t') => (.error e, t')
 
+/-- Give a player a card outside the game, as in a sideboard. -/
+@[cr "108.3b" "400.11" "400.11a"]
+def Game.addOutside (g : Game) (p : PlayerId) (card : Card) : Game :=
+  let (g, id) := g.newObj fun id => { id, owner := p, controller := p, zone := .outside, card, timestamp := g.clock }
+  g.modifyPlayer p fun q => { q with outside := q.outside ++ [id] }
+
 /-- A game about to begin, with a deck (and perhaps a commander) for each player (103). -/
 @[cr "103.2c" "103.3" "103.4" "103.4c" "100.2" "108.3" "401.1" "903.3" "903.6" "903.7"]
-def Game.start (decks : List (List Card × List Card)) (format : Format := {}) : Game :=
+def Game.start (decks : List (List Card × List Card)) (format : Format := {})
+    (sideboards : List (List Card) := []) : Game :=
   let life : Int := if format.commander then 40 else format.startingLife
   let g : Game := { format, players := (decks.map fun _ =>
     ({ life, startingLife := life } : Player)).toArray }
+  let g := sideboards.zipIdx.foldl (init := g) fun g (cards, p) => cards.foldl (·.addOutside p ·) g
   decks.zipIdx.foldl (init := g) fun g ((deck, commanders), p) =>
     let add (zone : ZoneKind) (isCommander : Bool) (g : Game) (card : Card) : Game :=
       (g.newObj fun id => { id, owner := p, controller := p, zone, card, isCommander

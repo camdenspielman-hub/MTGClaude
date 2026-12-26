@@ -37,7 +37,7 @@ def Mod.layer (cda : Bool) : Mod → Layer
   | .name _ | .noManaCost => .text
   | .addTypes _ | .setTypes _ | .removeTypes _ | .addSupertypes _ | .removeSupertypes _ | .addSubtypes _
   | .setSubtypes _ | .allCreatureTypes | .addChosenType | .setLandType _ => .types
-  | .setColors _ | .addColors _ => .colors
+  | .setColors _ | .addColors _ | .isChosenColor => .colors
   | .addAbility _ | .loseAllAbilities | .loseKeyword _ | .flashbackForManaCost => .abilities
   | .setPT _ _ => if cda then .ptDefine else .ptSet
   | .modPT _ _ => .ptModify
@@ -86,6 +86,9 @@ def Mod.apply (e : Env) (src : ObjId) (tag : Nat) (o : ObjId) (c : Chars) : Mod 
     | none => c
   | .setLandType t => { replaceSubtypes c [.land t] with abilities := [] }
   | .setColors cs => { c with colors := cs }
+  | .isChosenColor => match (e.g.obj src).chosenColor with
+    | some k => { c with colors := [k] }
+    | none => c
   | .addColors cs => { c with colors := Color.all.filter fun k => c.colors.contains k || cs.contains k }
   | .addAbility a =>
     let key : AbilityKey := { obj := o, granter := src + 1, index := tag }
@@ -270,6 +273,17 @@ def staticEffects (g : Game) (v : View) : List LiveEffect :=
     | .defines ms => mk [o] ms true
     | _ => none
 
+/-- Keyword counters give their ability in layer 6, with the time when the last one was put there. -/
+@[cr "122.1b" "613.7c"]
+def counterEffects (g : Game) : List LiveEffect :=
+  g.battlefield.flatMap fun o =>
+    let ob := g.obj o
+    ob.counters.zipIdx.filterMap fun ((k, _), i) => match k with
+      | .keyword kind => some
+        { id := (0, o + 1, 900 + i), src := o, timestamp := (ob.counterTimes.lookup k).getD ob.timestamp
+          objs := [o], mods := [.addAbility (.keyword { kind })], c := ctxFor g ob.controller o }
+      | _ => none
+
 /-- Continuous effects from resolved spells and abilities.  What they apply to was fixed when they
 began (611.2c). -/
 @[cr "611.2" "611.2c" "613.7b"]
@@ -338,7 +352,7 @@ def runLayer (g : Game) (ly : Layer) : Nat → List (Nat × Nat × Nat) → Laye
   | 0, _, s => s
   | fuel + 1, done, s =>
     let hasPart (e : LiveEffect) := e.mods.any fun m => m.layer e.cda == ly
-    let fresh := (g.lastingEffects ++ g.staticEffects s.v).filter fun e => !s.started.any (·.id == e.id)
+    let fresh := (g.staticEffects s.v ++ g.counterEffects ++ g.lastingEffects).filter fun e => !s.started.any (·.id == e.id)
     let todo := (s.started ++ fresh).filter fun e => hasPart e && !done.contains e.id
     match nextEffect g ly s.v todo with
     | none => s
@@ -353,8 +367,8 @@ def runLayer (g : Game) (ly : Layer) : Nat → List (Nat × Nat × Nat) → Laye
         let started := if s.started.any (·.id == e.id) then s.started else s.started ++ [e]
         runLayer g ly fuel (e.id :: done) { v := e.applyIn g ly s.v, started }
 
-/-- Counters change characteristics in layers 6 and 7c. -/
-@[cr "122.1a" "122.1b" "122.1j" "613.4c" "613.1f"]
+/-- Counters change characteristics in layer 7c.  For keyword counters see `counterEffects`. -/
+@[cr "122.1a" "122.1j" "613.4c" "613.1f"]
 def applyCounters (g : Game) (ly : Layer) (v : View) : View :=
   g.battlefield.foldl (init := v) fun v o =>
     let cs := (g.obj o).counters
@@ -372,9 +386,6 @@ def applyCounters (g : Game) (ly : Layer) (v : View) : View :=
       let c' := cs.foldl (init := c) fun c (k, n) => match ly, k with
         | .ptModify, .pt p t => { c with power := c.power.map (· + p * n)
                                          toughness := c.toughness.map (· + t * n) }
-        | .abilities, .keyword k =>
-          { c with abilities := c.abilities ++
-              [{ ability := .keyword { kind := k }, key := { obj := o, index := 900 } }] }
         | _, _ => c
       { map := v.map.insert o c' }
 
@@ -438,10 +449,12 @@ def ofObj (e : Env) (o : ObjId) (granter : Option ObjId := none) : Env :=
 def abilities (e : Env) (o : ObjId) : List AbilityInst := (e.chars o).allAbilities o
 
 /-- Statements about players that are true now. -/
-@[cr "613.10" "613.11" "113.1b"]
+@[cr "613.10" "613.11" "113.1b" "116.2d"]
 def playerQualities (e : Env) (p : PlayerId) : List (PlayerQuality × Ctx) :=
   let fromStatics := (e.g.statics e.v).filterMap fun (_, c, s) => match s with
     | .player w q => if ((e.withCtx c).players w).contains p then some (q, c) else none
+    | .ignorable _ w q => if ((e.withCtx c).players w).contains p && !e.g.ignoring.contains (p, c.source)
+        then some (q, c) else none
     | _ => none
   let fromLasting := e.g.lasting.filterMap fun l => match l.kind with
     | .player ps q => if ps.contains p then some (q, l.ctx) else none

@@ -205,6 +205,19 @@ structure Obj where
   linked : List ObjId := []
   /-- the object that exiled this one -/
   exiledBy : Option ObjId := none
+  /-- the object that gave `exiledBy` the ability that did it, if it wasn't its own (607.5) -/
+  exiledVia : Option ObjId := none
+  /-- the object with the ability that put this onto the battlefield or created it (607.2c) -/
+  madeBy : Option ObjId := none
+  /-- when a counter of each kind was last put on this (613.7c) -/
+  counterTimes : List (CounterKind × Nat) := []
+  /-- something was chosen for this card before the game began -/
+  chosenEarly : Bool := false
+  /-- a card that nobody knows anything about, except that these players may look at it: one that was
+  exiled face down (406.3a) or drawn while a spell was being cast (121.8) -/
+  hidden : Option (List PlayerId) := none
+  /-- phased out until the lasting effect with this number ends (610.4) -/
+  phasedUntil : Option Nat := none
   designations : List String := []
   /-- modes already chosen for "choose one that hasn't been chosen" -/
   usedModes : List (AbilityKey × Nat) := []
@@ -214,6 +227,14 @@ structure Obj where
   pairedWith : Option ObjId := none
   /-- the other cards that represent this permanent, if it is merged or melded (731, 713) -/
   components : List ObjId := []
+  /-- everything that represents this merged permanent, from top to bottom, itself included -/
+  pile : List ObjId := []
+  /-- what it was a copy of before anything merged with it -/
+  ownCopy : Option Face := none
+  /-- whether it's a token or not depends on the topmost component (731.2d) -/
+  topKind : Option ObjKind := none
+  /-- abilities of face-up components under a face-down one -/
+  under : List Ability := []
   /-- the room of a dungeon card its owner is in (309.4) -/
   room : Nat := 0
   /-- a number noted for it (607.2e) -/
@@ -243,6 +264,10 @@ inductive LastingKind where
   | permission (objs : List ObjId) (p : Permission)
   /-- end the exile of these objects when the source leaves the battlefield (610.3) -/
   | returnWhenLeaves (objs : List ObjId)
+  /-- these objects phase in when the source leaves the battlefield (610.4) -/
+  | phaseInWhenLeaves (objs : List ObjId)
+  /-- the next matching spell its controller casts is changed like this (611.2f) -/
+  | nextSpell (f : Filter) (mods : List Mod)
   deriving Inhabited
 
 @[cr "611.2" "613.7b" "603.7"]
@@ -254,6 +279,8 @@ structure Lasting where
   duration : Duration
   /-- the turn in which it was created -/
   turn : Nat
+  /-- who may pay what to end it, together with everything else that has the same number (116.2c) -/
+  stop : Option (Who × List Cost × Nat) := none
   deriving Inhabited
 
 /-! ## Players -/
@@ -299,6 +326,10 @@ structure Player where
   /-- steps this player will skip the next time they come (614.10) -/
   skips : List Step := []
   skipTurns : Nat := 0
+  /-- cards this player owns outside the game (100.4, 400.11) -/
+  outside : List ObjId := []
+  /-- the companion this player revealed and hasn't put into their hand yet (702.139) -/
+  companion : Option ObjId := none
   /-- who will control this player during their next turn (724.1) -/
   nextController : Option PlayerId := none
   deriving Repr, BEq, Inhabited
@@ -377,6 +408,7 @@ inductive Fact where
   | dayNight (night : Bool)
   /-- a creature was declared as a blocker of these attackers -/
   | blocks (blocker : ObjId) (attackers : List ObjId)
+  | prevented (src : ObjId) (to : Target) (n : Nat)
   /-- a creature entered blocking an attacker that was blocked already -/
   | blockerJoined (attacker blocker : ObjId)
   deriving Repr, BEq, Inhabited, DecidableEq
@@ -419,6 +451,8 @@ inductive Outcome where
 structure Format where
   startingLife : Int := 20
   handSize : Nat := 7
+  /-- the minimum deck size (100.2a) -/
+  minDeck : Nat := 60
   /-- in a two-player game the starting player skips their first draw -/
   firstPlayerDraws : Bool := false
   commander : Bool := false
@@ -484,6 +518,10 @@ structure Game where
   acted : List AbilityKey := []
   /-- instructions that follow immediately, because of a replacement effect (615.5) -/
   followUps : List (Ctx × Effect) := []
+  /-- a spell or ability is being put on the stack: cards drawn now stay face down (121.8) -/
+  casting : Bool := false
+  /-- the static abilities, given by their sources, that players ignore this turn (116.2d) -/
+  ignoring : List (PlayerId × ObjId) := []
   /-- what happens first in the next turn, because an earlier one was skipped (614.10b) -/
   atNextTurn : List (Ctx × Effect) := []
   creaturesDied : Nat := 0
@@ -539,10 +577,11 @@ def printedFace (o : Obj) : Face :=
   | _, _ => face
 
 /-- Copiable values: printed values as modified by copy effects and face-down status (707.2). -/
-@[cr "707.2" "707.3" "613.2" "613.2a" "613.2b" "613.2c"]
+@[cr "121.8" "406.3a" "707.2" "707.3" "613.2" "613.2a" "613.2b" "613.2c"]
 def copiable (o : Obj) : Face :=
-  if o.faceDown then
-    faceDownFace (o.designations.contains "cloaked" || o.cast.tags.contains "disguised")
+  if o.hidden.isSome then {} else if o.faceDown then
+    let f := faceDownFace (o.designations.contains "cloaked" || o.cast.tags.contains "disguised")
+    if o.under.isEmpty then f else { f with abilities := f.abilities ++ o.under }
   else o.copyOf.getD o.printedFace
 
 /-- What a copy of this object copies.  Being flipped is a status, which isn't copied (110.5a, 707.2). -/
@@ -603,6 +642,11 @@ def opponents (g : Game) (p : PlayerId) : List PlayerId :=
 def nextPlayer (g : Game) (p : PlayerId) : PlayerId :=
   ((g.turnOrderFrom (p + 1)).head?).getD p
 
+/-- Who makes a choice: if a rule or effect wants one from a player who has left the game, the next player
+in turn order makes it (800.4h). -/
+@[cr "800.4h"]
+def stillHere (g : Game) (p : PlayerId) : PlayerId := if (g.player p).lost then g.nextPlayer p else p
+
 /-- The ids in a zone.  For library, hand and graveyard, every player's zone together. -/
 @[cr "400.1"]
 def zone (g : Game) : ZoneKind → List ObjId
@@ -639,7 +683,7 @@ def removeFromZone (g : Game) (o : ObjId) (owner : PlayerId) (z : ZoneKind) : Ga
   | .library => g.modifyPlayer owner fun p => { p with library := p.library.filter (· != o) }
   | .hand => g.modifyPlayer owner fun p => { p with hand := p.hand.filter (· != o) }
   | .graveyard => g.modifyPlayer owner fun p => { p with graveyard := p.graveyard.filter (· != o) }
-  | .outside => g
+  | .outside => g.modifyPlayer owner fun p => { p with outside := p.outside.filter (· != o) }
 
 /-- Create a brand new object. -/
 def newObj (g : Game) (mk : ObjId → Obj) (atBottom : Bool := false) : Game × ObjId :=
@@ -698,6 +742,7 @@ def attempt {α} (m : M α) : M (Except String α) := fun g => ExceptT.mk <|
 def choose {α} (who : PlayerId) (why : Prompt) (options : List (Choice × α)) (lo hi : Nat) :
     M (List α) := do
   if options.isEmpty || hi == 0 then return []
+  let who := (← get).stillHere who
   let a ← ask (.choose who why (options.map (·.1)) lo hi)
   return a.1.filterMap fun i => (options[i.1]?).map (·.2)
 
@@ -716,6 +761,7 @@ def yesNo (who : PlayerId) (why : Prompt) : M Bool := do
 
 def number (who : PlayerId) (why : Prompt) (lo hi : Nat) : M Nat := do
   if hi ≤ lo then return lo
+  let who := (← get).stillHere who
   return (← ask (.number who why lo hi)).1
 
 /-- Let the player arrange things in any order. -/

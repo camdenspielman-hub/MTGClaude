@@ -202,6 +202,8 @@ inductive Amount where
   | lit (n : Int)
   /-- the value of X (107.3) -/
   | x
+  /-- the value of X in the costs of another object (107.3e) -/
+  | xOf (r : Ref)
   /-- "that much", "this way": the number produced by the previous instruction -/
   | thatMuch
   /-- excess damage dealt by the previous instruction (120.10) -/
@@ -355,6 +357,8 @@ inductive Filter where
   | ability
   /-- a spell or ability that targets something matching `f` (115.9b) -/
   | targeting (f : Filter)
+  /-- … that targets only a single object matching `f` (115.9c) -/
+  | targetingOnly (f : Filter)
   /-- a spell or ability with exactly this many targets (115.9a) -/
   | withTargets (n : Nat)
   /-- entered the zone it's in this turn -/
@@ -364,6 +368,10 @@ inductive Filter where
   /-- "whose controller was dealt combat damage by [r] this turn" -/
   | controllerCombatDamagedBy (r : Ref)
   | exiledWith (r : Ref)
+  /-- "exiled with a card named [this object's name]" (607.2n) -/
+  | exiledWithNamesake
+  /-- "created with [r]" or "put onto the battlefield with [r]" (607.2c) -/
+  | madeWith (r : Ref)
   /-- dealt combat damage to a player this turn -/
   | hitPlayerThisTurn
   | commander
@@ -518,6 +526,8 @@ structure TargetSpec where
   divide : Option Amount := none
   /-- "other targets": different from everything chosen for earlier instances of "target" -/
   distinct : Bool := false
+  /-- "target creature of an opponent's choice": who chooses it, if not the controller (601.7, 602.3) -/
+  chooser : Option Who := none
   deriving Repr, BEq, Inhabited
 
 /-- Events that triggered abilities watch for. -/
@@ -539,6 +549,8 @@ inductive Trigger where
   /-- once for each attacker matching `g` that it blocks (509.3b) -/
   | blocksA (f g : Filter)
   | becomesBlocked (f : Filter)
+  /-- damage from a source matching `src` to such an object or player is prevented (615.13) -/
+  | damagePrevented (src : Filter) (obj : Option Filter) (player : Option Who)
   /-- once for each blocker matching `g` -/
   | becomesBlockedBy (f g : Filter)
   | attacksUnblocked (f : Filter)
@@ -650,6 +662,14 @@ inductive PlayerQuality where
   | dieModifier (n : Int) (cost : Option (List Cost))
   /-- may reroll each die once, for a cost (706.2) -/
   | mayReroll (cost : List Cost)
+  /-- votes this many additional times (701.38d) -/
+  | extraVotes (n : Nat)
+  /-- faces each villainous choice this many additional times (701.55c) -/
+  | extraDilemmas (n : Nat)
+  /-- searches only the top `n` cards when searching a library (701.23f) -/
+  | searchesTop (n : Nat)
+  /-- you control this player while they search a library (724.2) -/
+  | controlledWhileSearching
   /-- gains life rather than losing it because of rad counters (729.1a) -/
   | radiationHeals
   deriving Repr, BEq, Inhabited
@@ -707,6 +727,31 @@ structure Permission where
   laterTurns : Bool := false
   deriving Repr, BEq, Inhabited
 
+/-- "Change the target": how many of the targets may or must be changed (115.7). -/
+@[cr "115.7"]
+inductive TargetChange where
+  /-- all of them, or none -/
+  | all
+  /-- one of them -/
+  | one
+  /-- any number of them -/
+  | any
+  /-- "choose new targets": any may stay as it is -/
+  | new
+  deriving DecidableEq, Repr, Inhabited
+
+/-- What companion abilities ask of a starting deck (702.139a). -/
+@[cr "702.139a"]
+inductive DeckCond where
+  /-- every card that matches `among` matches `f` -/
+  | each (among f : Filter)
+  | differentNames (among : Filter)
+  /-- at least `n` more cards than the minimum deck size -/
+  | extraCards (n : Nat)
+  /-- all cards that match share a card type -/
+  | sameType (among : Filter)
+  deriving Repr, BEq, Inhabited
+
 @[cr "611.2a" "611.2b" "500.5" "514.2"]
 inductive Duration where
   | endOfTurn
@@ -738,6 +783,10 @@ inductive DamageChange where
 @[cr "614.12a" "614.1c"]
 inductive AsEnters where
   | creatureType | color | cardName | opponent
+  /-- "you may pay any amount of life"; the amount is noted on the object (607.2g) -/
+  | anyAmountOfLife
+  /-- "you may attach it to something": for an Aura that is being turned face up (303.4k) -/
+  | host
   /-- look at an opponent's hand, then choose a card name -/
   | cardNameAfterLooking
   /-- one of these anchor words (607.2f, 614.12c) -/
@@ -809,6 +858,13 @@ mutual
 /-- Instructions carried out during resolution (608.2c). -/
 inductive Effect where
   /- control -/
+  /-- `w` may pay a cost whenever they have priority to end the lasting effects that `e` creates and to
+  stop its delayed triggered abilities (116.2c) -/
+  | stoppable (w : Who) (cost : List Cost) (e : Effect)
+  /-- you control this player while `e` is carried out (724.2) -/
+  | controlDuring (w : Who) (e : Effect)
+  /-- the current player faces a villainous choice, perhaps more than once (701.55c) -/
+  | dilemma (e : Effect)
   | skip
   | seq (a b : Effect)
   | ite (c : Cond) (a b : Effect)
@@ -843,6 +899,8 @@ inductive Effect where
   | discardHand (w : Who)
   | revealHand (w : Who)
   | mill (w : Who) (n : Amount)
+  /-- look at the top cards of an opponent's library (701.29) -/
+  | fateseal (n : Amount)
   | scry (n : Amount)
   | surveil (n : Amount)
   /-- look at the top `n`; put up to `m` matching cards into `dest`, the rest into `rest` -/
@@ -855,6 +913,9 @@ inductive Effect where
   /-- top five in two piles; an opponent chooses one for your hand, the other to the graveyard -/
   | piles (n : Nat)
   | search (w : Who) (f : Filter) (n : Amount) (dest : ZoneKind) (tapped : Bool := false)
+  /-- search a library once for several things, then shuffle: which cards, how many, where they go, and
+  whether they are tapped (701.23h) -/
+  | searchMany (w : Who) (parts : List (Filter × Amount × ZoneKind × Bool))
   /-- search, then shuffle and put the card on top -/
   | searchToTop (f : Filter)
   | shuffle (w : Who)
@@ -869,6 +930,18 @@ inductive Effect where
   /-- exile until the source leaves the battlefield (610.3) -/
   | exileUntilLeaves (s : Sel)
   | exileGraveyard (w : Who)
+  /-- exile face down; `lookers` may look at the cards for as long as they stay there (406.3) -/
+  | exileFaceDown (s : Sel) (lookers : Option Who)
+  /-- `w` may bring up to `n` cards they own into the game from outside it (108.3b, 701.23j) -/
+  | wish (w : Who) (f : Filter) (n : Nat) (dest : ZoneKind)
+  /-- exchange cards of `a`, which are in `za`, with cards of `b`, in `zb` (701.12d, 701.12e) -/
+  | exchangeCards (a : Sel) (za : ZoneKind) (b : Sel) (zb : ZoneKind)
+  /-- exchange two zones of a player (701.12f) -/
+  | exchangeZones (w : Who) (a b : ZoneKind)
+  /-- each of these players chooses a party from among creatures they control (700.8d) -/
+  | chooseParty (w : Who)
+  /-- the card discarded for madness goes to the graveyard, where other effects can find it (400.7k) -/
+  | giveUpMadness
   | toHand (s : Sel)
   | toLibrary (s : Sel) (pos : LibraryPos)
   | toGraveyard (s : Sel)
@@ -876,12 +949,18 @@ inductive Effect where
   | putOnto (s : Sel) (how : EnterHow)
   | counterSpell (s : Sel)
   | create (w : Who) (n : Amount) (t : Face) (tapped : Bool := false) (attacking : Bool := false)
+  /-- create an Aura token attached to an object (303.4i) -/
+  | createAttached (w : Who) (t : Face) (to : Ref)
   /-- create double-faced tokens that enter with +1/+1 counters (111.10i) -/
   | createDoubleFaced (w : Who) (n : Amount) (front back : Face) (counters : Amount)
   /-- see `Effect.createCopy` -/
   | copyToken (w : Who) (n : Amount) (r : Ref) (exceptions : List Mod) (tapped attacking : Bool)
   | copySpell (r : Ref) (n : Amount)
-  | changeTarget (r : Ref)
+  | changeTarget (r : Ref) (how : TargetChange := .all)
+  /-- copy a spell or ability for each of these that it could target (707.10d) -/
+  | copyForEach (r : Ref) (f : Option Filter) (players : Option Who)
+  /-- copy a spell or ability; the copy targets this object (707.10e) -/
+  | copyTargeting (r : Ref) (to : Ref)
   /- counters and status -/
   | putCounters (s : Sel) (k : CounterKind) (n : Amount)
   | removeCounters (s : Sel) (k : CounterKind) (n : Amount)
@@ -914,12 +993,21 @@ inductive Effect where
   | exchangeControl (a b : Ref)
   /-- you and this player exchange life totals (701.12c) -/
   | exchangeLife (w : Who)
+  /-- this player's life total and the power or toughness of this creature are exchanged (701.12g) -/
+  | exchangeLifeWith (w : Who) (r : Ref) (s : Stat)
   | regenerate (s : Sel)
   | transform (s : Sel)
   /-- flip a flip card (710) -/
   | flip (s : Sel)
   | removeFromCombat (s : Sel)
   | phaseOut (s : Sel)
+  /-- phase out until the source leaves the battlefield (610.4) -/
+  | phaseOutUntilLeaves (s : Sel)
+  /-- every phased-out permanent that matches phases in -/
+  | phaseIn (f : Filter)
+  /-- turn face down or face up (708.2, 708.7) -/
+  | turnFaceDown (s : Sel)
+  | turnFaceUp (s : Sel)
   | designate (s : Sel) (tag : String)
   | undesignate (s : Sel) (tag : String)
   /-- remove all marked damage (701.69) -/
@@ -944,6 +1032,8 @@ inductive Effect where
   /-- "creatures you control get …" applies to a set fixed on resolution (611.2c); this one instead
   creates a rule that applies to whatever matches at each moment -/
   | playerGets (w : Who) (q : PlayerQuality) (d : Duration)
+  /-- the next spell matching `f` that you cast is changed like this (611.2f) -/
+  | nextSpell (f : Filter) (mods : List Mod) (d : Duration)
   /-- you choose a source of damage matching `f`: a permanent, a spell, something that an ability or an
   effect refers to, or a face-up object in the command zone (609.7a) -/
   | chooseSource (f : Filter)
@@ -1033,6 +1123,8 @@ structure EnterHow where
   attacking : Bool := false
   /-- with its back face up -/
   back : Bool := false
+  /-- attached to this, if it's an Aura (303.4i) -/
+  attachedTo : Option Ref := none
   /-- blocking a creature its controller chooses, or this one (509.4) -/
   blocking : Option (Option Ref) := none
   /-- as a face-down 2/2 creature (701.40) -/
@@ -1051,6 +1143,8 @@ structure Mode where
   cost : List Cost := []
   /-- the mode can be chosen only if this holds -/
   cond : Cond := .always
+  /-- how many pawprint symbols are in front of it (700.2i, 107.18) -/
+  pawprints : Nat := 0
 
 /-- The instructions of a spell or ability, possibly modal (700.2). -/
 structure Body where
@@ -1061,6 +1155,10 @@ structure Body where
   /-- "choose one that hasn't been chosen" -/
   unchosenOnly : Bool := false
   modal : Bool := false
+  /-- "choose up to n pawprints worth of modes" (700.2i) -/
+  pawprints : Option Nat := none
+  /-- somebody else chooses the modes: "an opponent chooses one" (700.2e) -/
+  chooser : Option Who := none
   /-- the modes are only the two texts of a spell with overload, cleave or awaken, not a choice -/
   altText : Bool := false
 
@@ -1086,6 +1184,8 @@ inductive Mod where
   | setLandType (t : LandType)
   /- layer 5 -/
   | setColors (cs : List Color)
+  /-- "is the chosen color" -/
+  | isChosenColor
   | addColors (cs : List Color)
   /- layer 6 -/
   | addAbility (a : Ability)
@@ -1112,6 +1212,8 @@ inductive Replacement where
   | asTurnedFaceUp (c : AsEnters)
   /-- "as this enters, it becomes your choice of …": the choice is part of its copiable values (208.2b) -/
   | asEntersBecomes (options : List (List Mod))
+  /-- objects matching `f` enter with their back face up (616.1d) -/
+  | entersBackUp (f : Filter)
   /-- enters with a designation, such as "prepared" -/
   | entersDesignated (tag : String)
   | entersAsCopy (f : Filter) (mods : List Mod)
@@ -1195,6 +1297,25 @@ inductive Static where
   | asYouCascade (e : Effect)
   /-- you may use this special action (`"plotted"`, `"foretold"`) on cards in another zone (702.170f) -/
   | asideFrom (name : String) (z : ZoneKind) (f : Filter)
+  /-- a statement about players that each of them can ignore for a turn by paying a cost (116.2d) -/
+  | ignorable (cost : List Cost) (w : Who) (q : PlayerQuality)
+  /-- "you may discard this any time you could cast an instant" (116.2e) -/
+  | discardAnyTime
+  /-- spells matching `f` that these players cast are changed like this as they're cast (610.5) -/
+  | asCast (w : Who) (f : Filter) (mods : List Mod)
+  /-- "any time you could mulligan", you may do this with this card in your hand (103.5b) -/
+  | whenMulligan (e : Effect)
+  /-- you may reveal this from your opening hand; if you do, `e` (103.6b) -/
+  | revealOpening (e : Effect)
+  /-- "before you shuffle your deck to start the game": the player may do this with a card in their library
+  (607.2n) -/
+  | beforeShuffle (e : Effect)
+  /-- "choose … before the game begins"; the choice stays with the card for the whole game (607.2p) -/
+  | beforeGame (c : AsEnters)
+  /-- companion, with the condition on your starting deck (702.139a) -/
+  | companion (c : DeckCond)
+  /-- objects matching `f` can't enter the battlefield from these zones (614.17d) -/
+  | cantEnter (f : Filter) (froms : List ZoneKind)
   /-- "cast this spell only …": a condition for casting it at all -/
   | castOnly
   /-- you may begin the game with this on the battlefield (103.6a) -/
@@ -1367,6 +1488,7 @@ def Effect.has (p : Effect → Bool) : Effect → Bool
   | .eachPlayer _ a | .eachObject _ a | .times _ a | .as _ a | .clash a | .rollDie _ a
   | .rollDice _ _ _ a | .mayPayOften _ _ a | .choosePlayer _ a => a.has p
   | .onceEachTurn a => p (.onceEachTurn a) || a.has p
+  | .stoppable _ _ a | .controlDuring _ a | .dilemma a => a.has p
   | .flipCoin a b | .vote _ a _ b => a.has p || b.has p
   | e => p e
 

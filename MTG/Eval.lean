@@ -103,6 +103,12 @@ def manaValue (e : Env) (o : ObjId) : Nat :=
     else (e.chars o).manaCost
   (cost.getD []).manaValue (if ob.zone == .stack then ob.cast.x else 0)
 
+/-- The commander that this object is or contains: a merged or melded permanent counts as the commander
+that is part of it. -/
+@[cr "903.3b" "903.3c"]
+def _root_.MTG.Game.commanderIn (g : Game) (o : ObjId) : Option ObjId :=
+  (o :: (g.obj o).components).find? fun x => (g.obj x).isCommander
+
 /-- If an object moved while the current spell or ability was resolving, the object it became. -/
 @[cr "400.7" "400.7e" "400.7j"]
 def follow (e : Env) (o : ObjId) : ObjId :=
@@ -111,7 +117,7 @@ def follow (e : Env) (o : ObjId) : ObjId :=
   | none => o
 
 /-- The objects a noun phrase refers to. -/
-@[cr "109.5" "608.2k" "607.1" "607.2"]
+@[cr "400.7f" "109.5" "608.2k" "607.1" "607.2"]
 def refs (e : Env) : Ref → List ObjId
   | .self => [e.c.source]
   | .selfCard => [((e.g.obj e.c.source).movedTo).getD e.c.source]
@@ -201,10 +207,13 @@ def basicLandTypes : List Subtype := [.land .plains, .land .island, .land .swamp
 mutual
 
 /-- The value of an amount (107.1, 107.3). Division rounds as the text says. -/
-@[cr "107.1a" "107.1b" "107.3" "700.17" "702.177b" "702.185c" "607.2e" "701.37c" "706.8c" "702.184c" "608.2h" "700.5" "700.6"]
+@[cr "107.1a" "107.1b" "107.3" "107.3e" "700.17" "702.177b" "702.185c" "607.2e" "701.37c" "706.8c" "702.184c" "608.2h" "700.5" "700.6"]
 def amount (e : Env) : Amount → Int
   | .lit n => n
   | .x => e.c.cast.x
+  | .xOf r => match (e.refs r).head? with
+    | some o => (e.g.obj o).cast.x
+    | none => 0
   | .thatMuch => e.c.num
   | .excess => e.c.excess
   | .eventAmount => e.c.event.amount
@@ -318,7 +327,7 @@ def cond (e : Env) : Cond → Bool
         d.subtypes.contains (.creature .assassin))
 
 /-- Whether an object fits a description. -/
-@[cr "109.2" "115.9b" "702.158e" "701.27h" "506.6" "506.7" "700.10" "702.122c" "700.6" "700.9" "701.60b" "201.2b" "201.2c"]
+@[cr "109.2" "115.9b" "115.9c" "702.158e" "701.27h" "506.6" "506.7" "700.10" "702.122c" "700.6" "700.9" "701.60b" "201.2b" "201.2c" "607.5" "607.5a"]
 def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
   match f with
   | .any => true
@@ -333,7 +342,7 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
   | .multicolored => (e.chars o).colors.length ≥ 2
   | .permanentCard => (e.chars o).isPermanentCard
   | .keyword k => (e.chars o).hasKeyword k
-  | .token => (e.g.obj o).kind == .token
+  | .token => ((e.g.obj o).topKind.getD (e.g.obj o).kind) == .token
   | .self => o == e.c.source
   | .is r => (e.refs r).any fun a => a == o || e.follow a == o
   | .controlledBy w => (e.players w).contains (e.controller o)
@@ -381,6 +390,9 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
   | .targeting f => (e.targetsOf o).any fun
     | .object t => e.sat f t
     | .player _ => false
+  | .targetingOnly f => match (e.targetsOf o).eraseDups with
+    | [.object t] => e.sat f t
+    | _ => false
   | .withTargets n => (e.targetsOf o).length == n
   | .arrivedThisTurn => (e.g.obj o).arrivedTurn == e.g.turn
   | .damagedThisTurnBy r => e.g.damageLog.any fun d =>
@@ -388,11 +400,16 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
   | .controllerCombatDamagedBy r => e.g.damageLog.any fun d =>
       d.combat && d.to == .player (e.controller o) && (e.refs r).contains d.src
   | .exiledWith r => match (e.g.obj o).exiledBy with
-    | some s => (e.refs r).contains s
+    | some s => (e.refs r).contains s && (r != .self || (e.g.obj o).exiledVia == e.c.granter)
     | none => false
+  | .exiledWithNamesake => match (e.g.obj o).exiledBy with
+    | some s => let name (x : ObjId) := (((e.g.obj x).lki.map (·.name)).getD (e.chars x).name)
+      name s == name e.c.source
+    | none => false
+  | .madeWith r => (e.g.obj o).madeBy.any (e.refs r).contains
   | .hitPlayerThisTurn => e.g.damageLog.any fun d =>
       d.combat && d.src == o && (d.to matches .player _)
-  | .commander => (e.g.obj o).isCommander
+  | .commander => (e.g.commanderIn o).isSome
   | .designated t => (e.g.obj o).designations.contains t
   | .historic => (e.chars o).hasType .artifact || (e.chars o).isLegendary
       || (e.chars o).hasSubtype (.enchantment .saga)
