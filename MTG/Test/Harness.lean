@@ -53,7 +53,8 @@ structure Result where
   deriving Inhabited
 
 /-- Run until the scripts are used up and nothing is on the stack, or `extra` holds. -/
-def runScript (g : Game) (lines : List (List Say)) (fuel : Nat := 3000) : Result :=
+def runScript (g : Game) (lines : List (List Say)) (lastTurn : Option Nat := none)
+    (fuel : Nat := 3000) : Result :=
   let rec go : Nat → Game → Script → Result
     | 0, g, st => { game := g, left := st.lines, error := some "out of fuel" }
     | fuel + 1, g, st =>
@@ -61,6 +62,7 @@ def runScript (g : Game) (lines : List (List Say)) (fuel : Nat := 3000) : Result
       let quiet := g.stack.isEmpty && g.pending.isEmpty && match g.stage with
         | .priority _ 0 => true | _ => false
       if quiet && st.lines.all (·.isEmpty) then { game := g, left := [] } else
+      if lastTurn.any (g.turn > ·) then { game := g, left := st.lines } else
       match g.tick.run Script.agent st with
       | (.ok g', st') => go fuel g' st'
       | (.error e, st') => { game := g, left := st'.lines, error := some (reprStr e) }
@@ -105,8 +107,10 @@ structure Test where
   start : Unit → Game
   script : List (List Say)
   checks : Result → List (String × Bool)
+  /-- the script contains something that is supposed to be impossible, until turn 7 at least -/
+  unfinished : Bool := false
 
-def Test.result (t : Test) : Result := runScript (t.start ()) t.script
+def Test.result (t : Test) : Result := runScript (t.start ()) t.script (if t.unfinished then some 7 else none)
 
 /-- Print every question that came up in a scenario, and its answer. -/
 def Test.trace (t : Test) (fuel : Nat := 400) : IO Unit := do
@@ -144,7 +148,8 @@ def Test.run (t : Test) : IO Bool := do
   let r := t.result
   let mut bad := (t.checks r).filterMap fun (n, ok) => if ok then none else some n
   if let some e := r.error then bad := bad ++ [e]
-  if r.left.any (!·.isEmpty) then bad := bad ++ ["script not finished"]
+  if r.left.any (!·.isEmpty) != t.unfinished then
+    bad := bad ++ [if t.unfinished then "the impossible was possible" else "script not finished"]
   if bad.isEmpty then return true
   IO.println s!"FAIL {t.name}: {bad}\n{r.describe}"
   return false

@@ -128,6 +128,8 @@ inductive Ref where
 inductive Who where
   | you
   | opponents
+  /-- "each opponent other than defending player" -/
+  | otherOpponents
   /-- "each player" -/
   | each
   | target (i : Nat := 0)
@@ -178,7 +180,13 @@ inductive Amount where
   | startingLife (w : Who)
   | thisTurn (s : TurnStat) (w : Who)
   | creaturesDiedThisTurn
+  /-- permanents put into graveyards from the battlefield this turn -/
+  | permanentsDiedThisTurn
+  /-- the highest life total among all players -/
+  | mostLife
   | timesKicked
+  /-- how many times the optional cost with this tag was paid -/
+  | timesPaid (tag : String)
   /-- how many times this ability has resolved this turn, counting now -/
   | timesResolved
   | devotion (cs : List Color)
@@ -243,6 +251,11 @@ inductive Filter where
   | attacking
   | blocking
   | blocked
+  /-- an attacking creature that no creature was declared to block (509.1h) -/
+  | unblocked
+  /-- hasn't been under its controller's control since their turn began, and doesn't have haste -/
+  | sick
+  | faceDown
   | attachedTo (r : Ref)
   | stat (s : Stat) (c : Cmp) (n : Amount)
   | counter (k : CounterKind)
@@ -268,6 +281,9 @@ inductive Filter where
   /-- "whose controller was dealt combat damage by [r] this turn" -/
   | controllerCombatDamagedBy (r : Ref)
   | exiledWith (r : Ref)
+  /-- dealt combat damage to a player this turn -/
+  | hitPlayerThisTurn
+  | commander
   | designated (tag : String)
   | historic
   | enchanted
@@ -279,6 +295,8 @@ inductive Sel where
   | ref (r : Ref)
   | all (z : ZoneKind) (f : Filter)
   | union (a b : Sel)
+  /-- the top `n` cards of a library -/
+  | top (w : Who) (n : Amount)
   /-- those of `s` that match `f`: "each creature card milled this way" -/
   | only (s : Sel) (f : Filter)
 
@@ -316,6 +334,9 @@ inductive Cost where
   | life (n : Amount)
   | sacrificeSelf
   | sacrifice (n : Nat) (f : Filter)
+  /-- sacrifice something chosen as costs are announced; the spell costs less by its mana value, or by
+  its mana cost symbol by symbol if `byCost` (702.119, 702.48) -/
+  | sacrificeToReduce (f : Filter) (byCost : Bool)
   | discardSelf
   | discard (n : Nat) (f : Filter)
   | exileSelf
@@ -337,6 +358,16 @@ inductive Cost where
   | mill (n : Nat)
   | energy (n : Nat)
   | revealSelf
+  /-- `n` generic mana, any of which may be paid by tapping an artifact or creature (701.67) -/
+  | waterbend (n : Nat)
+  /-- exile `n` objects from among permanents you control and cards in your graveyard (702.167b) -/
+  | exileMaterials (n : Nat) (f : Filter)
+  /-- exile cards from your graveyard with total mana value `n` or greater (701.59) -/
+  | collectEvidence (n : Nat)
+  /-- put counters on one permanent you control matching `f`, as in "blight" (701.68) -/
+  | putCountersOnOne (k : CounterKind) (n : Nat) (f : Filter)
+  /-- this won't untap during your next untap step (701.43) -/
+  | exertSelf
   /-- `a` or `b`, chosen as the cost is announced -/
   | either (a b : Cost)
   | both (a b : Cost)
@@ -437,6 +468,10 @@ inductive Quality where
   | cantAttack | cantBlock | cantBeBlocked
   | cantBeBlockedBy (f : Filter)
   | mustAttack | mustBeBlocked
+  /-- attacks this player if able -/
+  | mustAttackPlayer (p : PlayerId)
+  /-- blocks this attacker if able -/
+  | mustBlock (a : ObjId)
   | cantUntap
   /-- "doesn't untap during its controller's untap step" -/
   | staysTapped
@@ -503,6 +538,8 @@ structure Permission where
   faceDown : Bool := false
   /-- the permission can be used only if this holds -/
   cond : Cond := .always
+  /-- only during your main phase while the stack is empty, even for an instant (702.170d) -/
+  sorcerySpeed : Bool := false
   deriving Repr, BEq, Inhabited
 
 @[cr "611.2a" "611.2b" "500.5" "514.2"]
@@ -573,6 +610,17 @@ inductive LibraryPos where
   | shuffled
   /-- the owner chooses top or bottom -/
   | ownersChoice
+  deriving DecidableEq, Repr, Inhabited
+
+/-- When a card may be exiled from hand with a special action. -/
+@[cr "116.2f" "116.2h" "116.2k"]
+inductive SetAsideTiming where
+  /-- whenever you could begin to cast it (suspend) -/
+  | whenCastable
+  /-- any time you have priority during your turn (foretell) -/
+  | yourTurn
+  /-- during your main phase while the stack is empty (plot) -/
+  | sorcery
   deriving DecidableEq, Repr, Inhabited
 
 inductive DiscardHow where
@@ -655,8 +703,10 @@ inductive Effect where
   | putOnto (s : Sel) (how : EnterHow)
   | counterSpell (s : Sel)
   | create (w : Who) (n : Amount) (t : Face) (tapped : Bool := false) (attacking : Bool := false)
+  /-- create double-faced tokens that enter with +1/+1 counters (111.10i) -/
+  | createDoubleFaced (w : Who) (n : Amount) (front back : Face) (counters : Amount)
   /-- see `Effect.createCopy` -/
-  | copyToken (w : Who) (n : Amount) (r : Ref) (exceptions : List Mod)
+  | copyToken (w : Who) (n : Amount) (r : Ref) (exceptions : List Mod) (tapped attacking : Bool)
   | copySpell (r : Ref) (n : Amount)
   | changeTarget (r : Ref)
   /- counters and status -/
@@ -675,6 +725,15 @@ inductive Effect where
   | removeFromCombat (s : Sel)
   | phaseOut (s : Sel)
   | designate (s : Sel) (tag : String)
+  | undesignate (s : Sel) (tag : String)
+  /-- remove all marked damage (701.69) -/
+  | heal (s : Sel)
+  /-- these creatures attack each combat if able, and someone other than you if able (701.15) -/
+  | goad (s : Sel)
+  /-- these creatures attack this player this turn if able -/
+  | mustAttack (s : Sel) (w : Who)
+  /-- these creatures block this attacker this turn if able -/
+  | mustBlock (s : Sel) (attacker : Ref)
   | playerDesignate (w : Who) (tag : String)
   /- continuous and delayed effects -/
   | modify (s : Sel) (mods : List Mod) (d : Duration := .endOfTurn)
@@ -691,8 +750,15 @@ inductive Effect where
   | whenYouDo (b : Body)
   | emblem (w : Who) (as : List Ability)
   | mayPlay (s : Sel) (p : Permission) (d : Duration)
-  /-- cast up to `n` of these cards without paying their mana costs, during resolution -/
-  | castFree (s : Sel) (n : Amount)
+  /-- cast up to `n` of these cards during resolution, without paying their mana costs unless `how`
+  says otherwise -/
+  | castFree (s : Sel) (n : Amount) (how : Permission := { cost := .free })
+  /-- exile cards from the top of your library until you exile a nonland card with mana value less than
+  (or, if `orEqual`, at most) `limit`; you may cast it free; if you don't, it may go to your hand; the
+  rest go to the bottom at random (702.85, 701.57) -/
+  | exileUntilCheaper (limit : Amount) (orEqual toHand : Bool)
+  /-- copy a card; you may cast the copy without paying its mana cost (707.12) -/
+  | castCopy (r : Ref)
   | addMana (m : ManaSpec) (rider : ManaRider := {})
   /-- `w` chooses between `lo` and `hi` objects; they become "it" -/
   | chooseObjects (w : Who) (z : ZoneKind) (f : Filter) (lo hi : Amount)
@@ -702,6 +768,19 @@ inductive Effect where
   | extraTurn (w : Who)
   | extraCombat (withMain : Bool)
   | endTheTurn
+  /-- each player votes for one of two things; what happens depends on which gets more votes, and a tie
+  counts for the second (701.38) -/
+  | vote (labelA : String) (a : Effect) (labelB : String) (b : Effect)
+  /-- clash with an opponent; `won` happens if you win (701.30) -/
+  | clash (won : Effect)
+  /-- add or remove a time counter on any of your permanents and suspended cards (701.56) -/
+  | timeTravel
+  /-- the game is a draw (104.4c) -/
+  | drawGame
+  /-- flip a coin (705) -/
+  | flipCoin (won lost : Effect)
+  /-- roll a die with this many sides; the result is `Amount.thatMuch` in `e` (706) -/
+  | rollDie (sides : Nat) (e : Effect)
   | winGame (w : Who)
   | loseGame (w : Who)
   | becomeMonarch (w : Who)
@@ -713,6 +792,12 @@ structure EnterHow where
   underYou : Bool := false
   tapped : Bool := false
   attacking : Bool := false
+  /-- with its back face up -/
+  back : Bool := false
+  /-- as a face-down 2/2 creature (701.40) -/
+  faceDown : Bool := false
+  /-- designations it has from the start -/
+  marks : List String := []
   counters : List (CounterKind × Amount) := []
   /-- "It's a Demon in addition to its other types": changes that last as long as it remains -/
   mods : List Mod := []
@@ -777,6 +862,13 @@ inductive Replacement where
   | mayEnterWithCounters (k : CounterKind) (n : Amount) (otherwise : List Mod)
   | asEnters (c : AsEnters)
   | entersAsCopy (f : Filter) (mods : List Mod)
+  /-- as it enters, sacrifice any number of these; `n` +1/+1 counters for each (702.82) -/
+  | devour (f : Filter) (n : Nat)
+  /-- as it enters, reveal any number of cards that share a creature type; `n` +1/+1 counters for each
+  (702.38) -/
+  | amplify (n : Nat)
+  /-- as it enters, an opponent may have it enter with `n` more +1/+1 counters (702.104) -/
+  | tribute (n : Nat)
   /-- something matching `f` that would go to `dest` (from `source`, or from anywhere) goes to
   `insteadTo` -/
   | goesElsewhere (f : Filter) (source : Option ZoneKind) (dest : ZoneKind) (insteadTo : ZoneKind)
@@ -818,6 +910,14 @@ inductive Static where
   | permission (p : Permission)
   | replacement (r : Replacement)
   | cantActivate (f : Filter) (exceptMana : Bool)
+  /-- for each mode chosen beyond the first, pay these as well (702.120) -/
+  | perExtraMode (cs : List Cost)
+  /-- an optional cost to have this creature attack; `whenYouDo` is the linked trigger (508.1g) -/
+  | mayAsAttacks (tag : String) (cost : List Cost) (whenYouDo : Body)
+  /-- a special action: exile this card from your hand by paying a cost; it gets the counters, and
+  while it's exiled its owner may cast it as `later` says (702.62, 702.143, 702.170) -/
+  | setAside (name : String) (cost : List Cost) (when : SetAsideTiming)
+      (counters : List (CounterKind × Nat)) (later : Option Permission)
   /-- you may begin the game with this on the battlefield (103.6a) -/
   | beginOnBattlefield
   /-- a deck can have any number of this card -/
@@ -835,6 +935,8 @@ structure Activated where
   cond : Cond := .always
   /-- "only during your turn" -/
   yourTurnOnly : Bool := false
+  /-- costs less by the permanent's mana cost if it entered this turn (702.193) -/
+  cheaperIfNew : Bool := false
 
 structure Triggered where
   event : Trigger
@@ -896,6 +998,8 @@ inductive Layout where
   | adventure
   | omen
   | flip
+  /-- the "back" is the card cast for its prototype cost: a smaller version of itself (719) -/
+  | prototype
   deriving DecidableEq, Repr, Inhabited
 
 /-- A Magic card (108). -/
@@ -923,8 +1027,9 @@ def toBattlefield (s : Sel) (underYou : Bool := false) (tapped : Bool := false)
   .putOnto s { underYou, tapped, counters, mods }
 
 /-- Create tokens that are copies of something, with exceptions (707.9). -/
-def createCopy (w : Who) (n : Amount) (r : Ref) (exceptions : List Mod := []) : Effect :=
-  .copyToken w n r exceptions
+def createCopy (w : Who) (n : Amount) (r : Ref) (exceptions : List Mod := [])
+    (tapped attacking : Bool := false) : Effect :=
+  .copyToken w n r exceptions tapped attacking
 
 def may (e : Effect) (yes : Effect := .skip) (no : Effect := .skip) : Effect := .mayDo .you e yes no
 def whenC (c : Cond) (e : Effect) : Effect := .ite c e .skip

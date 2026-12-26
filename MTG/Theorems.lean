@@ -335,7 +335,7 @@ theorem lookup_map_set (l : List (α × Nat)) (k : α) (n : Nat) (h : l.any (·.
   | nil => simp at h
   | cons a l ih =>
     by_cases ha : a.1 = k
-    · subst ha; simp [List.lookup]
+    · subst ha; simp
     · have ha' : (a.1 == k) = false := by simp [ha]
       have hk : (k == a.1) = false := by simp [Ne.symm ha]
       simp only [List.any_cons, ha', Bool.false_or] at h

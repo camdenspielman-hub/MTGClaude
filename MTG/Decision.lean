@@ -42,6 +42,8 @@ inductive Action where
   | cast (o : ObjId) (method : Nat)
   | activate (k : AbilityKey)
   | turnFaceUp (o : ObjId)
+  /-- exile a card from hand with suspend, foretell or plot -/
+  | setAside (o : ObjId) (method : Nat)
   | concede
   deriving DecidableEq, Repr, Inhabited
 

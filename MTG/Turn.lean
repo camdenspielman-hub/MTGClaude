@@ -46,7 +46,7 @@ def Env.sbaGraveyard (e : Env) : List ObjId :=
     (c.hasType .battle && ob.counter .defense == 0 &&
       (!c.hasSubtype (.battle .siege) || !e.g.hasUnfinishedTrigger o)) ||
     (worlds.length > 1 && worlds.contains o && ob.timestamp != newest) ||
-    (c.isAura && !c.isCreature && match ob.attachedTo with
+    (c.isAura && !c.isCreature && !ob.cast.tags.contains "bestowed" && match ob.attachedTo with
       | none => true
       | some t => !e.canAttach o t) ||
     (c.hasSubtype (.enchantment .role) && field.any fun o' =>
@@ -86,7 +86,7 @@ def Env.sbaUnattach (e : Env) : List ObjId :=
 any were performed. -/
 @[cr "704.1" "704.2" "704.3" "704.4" "704.5" "704.5d" "704.5e" "704.5j" "704.5q" "704.5s" "704.5x"
      "704.5y" "704.5aa" "704.6d" "704.8" "704.7" "111.7" "122.3" "702.131b" "702.179a" "715.4"
-     "310.11" "903.9a"]
+     "310.11" "903.9a" "702.103f" "702.195a" "702.195b"]
 def checkSBA : M Bool := do
   let e := (← get).env
   let g := e.g
@@ -112,6 +112,9 @@ def checkSBA : M Bool := do
   let ghosts := (g.zone .graveyard ++ g.zone .hand ++ g.zone .library ++ g.exile ++ g.command).filter
     fun o => (g.obj o).kind == .token || (g.obj o).kind == .copy
   let loose := e.sbaUnattach
+  -- a bestowed Aura that isn't attached to anything legal is a creature again
+  let fallen := field.filter fun o => (g.obj o).cast.tags.contains "bestowed" && (e.chars o).isAura
+    && !(g.obj o).attachedTo.any (e.canAttach o)
   let opposed := field.filter fun o => (g.obj o).counter .p1p1 > 0 && (g.obj o).counter .m1m1 > 0
   -- everyone who tried to draw from an empty library has been dealt with
   modify fun g => { g with
@@ -122,6 +125,7 @@ def checkSBA : M Bool := do
     let _ ← removeCounters o .p1p1 n
     let _ ← removeCounters o .m1m1 n
   for o in loose do modify fun g => g.modifyObj o fun ob => { ob with attachedTo := none }
+  for o in fallen do modify fun g => g.modifyObj o fun ob => ob.unbestow
   for o in ghosts do cease o
   let moves : List Move :=
     dying.map (fun o => { obj := o, dest := .graveyard, cause := .rule }) ++
@@ -159,11 +163,14 @@ def checkSBA : M Bool := do
       { q with designations := q.designations ++ [tag] }
     let d := (g.player p).designations
     if has .ascend && mine.length ≥ 10 && !d.contains "city's blessing" then gain "city's blessing"
+    let historic := (mine.filter fun o => (e.chars o).hasType .artifact || (e.chars o).isLegendary
+      || (e.chars o).hasSubtype (.enchantment .saga)).length
+    if has .storied && historic ≥ 3 && !d.contains "enduring story" then gain "enduring story"
     if has .startYourEngines && getCount (g.player p).counters (.named "speed") == 0 then
       putPlayerCounters p (.named "speed") 1
       other := true
   return other || !losers.isEmpty || !moves.isEmpty || saved || !ghosts.isEmpty || !loose.isEmpty
-    || !opposed.isEmpty
+    || !opposed.isEmpty || !fallen.isEmpty
 
 /-! ## Putting triggered abilities on the stack -/
 
@@ -203,7 +210,9 @@ def noteChanges : M Unit := do
   for o in e.g.battlefield do
     let c := e.controller o
     if c != (e.g.obj o).heldBy then
-      modify fun g => g.modifyObj o fun ob => { ob with heldBy := c, sick := true }
+      modify fun g => g.modifyObj o fun ob => { ob with
+        heldBy := c, sick := true
+        designations := ob.designations.filter fun d => d != "held since upkeep" && d != "ring-bearer" }
       removeFromCombat o
   for a in e.g.combat.attackers do
     if !(e.chars a.obj).isCreature then removeFromCombat a.obj
@@ -249,8 +258,14 @@ def untapStep : M Unit := do
     | some true => if g.lastTurnSpells ≥ 2 then { g with night := some false } else g
     | none => g
   let e := (← get).env
+  -- exerted permanents stay tapped during this untap step only (701.43)
+  let exerted := s!"exerted by {p}"
   let os := (e.visible .battlefield).filter fun o =>
     e.controller o == p && !(e.chars o).quality .staysTapped
+      && !(e.g.obj o).designations.contains exerted
+  modify fun g => { g with objs := g.objs.map fun ob =>
+    if ob.designations.contains exerted then
+      { ob with designations := ob.designations.filter (· != exerted) } else ob }
   let _ ← untapObjs os
 
 /-- The cleanup step (514). -/
@@ -285,6 +300,14 @@ def beginStep : M Unit := do
   | .untap =>
     untapStep
     modify fun g => { g with stage := .stepEnds }
+  | .upkeep =>
+    announce .upkeep
+    -- remembered for echo (702.30a)
+    modify fun g => { g with objs := g.objs.map fun ob =>
+      if ob.zone == .battlefield && ob.live && ob.heldBy == p
+        && !ob.designations.contains "held since upkeep" then
+        { ob with designations := "held since upkeep" :: ob.designations } else ob }
+    go
   | .draw =>
     announce .draw
     if g.turn > 1 || g.numPlayers > 2 || g.format.firstPlayerDraws then let _ ← draw p 1
@@ -341,7 +364,8 @@ def nextTurn (g : Game) : Game :=
   { g with
     lastTurnSpells := (g.player g.active).stats.spellsCast
     active := p, extraTurns := rest, turn := g.turn + 1, step := .untap, upcoming := turnSteps
-    stage := .stepBegins, combat := {}, damageLog := [], creaturesDied := 0, uses := []
+    stage := .stepBegins, combat := {}, damageLog := [], creaturesDied := 0, permanentsDied := 0
+    uses := []
     resolutions := [], typesPlayed := [], endingTurn := false
     players := g.players.map fun q => { q with stats := {} }
     objs := g.objs.map fun ob =>
@@ -366,13 +390,32 @@ def finishStep : M Unit :=
 
 /-! ## Priority -/
 
-/-- The cost to turn a face-down permanent face up. -/
-@[cr "702.37e" "702.168d" "708.7"]
-def Env.faceUpCost (e : Env) (o : ObjId) : Option (List Cost) :=
+/-- The costs with which a face-down permanent can be turned face up: that of morph or disguise, and the
+mana cost of a creature card that was manifested or cloaked. -/
+@[cr "702.37e" "702.168d" "708.7" "701.40b" "701.40c" "701.40g" "701.58b" "701.58c"]
+def Env.faceUpCosts (e : Env) (o : ObjId) : List (List Cost) :=
   let ob := e.g.obj o
-  if !ob.faceDown then none else
-  (ob.copyOf.getD ob.printedFace).abilities.findSome? fun
+  if !ob.faceDown then [] else
+  let f := ob.copyOf.getD ob.printedFace
+  (f.abilities.filterMap fun
     | .keyword k => if k.kind == .morph || k.kind == .disguise then some k.cost else none
+    | _ => none) ++
+  (if f.line.types.contains .creature &&
+      (ob.designations.contains "manifested" || ob.designations.contains "cloaked") then
+    (f.manaCost.map fun m => [.mana m]).toList else [])
+
+/-- The ways to exile this card from hand with a special action: suspend, foretell, plot. -/
+@[cr "116.2f" "116.2h" "116.2k" "702.62a" "702.62c" "702.143a" "702.170a"]
+def Env.asides (e : Env) (p : PlayerId) (o : ObjId) :
+    List (String × List Cost × List (CounterKind × Nat) × Option Permission) :=
+  if (e.g.obj o).zone != .hand || (e.g.obj o).owner != p then [] else
+  (e.abilities o).filterMap fun a => match a.ability with
+    | .static (.setAside name cost timing counters later) .. =>
+      let ok := match timing with
+        | .whenCastable => e.canCast p o { zone := .hand, cost := .free }
+        | .yourTurn => e.g.active == p
+        | .sorcery => e.g.sorceryTiming p
+      if ok then some (name, cost, counters, later) else none
     | _ => none
 
 /-- Everything the player with priority may start to do.  Passing is always possible. -/
@@ -387,11 +430,14 @@ def Env.actions (e : Env) (p : PlayerId) : List Action :=
       else if e.canCast p o q then some (.cast o i) else none
   let acts := (e.activatable p).map fun (i, _) => Action.activate i.key
   let ups := (e.visible .battlefield).filterMap fun o =>
-    if e.controller o == p && (e.faceUpCost o).isSome then some (Action.turnFaceUp o) else none
-  .pass :: plays ++ acts ++ ups ++ [.concede]
+    if e.controller o == p && !(e.faceUpCosts o).isEmpty then some (Action.turnFaceUp o) else none
+  let asides := (g.player p).hand.flatMap fun o =>
+    (List.range (e.asides p o).length).map fun i => Action.setAside o i
+  .pass :: plays ++ acts ++ ups ++ asides ++ [.concede]
 
 /-- Do what the player chose. -/
-@[cr "116.2b" "702.37e" "708.7" "708.8" "104.3a" "116.2a"]
+@[cr "116.2b" "702.37e" "708.7" "708.8" "104.3a" "116.2a" "116.2f" "116.2h" "116.2k" "701.40b" "701.40c"
+     "701.58b" "701.58c" "702.62a" "702.143a" "702.143b" "702.170a" "702.170b" "702.37b"]
 def perform (p : PlayerId) : Action → M Unit
   | .pass => return
   | .playLand o i => do
@@ -406,10 +452,23 @@ def perform (p : PlayerId) : Action → M Unit
     else let _ ← activateAbility manaAct p i a
   | .turnFaceUp o => do
     let e := (← get).env
-    let some cost := e.faceUpCost o | illegal "can't be turned face up"
+    let some cost ← chooseOne p .whichCost ((e.faceUpCosts o).zipIdx.map fun (cs, i) => (.mode i, cs))
+      | illegal "can't be turned face up"
     let _ ← payAll manaAct p (ctxFor e.g p o) cost .other
-    modify fun g => g.modifyObj o fun ob => { ob with faceDown := false }
+    modify fun g => g.modifyObj o fun ob => { ob with
+      faceDown := false
+      designations := ob.designations.filter fun d => d != "manifested" && d != "cloaked" }
+    -- megamorph is written as morph with `n := 1`
+    if ((← get).env.chars o).keywords.any fun k => k.kind == .morph && k.n == 1 && k.cost == cost then
+      putCounters [o] .p1p1 1
     notice e [.turnedFaceUp o]
+  | .setAside o i => do
+    let e := (← get).env
+    let some (name, cost, counters, later) := (e.asides p o)[i]? | illegal "not now"
+    let _ ← payAll manaAct p (ctxFor e.g p o) cost .other
+    let r ← moveAll [{ obj := o, dest := .exile, counters, marks := [name], cause := .rule, by_ := some p }]
+    if let (some q, [some n]) := (later, r) then
+      addLasting (.permission [n] q) { you := p, source := n } .forever
   | .concede => playersLeave [p]
 
 /-- The player with priority acts or passes (117.3, 117.4).  After an action that player gets priority

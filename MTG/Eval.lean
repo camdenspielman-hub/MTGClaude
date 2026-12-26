@@ -123,6 +123,10 @@ def refs (e : Env) : Ref → List ObjId
 def players (e : Env) : Who → List PlayerId
   | .you => [e.c.you]
   | .opponents => e.g.apnap.filter (· != e.c.you)
+  | .otherOpponents =>
+    let attacked := (e.g.combat.attackers.filter (·.obj == e.c.source)).map fun a =>
+      match a.defender with | .player p => p | .object o => e.controller o
+    e.g.apnap.filter fun p => p != e.c.you && !attacked.contains p
   | .each => e.g.apnap
   | .target i => (e.c.targets.getD i []).filterMap fun | .player p => some p | .object _ => none
   | .controller r => ((e.refs r).map e.controller).eraseDups
@@ -207,7 +211,12 @@ def amount (e : Env) : Amount → Int
   | .startingLife w => (e.players w).foldl (fun n p => n + (e.g.player p).startingLife) 0
   | .thisTurn s w => (e.players w).foldl (fun n p => n + readTurnStat (e.g.player p).stats s) 0
   | .creaturesDiedThisTurn => e.g.creaturesDied
+  | .permanentsDiedThisTurn => e.g.permanentsDied
+  | .mostLife => match e.g.livingPlayers.map fun p => (e.g.player p).life with
+    | [] => 0
+    | n :: ns => ns.foldl max n
   | .timesKicked => e.c.cast.tags.count "kicked"
+  | .timesPaid tag => e.c.cast.tags.count tag
   | .timesResolved => e.c.timesResolved
   | .devotion cs =>
     let mine := (e.visible .battlefield).filter fun o => e.controller o == e.c.you
@@ -279,6 +288,10 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
   | .attacking => e.g.combat.attackers.any (·.obj == o)
   | .blocking => e.g.combat.attackers.any (·.blockers.contains o)
   | .blocked => e.g.combat.attackers.any fun a => a.obj == o && a.blocked
+  | .unblocked => (e.g.step matches .declareBlockers | .firstStrikeDamage | .combatDamage | .endCombat)
+      && e.g.combat.attackers.any fun a => a.obj == o && !a.blocked
+  | .sick => (e.g.obj o).sick && !(e.chars o).hasKeyword .haste
+  | .faceDown => (e.g.obj o).faceDown
   | .attachedTo r => match (e.g.obj o).attachedTo with
     | some (.object a) => (e.refs r).contains a
     | _ => false
@@ -319,6 +332,9 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
   | .exiledWith r => match (e.g.obj o).exiledBy with
     | some s => (e.refs r).contains s
     | none => false
+  | .hitPlayerThisTurn => e.g.damageLog.any fun (s, t, _, combat) =>
+      combat && s == o && (t matches .player _)
+  | .commander => (e.g.obj o).isCommander
   | .designated t => (e.g.obj o).designations.contains t
   | .historic => (e.chars o).hasType .artifact || (e.chars o).isLegendary
       || (e.chars o).hasSubtype (.enchantment .saga)
@@ -336,6 +352,7 @@ def select (e : Env) : Sel → List ObjId
   | .all z f => (e.visible z).filter fun o => e.sat f o
   | .union a b => (e.select a ++ e.select b).eraseDups
   | .only s f => (e.select s).filter fun o => e.sat f o
+  | .top w n => (e.players w).flatMap fun p => (e.g.player p).library.take (e.amount n).toNat
 
 end
 

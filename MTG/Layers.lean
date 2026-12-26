@@ -204,6 +204,7 @@ def Sel.readsPT : Sel → Bool
   | .all _ f => f.readsPT
   | .union a b => a.readsPT || b.readsPT
   | .only s f => s.readsPT || f.readsPT
+  | .top _ n => n.readsPT
 end
 
 /-- The changes made by a static ability, if it is one that changes characteristics. -/

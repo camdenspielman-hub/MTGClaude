@@ -42,7 +42,10 @@ private def germ (t : Face) : Ability :=
 /-- The text a keyword stands for, or `[]` if it is handled directly by the rules. -/
 @[cr "702.6a" "702.21a" "702.23a" "702.25a" "702.29a" "702.29e" "702.30a" "702.33a" "702.33c"
      "702.34a" "702.35a" "702.37a" "702.38a" "702.39a" "702.40a" "702.41a" "702.43a" "702.44a"
-     "702.45a" "702.46a"]
+     "702.45a" "702.46a" "702.48a" "702.49a" "702.49b" "702.49d" "702.59a" "702.60a" "702.62a"
+     "702.64a" "702.68a" "702.69a" "702.71a" "702.72a" "702.72b" "702.72c" "702.75a" "702.76a"
+     "702.103a" "702.103b" "702.105a" "702.116a" "702.117a" "702.119b" "702.141a" "702.143c"
+     "702.144a" "702.154a" "702.162a" "702.170d" "702.173a" "702.188a" "702.190a" "702.196a"]
 def expand (k : Keyword) : List Ability :=
   let n : Amount := k.n
   match k.kind with
@@ -75,16 +78,52 @@ def expand (k : Keyword) : List Ability :=
   | .buyback => [.static (.optionalCost "buyback" k.cost false) .always [.stack]]
   | .entwine => [.static (.optionalCost "entwined" k.cost false) .always [.stack]]
   | .replicate => [.static (.optionalCost "replicated" k.cost true) .always [.stack],
-      .triggered { event := .casts .you self, zones := [.stack], cond := .paid "replicated", body := Body.of (.copySpell .self .timesKicked) }]
+      .triggered { event := .casts .you self, zones := [.stack], cond := .paid "replicated", body := Body.of (.copySpell .self (.timesPaid "replicated")) }]
   | .flashback => [casting k.cost "flashback" { zone := .graveyard, exileAfter := true }]
   | .escape => [casting k.cost "escaped" { zone := .graveyard }]
   | .retrace => [.static (.permission { zone := .graveyard, tag := "retrace", additional := [.discard 1 (.type .land)] }) .always [.graveyard]]
   | .jumpStart => [.static (.permission { zone := .graveyard, tag := "jump-start", additional := [.discard 1 .any], exileAfter := true }) .always [.graveyard]]
   | .disturb => [casting k.cost "disturb" { zone := .graveyard, back := true, exileAfter := true }]
-  | .harmonize | .beamMeUp => [casting k.cost "harmonize" { zone := .graveyard, exileAfter := true }]
+  | .harmonize => [casting k.cost "harmonize" { zone := .graveyard, exileAfter := true }]
+  | .beamMeUp => [casting (k.cost ++ [.returnToHand 1 (creature &&& yours)]) "beamed up"
+      { zone := .graveyard, exileAfter := true }]
   | .mayhem => [casting k.cost "mayhem" { zone := .graveyard }]
-  | .overload | .cleave | .awaken | .surge | .prowl | .freerunning | .webSlinging | .prototype =>
-    []
+  | .overload | .cleave | .awaken => [casting k.cost "alternative text"]
+  | .surge => [casting k.cost "surged" { cond := .cmp (.thisTurn .spellsCast .you) .ge 1 }]
+  | .prowl => [casting k.cost "prowl" { cond := .cmp (.count (.all .battlefield
+      (yours &&& .hitPlayerThisTurn &&& .sharesTypeWith .self))) .ge 1 }]
+  | .freerunning => [casting k.cost "freerunning" { cond := .cmp (.count (.all .battlefield
+      (yours &&& .hitPlayerThisTurn &&& (.subtype (.creature .assassin) ||| .commander)))) .ge 1 }]
+  | .webSlinging => [casting (k.cost ++ [.returnToHand 1 (creature &&& .tapped &&& yours)])
+      "web-slinging"]
+  | .moreThanMeetsTheEye => [casting k.cost "converted" { back := true }]
+  | .sneak => [casting (k.cost ++ [.returnToHand 1 (creature &&& yours &&& .unblocked)]) "sneak"
+      { asFlash := true, cond := .step .declareBlockers &&& .yourTurn }]
+  | .emerge => [casting (k.cost ++
+      [.sacrificeToReduce (if k.quality == .any then creature else k.quality) false]) "emerged"]
+  | .offering => [.static (.permission {
+      additional := [.sacrificeToReduce k.quality true], asFlash := true, tag := "offering" })
+      .always [.hand]]
+  | .bestow => [casting k.cost "bestowed",
+      .static (.modifySelf [.setTypes [.enchantment], .addSubtypes [.enchantment .aura],
+          .addAbility (.keyword { kind := .enchant, quality := creature })])
+        (.paid "bestowed") [.stack, .battlefield]]
+  -- cards exiled from hand with a special action
+  | .suspend => [
+      .static (.setAside "suspended" k.cost .whenCastable [(.named "time", k.n)] none) .always [.hand],
+      when (.begins .upkeep .you) (.removeCounters (.ref .self) (.named "time") 1)
+        (.isA .self (.counter (.named "time"))) (zones := [.exile]),
+      when (.lastCounterRemoved (.named "time") self)
+        (.castFree (.ref .self) 1 { cost := .free, tag := "suspend" } >>
+          .whenC (.isA .it creature)
+            (.modify (.ref .it) [.addAbility (.keyword { kind := .haste })] .forever))
+        (zones := [.exile])]
+  | .foretell => [.static (.setAside "foretold" [.mana [.generic 2]] .yourTurn [] (some
+      { zone := .exile, cost := .alternative k.cost, tag := "foretold"
+        cond := ~~~(.isA .self .arrivedThisTurn) })) .always [.hand]]
+  | .plot => [.static (.setAside "plotted" k.cost .sorcery [] (some
+      { zone := .exile, cost := .free, tag := "plotted", sorcerySpeed := true
+        cond := ~~~(.isA .self .arrivedThisTurn) })) .always [.hand]]
   | .spectacle => [casting k.cost "spectacle"
       { cond := .cmp (.thisTurn .lifeLost .opponents) .gt 0 }]
   | .evoke => [casting k.cost "evoked",
@@ -104,9 +143,19 @@ def expand (k : Keyword) : List Ability :=
         (.delayed (.begins .endStep .each) (Body.of (.exile (.ref .self) >>
           .mayPlay (.ref .self) { zone := .exile } .forever))) (.paid "warped")]
   | .morph | .disguise =>
-    [casting [.mana [.generic 3]] "face-down" { faceDown := true }]
+    [casting [.mana [.generic 3]] (if k.kind == .disguise then "disguised" else "face-down")
+      { faceDown := true }]
   -- 702.40
   | .storm => [.triggered { event := .casts .you self, zones := [.stack], body := Body.of (.copySpell .self (.thisTurn .spellsCast .each - 1)) }]
+  | .gravestorm => [.triggered { event := .casts .you self, zones := [.stack], body := Body.of (.copySpell .self .permanentsDiedThisTurn) }]
+  | .cascade => [.triggered { event := .casts .you self, zones := [.stack], body := Body.of (.exileUntilCheaper (.stat .manaValue .self) false false) }]
+  | .ripple => [.triggered { event := .casts .you self, zones := [.stack], body := Body.of (Effect.may
+      (.consider (.top .you n) >> .note 0 >>
+        .castFree (.only (.ref (.noted 0)) (.sameNameAs .self)) n >>
+        .toLibrary (.all .library (.is (.noted 0))) .bottom)) }]
+  | .demonstrate => [.triggered { event := .casts .you self, zones := [.stack], body := Body.of (Effect.may
+      (.copySpell .self 1) (.choosePlayer .opponents (.as .current (.copySpell .self 1)))) }]
+  | .escalate => [.static (.perExtraMode k.cost) .always [.stack]]
   | .casualty => [.static (.optionalCost "casualty"
         [.sacrifice 1 (creature &&& .stat .power .ge n)] false) .always [.stack],
       .triggered { event := .casts .you self, zones := [.stack], cond := .paid "casualty", body := Body.of (.copySpell .self 1) }]
@@ -136,6 +185,11 @@ def expand (k : Keyword) : List Ability :=
       [.addAbility (.keyword { kind := .haste })]))]
   | .unleash => [.static (.replacement (.mayEnterWithCounters .p1p1 1 [])),
       .static (.modifySelf [.quality .cantBlock]) (.isA .self (.counter .p1p1))]
+  | .devour => [.static (.replacement
+      (.devour (if k.quality == .any then creature else k.quality) k.n))]
+  | .amplify => [.static (.replacement (.amplify k.n))]
+  | .tribute => [.static (.replacement (.tribute k.n))]
+  | .absorb => [.static (.replacement (.damage .any (some self) none none (.reduce k.n)))]
   -- 702.63, 702.32
   | .vanishing => (if k.n == 0 then [] else
         [.static (.replacement (.entersWithCounters self (.named "time") n))]) ++
@@ -152,6 +206,9 @@ def expand (k : Keyword) : List Ability :=
         (.paid "impending" &&& .isA .self (.counter (.named "time"))),
       when (.begins .endStep .you) (.removeCounters (.ref .self) (.named "time") 1)
         (.paid "impending" &&& .isA .self (.counter (.named "time")))]
+  | .echo => [when (.begins .upkeep .you)
+      (.mayPay .you k.cost .skip (.sacrificeThose (.ref .self)))
+      (whenever := ~~~(.designated "held since upkeep"))]
   -- 702.79, 702.93
   | .persist => [when (.dies self) (.toBattlefield (.ref .eventCard) (counters := [(.m1m1, 1)]))
       (~~~(.isA .event (.counter .m1m1)))]
@@ -166,6 +223,19 @@ def expand (k : Keyword) : List Ability :=
       "create Servos" (.create .you n servo))]
   -- 702.82 … combat triggers
   | .exalted => [when (.attacksAlone (creature &&& yours)) (Effect.pump (.ref .event) 1 1)]
+  | .provoke => [when (.attacks self)
+      (Effect.may (.mustBlock (.ref (.target 0)) .self >> .untap (.ref (.target 0))))
+      (targets := [{ filter := some (creature &&& .controlledBy .defending) }])]
+  | .frenzy => [when (.attacksUnblocked self) (Effect.pump (.ref .self) n 0)]
+  | .dethrone => [when (.attacks self) (.putCounters (.ref .self) .p1p1 1)
+      (whenever := .cmp (.life .event) .eq .mostLife)]
+  | .myriad => [when (.attacks self)
+      (.eachPlayer .otherOpponents
+          (Effect.may (.createCopy .you 1 .self [] (tapped := true) (attacking := true))) >>
+        .delayed (.begins .endCombat .each) (Body.of (.exile (.ref .it))))]
+  | .enlist => [.static (.mayAsAttacks "enlist"
+      [.tapOthers 1 (creature &&& ~~~.attacking &&& ~~~.sick)]
+      (Body.of (Effect.pump (.ref .self) (.stat .power .paid) 0)))]
   | .battleCry => [when (.attacks self) (.modify (.all .battlefield (.attacking &&& ~~~self))
       [.modPT 1 0])]
   | .annihilator => [when (.attacks self) (.sacrifice .event n)]
@@ -205,6 +275,16 @@ def expand (k : Keyword) : List Ability :=
         .cmp .eventAmount .gt (.least .toughness (.ref .self)))]
   | .exploit => [when (.enters self) (Effect.may (.sacrifice .you 1 creature))]
   | .graft => [.static (.replacement (.entersWithCounters self .p1p1 n))]
+  | .recover => [when (.dies (creature &&& .ownedBy .you))
+      (.mayPay .you k.cost (.toHand (.ref .self)) (.exile (.ref .self))) (zones := [.graveyard])]
+  | .hideaway => [when (.enters self)
+      (.consider (.top .you n) >> .note 0 >>
+        .chooseObjects .you .library (.is (.noted 0)) 1 1 >> .exile (.ref .it) >>
+        .toLibrary (.all .library (.is (.noted 0))) .bottomRandom)]
+  | .champion => [
+      when (.enters self) (.chooseObjects .you .battlefield (yours &&& ~~~self &&& k.quality) 0 1 >>
+        .ite (.isA .it .any) (.exile (.ref .it)) (.sacrificeThose (.ref .self))),
+      when (.leaves self) (.toBattlefield (.ref .linked))]
   | .soulshift => [when (.dies self) (Effect.may (.toHand (.ref (.target 0))))
       (targets := [{ zone := .graveyard,
                      filter := some (.subtype (.creature .spirit) &&& .ownedBy .you &&&
@@ -228,6 +308,23 @@ def expand (k : Keyword) : List Ability :=
   | .transmute => [act (k.cost ++ [.discardSelf])
       (.search .you (.stat .manaValue .eq (.stat .manaValue .self)) 1 .hand)
       (zone := .hand) (sorcerySpeed := true)]
+  | .transfigure => [act (k.cost ++ [.sacrificeSelf])
+      (.search .you (creature &&& .stat .manaValue .eq (.stat .manaValue .self)) 1 .battlefield)
+      (sorcerySpeed := true)]
+  -- commander ninjutsu is written as ninjutsu with `n := 1`
+  | .ninjutsu =>
+    let from_ (z : ZoneKind) : Ability := act
+      (k.cost ++ [.revealSelf, .returnToHand 1 (creature &&& yours &&& .unblocked)])
+      (.putOnto (.ref .self) { underYou := true, tapped := true, attacking := true }) (zone := z)
+    from_ .hand :: if k.n == 1 then [from_ .command] else []
+  -- `n` materials matching the quality
+  | .craft => [act (k.cost ++ [.exileSelf, .exileMaterials (max k.n 1) k.quality])
+      (.putOnto (.ref .selfCard) { back := true }) (sorcerySpeed := true)]
+  | .encore => [act (k.cost ++ [.exileSelf])
+      (.eachPlayer .opponents (.createCopy .you 1 .self >> .mustAttack (.ref .it) .current >>
+          .modify (.ref .it) [.addAbility (.keyword { kind := .haste })] .forever) >>
+        .delayed (.begins .endStep .each) (Body.of (.sacrificeThose (.ref .it))))
+      (zone := .graveyard) (sorcerySpeed := true)]
   | .scavenge => [act (k.cost ++ [.exileSelf])
       (.putCounters (.ref (.target 0)) .p1p1 (.stat .power .self))
       [{ filter := some creature }] (zone := .graveyard) (sorcerySpeed := true)]
@@ -250,7 +347,7 @@ def expand (k : Keyword) : List Ability :=
   | .forMirrodin => [germ (token "Rebel" [.red] [.rebel] 2 2)]
   | .jobSelect => [germ (token "Hero" [] [.hero] 1 1)]
   | .squad => [.static (.optionalCost "squad" k.cost true) .always [.stack],
-      when (.enters self) (.createCopy .you .timesKicked .self) (.paid "squad")]
+      when (.enters self) (.createCopy .you (.timesPaid "squad") .self) (.paid "squad")]
   | .offspring => [.static (.optionalCost "offspring" k.cost false) .always [.stack],
       when (.enters self) (.createCopy .you 1 .self [.setPT (some 1) (some 1)]) (.paid "offspring")]
   -- statements about the object itself
@@ -265,14 +362,5 @@ def expand (k : Keyword) : List Ability :=
   | _ => []
 
 end Keyword
-
-/-- How completely a keyword is formalized.  Used by the coverage report. -/
-inductive Support where
-  /-- does what rule 702 says -/
-  | full
-  /-- the main case works; the note says what is missing -/
-  | partly (missing : String)
-  | none
-  deriving Repr, Inhabited, DecidableEq
 
 end MTG

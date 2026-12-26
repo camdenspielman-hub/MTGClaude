@@ -1,4 +1,4 @@
-import MTG.Events
+import MTG.Actions
 
 /-!
 # Shorthand for writing cards

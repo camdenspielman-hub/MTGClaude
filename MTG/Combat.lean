@@ -33,6 +33,10 @@ def Env.defenders (e : Env) (p : PlayerId) : List Defender :=
 def Env.goaders (e : Env) (o : ObjId) : List PlayerId :=
   (e.chars o).qualities.filterMap fun | (.goadedBy p, _) => some p | _ => none
 
+/-- Players this creature has to attack if able. -/
+def Env.mustAttackPlayers (e : Env) (o : ObjId) : List PlayerId :=
+  (e.chars o).qualities.filterMap fun | (.mustAttackPlayer p, _) => some p | _ => none
+
 /-- Is this a legal declaration?  Each creature attacks one thing, and every requirement that can be
 met is met.  No attacking restriction in the formalization concerns more than one creature, so
 requirements can be checked one creature at a time (508.1d). -/
@@ -43,22 +47,26 @@ def Env.attackLegal (e : Env) (p : PlayerId) (as : List (ObjId × Defender)) : B
   (as.map (·.1)).Nodup && as.all (fun (o, d) => able.contains o && ds.contains d) &&
   able.all fun o =>
     let goaders := e.goaders o
-    let must := (e.chars o).quality .mustAttack || !goaders.isEmpty
+    let who := e.mustAttackPlayers o
+    let must := (e.chars o).quality .mustAttack || !goaders.isEmpty || !who.isEmpty
     match as.find? (·.1 == o) with
     | none => !must || ds.isEmpty
     | some (_, d) =>
       -- a goaded creature attacks someone other than the goading player if able
       let bad : Defender → Bool | .player q => goaders.contains q | .object _ => false
-      !bad d || ds.all bad
+      let wanted := ds.filter fun | .player q => who.contains q | .object _ => false
+      (!bad d || ds.all bad) && (wanted.isEmpty || wanted.contains d)
 
 /-- A declaration that is always legal: only the creatures that must attack do so. -/
 def Env.forcedAttack (e : Env) (p : PlayerId) : List (ObjId × Defender) :=
   ((e.visible .battlefield).filter (e.canAttack p)).filterMap fun o =>
     let goaders := e.goaders o
-    if (e.chars o).quality .mustAttack || !goaders.isEmpty then
+    let who := e.mustAttackPlayers o
+    if (e.chars o).quality .mustAttack || !goaders.isEmpty || !who.isEmpty then
       let ds := e.defenders p
+      let wanted := ds.filter fun | .player q => who.contains q | .object _ => false
       let good := ds.filter fun | .player q => !goaders.contains q | .object _ => true
-      ((good ++ ds).head?).map (o, ·)
+      ((wanted ++ good ++ ds).head?).map (o, ·)
     else none
 
 /-- Ask until the declaration is legal; an illegal declaration is simply made again (734.1). -/
@@ -73,7 +81,7 @@ def askAttack (p : PlayerId) : Nat → M (List (ObjId × Defender))
     if e.attackLegal p as then return as else askAttack p fuel
 
 /-- The active player declares attackers (508.1). -/
-@[cr "508.1" "508.1a" "508.1f" "508.1k" "508.1m" "702.20b" "703.4i" "508.6"]
+@[cr "508.1g" "508.1h" "508.1i" "508.1j" "701.43d" "702.154b" "702.154c" "702.154d" "508.1" "508.1a" "508.1f" "508.1k" "508.1m" "702.20b" "703.4i" "508.6"]
 def declareAttackers : M Unit := do
   let p := (← get).active
   let as ← askAttack p 10
@@ -87,6 +95,16 @@ def declareAttackers : M Unit := do
   for (o, _) in as do modify fun g => g.modifyObj o fun ob =>
     { ob with designations := if ob.designations.contains "attacked this turn" then ob.designations
                               else ob.designations ++ ["attacked this turn"] }
+  -- optional costs to attack: exert, enlist (508.1g)
+  for (o, _) in as do
+    for i in e.abilities o do
+      if let .static (.mayAsAttacks tag cost b) .. := i.ability then
+        if ← yesNo p (.optionalCost tag) then
+          let c := ctxFor e.g p o
+          match ← attempt (payAll manaAct p c cost .other) with
+          | .ok paid => modify fun g => { g with pending := g.pending ++
+              [{ body := b, key := i.key, ctx := { c with cast.paid := paid.objs } : Pending }] }
+          | .error _ => pure ()
   if !as.isEmpty then notice e (.attacked p as :: toTap.map .tapped)
 
 /-! ## Declaring blockers -/
@@ -152,6 +170,16 @@ def Env.mostRequirements (e : Env) : List ObjId → List ObjId → Nat
       able.foldl (init := skip) fun n b => (able.filter (b < ·)).foldl (init := n) fun n c =>
         max n (1 + e.mostRequirements rest (free.filter fun x => x != b && x != c))
 
+/-- The attackers this creature has to block and could block. -/
+@[cr "509.1c" "702.39a"]
+def Env.mustBlockWhich (e : Env) (p : PlayerId) (b : ObjId) : List ObjId :=
+  (e.chars b).qualities.filterMap fun
+    | (.mustBlock a, _) =>
+      let able := (e.visible .battlefield).filter fun x => e.canBlockAtAll p x && e.canBlock x a
+      if e.g.combat.attackers.any (fun x => x.obj == a && e.defendingPlayer x.defender == p)
+        && able.contains b && able.length ≥ e.minBlockers a then some a else none
+    | _ => none
+
 /-- Is this a legal declaration of blockers by `p`? -/
 @[cr "509.1a" "509.1b" "509.1c" "702.111b"]
 def Env.blocksLegal (e : Env) (p : PlayerId) (bs : List (ObjId × ObjId)) : Bool :=
@@ -163,16 +191,28 @@ def Env.blocksLegal (e : Env) (p : PlayerId) (bs : List (ObjId × ObjId)) : Bool
   bs.Nodup &&
   bs.all (fun (b, a) => free.contains b && mine.any (·.obj == a) && e.canBlock b a) &&
   used.all (fun b => (bs.filter (·.1 == b)).length ≤ e.blockCapacity b) &&
+  -- creatures that must block a certain attacker do so, unless they block another such attacker
+  free.all (fun b =>
+    let must := e.mustBlockWhich p b
+    must.isEmpty || bs.any fun (b', a) => b' == b && must.contains a) &&
   mine.all (fun a => let n := (blockersOf a.obj).length; n == 0 || n ≥ e.minBlockers a.obj) &&
   (required.isEmpty ||
     (required.filter fun a => !(blockersOf a).isEmpty).length ≥ e.mostRequirements required free)
 
 /-- Block as many required attackers as possible, one after another. -/
 def Env.forcedBlocks (e : Env) (p : PlayerId) : List (ObjId × ObjId) :=
-  let free := (e.visible .battlefield).filter (e.canBlockAtAll p)
+  let all := (e.visible .battlefield).filter (e.canBlockAtAll p)
+  -- first the creatures that must block a certain attacker, with helpers if it has menace
+  let provoked := all.filterMap fun b => (e.mustBlockWhich p b).head?.map (b, ·)
+  let helpers := provoked.flatMap fun (_, a) =>
+    let n := e.minBlockers a - (provoked.filter (·.2 == a)).length
+    ((all.filter fun x => !provoked.any (·.1 == x) && e.canBlock x a).take n).map (·, a)
+  let start := (provoked ++ helpers).eraseDups
+  let free := all.filter fun b => !start.any (·.1 == b)
   let required := ((e.g.combat.attackers.filter fun a => e.defendingPlayer a.defender == p).map
     (·.obj)).filter fun a => (e.chars a).quality .mustBeBlocked
-  (required.foldl (init := (([] : List (ObjId × ObjId)), free)) fun (bs, free) a =>
+  (required.foldl (init := (start, free)) fun (bs, free) a =>
+    if bs.any (·.2 == a) then (bs, free) else
     let pick := (free.filter (e.canBlock · a)).take (e.minBlockers a)
     if pick.length < e.minBlockers a then (bs, free)
     else (bs ++ pick.map (·, a), free.filter (!pick.contains ·))).1

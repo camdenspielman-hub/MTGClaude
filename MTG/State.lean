@@ -273,6 +273,8 @@ structure Combat where
   attackers : List Attacker := []
   /-- creatures that dealt damage in the first of two combat damage steps -/
   struckFirst : List ObjId := []
+  /-- attackers that have left the battlefield during this combat, for ninjutsu and sneak -/
+  departed : List Attacker := []
   deriving Repr, BEq, Inhabited, DecidableEq
 
 /-! ## Things that happen -/
@@ -380,6 +382,7 @@ structure Game where
   /-- damage dealt this turn -/
   damageLog : List (ObjId × Target × Nat × Bool) := []
   creaturesDied : Nat := 0
+  permanentsDied : Nat := 0
   /-- spells cast in the previous turn by its active player, for day and night -/
   lastTurnSpells : Nat := 0
   /-- activations, triggers and resolutions this turn, by ability -/
@@ -402,10 +405,16 @@ def live (o : Obj) : Bool := o.movedTo.isNone && o.zone != .outside
 
 def counter (o : Obj) (k : CounterKind) : Nat := (o.counters.lookup k).getD 0
 
+/-- A bestowed permanent or spell stops being bestowed: it's a creature again (702.103e–g). -/
+@[cr "702.103e" "702.103f"]
+def unbestow (o : Obj) : Obj :=
+  { o with attachedTo := none, cast := { o.cast with tags := o.cast.tags.filter (· != "bestowed") } }
+
 /-- A face-down permanent or spell is a 2/2 creature with no other characteristics (708.2a). -/
-@[cr "708.2" "708.2a"]
-def faceDownFace : Face :=
-  { line := { types := [.creature] }, power := some 2, toughness := some 2 }
+@[cr "708.2" "708.2a" "701.40a" "701.58a" "702.168a"]
+def faceDownFace (ward : Bool := false) : Face :=
+  { line := { types := [.creature] }, power := some 2, toughness := some 2
+    abilities := if ward then [.keyword { kind := .ward, cost := [.mana [.generic 2]] }] else [] }
 
 /-- The face whose characteristics are in use, before copy effects. -/
 @[cr "709.4" "712.8" "712.8a" "715.4"]
@@ -415,7 +424,9 @@ def printedFace (o : Obj) : Face :=
 /-- Copiable values: printed values as modified by copy effects and face-down status (707.2). -/
 @[cr "707.2" "707.3" "613.2" "613.2a" "613.2b" "613.2c"]
 def copiable (o : Obj) : Face :=
-  if o.faceDown then faceDownFace else o.copyOf.getD o.printedFace
+  if o.faceDown then
+    faceDownFace (o.designations.contains "cloaked" || o.cast.tags.contains "disguised")
+  else o.copyOf.getD o.printedFace
 
 end Obj
 

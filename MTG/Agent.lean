@@ -105,6 +105,23 @@ def roughCost (m : ManaCost) : ManaCost :=
     | .x => .generic 0
     | s => s
 
+/-- Can the player's mana, or one of their mana sources, pay for this symbol? -/
+def canProduce (e : Env) (p : PlayerId) (pu : Purpose) (s : ManaSymbol) : Bool :=
+  ((e.g.player p).mana.any fun u => e.mayUse pu u && u.pays false s) ||
+    (sources e p pu).any fun x => x.mana.any fun m => ({ type := m } : ManaUnit).pays false s
+
+/-- The cheapest concrete form of a cost given what the player's mana sources make: another color for
+a hybrid symbol, or nothing for a Phyrexian symbol that has to be paid with life. -/
+def roughCostFor (e : Env) (p : PlayerId) (pu : Purpose) (m : ManaCost) : ManaCost :=
+  let can (c : Color) : Bool := canProduce e p pu (.colored c)
+  roughCost <| m.map fun
+    | .hybrid a b => .colored (if can a then a else b)
+    | .monoHybrid n c => if can c then .colored c else .generic n
+    | .colorlessHybrid c => if can c then .colored c else .colorless
+    | .phyrexian c => if can c then .colored c else .generic 0
+    | .hybridPhyrexian a b => if can a then .colored a else if can b then .colored b else .generic 0
+    | s => s
+
 /-- Could `p` pay for this action?  Only an estimate, used to avoid proposing hopeless actions. -/
 def affordable (g : Game) (p : PlayerId) (a : Action) : Bool :=
   let e := g.env
@@ -122,12 +139,12 @@ def affordable (g : Game) (p : PlayerId) (a : Action) : Bool :=
       let mana := (costs ++ extra ++ q.additional).flatMap fun | .mana m => m | _ => []
       let (more, less) := e.costChanges p o
       let mana := if e.anyManaFor p q o then ManaCost.anyType mana else mana
-      (planMana e p (ManaCost.reduce (.generic more :: roughCost mana) less) (.cast o)).isSome
+      (planMana e p (ManaCost.reduce (.generic more :: roughCostFor e p (.cast o) mana) less) (.cast o)).isSome
   | .activate k => match (e.activatable p).find? (·.1.key == k) with
     | none => false
     | some (_, a) =>
       let mana := a.cost.flatMap fun | .mana m => m | _ => []
-      mana.isEmpty || (planMana e p (roughCost mana) (.activate k.obj)).isSome
+      mana.isEmpty || (planMana e p (roughCostFor e p (.activate k.obj) mana) (.activate k.obj)).isSome
   | _ => true
 
 /-- Answer the questions that come up while paying mana.  `none` for other questions. -/
@@ -162,7 +179,13 @@ def payAnswer (g : Game) (q : Query) : Option (List Nat) :=
         let _ := src
         some [want.headD 0]
     else none
-  | .choose _ (.payWith _) _ _ _ => some [0]
+  | .choose who (.payWith _) opts _ _ =>
+    -- the first kind of mana that can be had, or else life or generic mana
+    let can (c : Choice) : Bool := match c with
+      | .color c => canProduce g.env who (purposeNow g) (.colored c)
+      | .mana _ => canProduce g.env who (purposeNow g) .colorless
+      | _ => true
+    some [(opts.findIdx? can).getD 0]
   | _ => none
 
 /-! ## A scripted agent for tests -/
@@ -174,6 +197,8 @@ inductive Say where
   | play (name : String)
   /-- activate the `n`-th usable non-mana ability of the permanent with this name -/
   | use (name : String) (n : Nat := 0)
+  /-- exile a card from hand with suspend, foretell or plot -/
+  | aside (name : String)
   | faceUp (name : String)
   /-- do nothing until this step (of any turn, or of this player's turn) -/
   | wait (s : Step) (mine : Bool := false)
@@ -224,6 +249,7 @@ def Choice.describe (g : Game) : Choice → String
     | .cast o _ => s!"cast {nameOf g o}"
     | .activate k => s!"use {nameOf g k.obj}"
     | .turnFaceUp o => s!"turn up {nameOf g o}"
+    | .setAside o i => s!"set aside {nameOf g o} ({i})"
     | .concede => "concede"
 
 /-- A question and the answer it got, for traces. -/
@@ -272,6 +298,7 @@ def Script.core (g : Game) (q : Query) (st : Script) : Option (List Nat) × Scri
       | .play n :: rest => act (find fun | .playLand o _ => nameOf g o == n | _ => false) rest
       | .faceUp n :: rest => act (find fun
           | .turnFaceUp o => (g.obj o).card.name == n | _ => false) rest
+      | .aside n :: rest => act (find fun | .setAside o _ => nameOf g o == n | _ => false) rest
       | .use n k :: rest =>
         let e := g.env
         let idx := opts.zipIdx.filterMap fun (c, i) => match c with

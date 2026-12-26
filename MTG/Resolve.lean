@@ -93,13 +93,48 @@ def addLasting (kind : LastingKind) (c : Ctx) (duration : Duration) : M Unit :=
     lasting := g.lasting ++ [{
       id := g.clock, kind, ctx := c.settle g, timestamp := g.clock, duration, turn := g.turn }] }
 
+/-- Cipher: you may exile the card encoded on a creature you control; when that creature deals combat
+damage to a player, you may cast a copy of the card. -/
+@[cr "702.99a" "702.99b" "702.99c"]
+def chooseCipher (you : PlayerId) (o : ObjId) : M Bool := do
+  let e := (← get).env
+  let mine := (e.visible .battlefield).filter fun x => e.controller x == you && (e.chars x).isCreature
+  match ← choose you (.may o) (mine.map fun x => (.object x, x)) 0 1 with
+  | [x] =>
+    let r ← moveAll [{ obj := o, dest := .exile }]
+    addLasting (.trigger (.dealsDamage (.is (.noted 0)) none (some .each) (some true))
+        (Body.of (.castCopy .it)) false)
+      { you, source := o, it := r.filterMap id, notes := [(0, [x])] } .forever
+    return true
+  | _ => return false
+
 /-- Where a resolving or countered spell goes when it leaves the stack without becoming a permanent. -/
-@[cr "608.2n" "702.27a" "702.34a" "716.3d" "721.3d" "701.6a"]
+@[cr "702.50a" "702.50b" "702.88a" "702.88b" "702.192a" "608.2n" "702.27a" "702.34a" "716.3d" "721.3d" "701.6a"]
 def leaveStack (o : ObjId) (resolved : Bool) : M Unit := do
   let g ← get
   let ob := g.obj o
   if !ob.live then return
   if ob.kind != .card then cease o else
+  let has (k : KeywordKind) := resolved && (g.env.chars o).hasKeyword k
+  let you := ob.controller
+  -- epic: a copy at each of your upkeeps, and no more spells
+  if has .epic then
+    addLasting (.trigger (.begins .upkeep .you) (Body.of (.copySpell .self 1)) false)
+      { you, source := o } .forever
+    addLasting (.player [you] (.cantCast .any)) { you, source := o } .forever
+  if has .rebound && ob.cast.zone == some .hand then
+    let r ← moveAll [{ obj := o, dest := .exile }]
+    addLasting (.trigger (.begins .upkeep .you) (Body.of (.castFree (.ref .it) 1)) true)
+      { you, source := o, it := r.filterMap id } .forever
+  else if has .paradigm &&
+      !(g.player you).designations.contains s!"paradigm: {(g.env.chars o).name}" then
+    let r ← moveAll [{ obj := o, dest := .exile }]
+    modify fun g => g.modifyPlayer you fun p =>
+      { p with designations := s!"paradigm: {(g.env.chars o).name}" :: p.designations }
+    addLasting (.trigger (.begins .main1 .you) (Body.of (.castCopy .it)) false)
+      { you, source := o, it := r.filterMap id } .forever
+  else if has .cipher && (← chooseCipher you o) then return
+  else
   if ob.cast.exileAfter then
     let _ ← moveAll [{ obj := o, dest := .exile }]
   else if resolved && ob.cast.tags.contains "buyback" then
@@ -187,12 +222,29 @@ def scryOrSurveil (who : PlayerId) (n : Nat) (surveil : Bool) : M Unit := do
 
 /-! ## The interpreter -/
 
+/-- Which attacker's place a creature "put onto the battlefield attacking" takes: that of a creature
+returned to hand to pay for it, that of the source, or an attack on an opponent the controller chooses
+(506.3a, 702.49c). -/
+@[cr "506.3a" "506.4d" "508.4" "508.4a" "702.49c" "702.190b"]
+def attackPlace (c : Ctx) : M (Option Defender) := do
+  let g ← get
+  let returned := g.combat.departed.find? fun a => c.cast.paid.contains a.obj
+  let own := g.combat.attackers.find? (·.obj == c.source)
+  match (returned.orElse fun _ => own).map (·.defender) with
+  | some d => return some d
+  | none =>
+    if let some p := c.currentPlayer then return some (.player p)
+    let opts := (g.opponents c.you).map fun p => (Choice.player p, Defender.player p)
+    chooseOne c.you (.choose c.source) opts
+
 /-- Carry out an instruction (608.2c).  Each case sets `it` to the objects it affected and `num` to how
 much it did, which is what "if you do" and "that much" ask about. -/
 @[cr "608.2" "608.2c" "608.2d" "608.2e" "608.2f" "608.2g" "608.2h" "609.3" "118.12" "118.12a" "603.12"
      "701.2" "701.10" "701.12" "701.14" "701.14a" "701.14b" "701.18" "701.20" "701.23" "701.23a"
      "701.23b" "701.27" "701.34" "701.34a" "701.36" "702.26a" "114.1" "114.2" "726.1" "732.1" "500.7"
-     "500.8" "610.3" "610.3b" "101.3" "101.4" "613.7b"]
+     "500.8" "610.3" "610.3b" "101.3" "101.4" "613.7b" "701.15a" "701.15c" "701.30a" "701.30b" "701.30c"
+     "701.30d" "701.38a" "701.38b" "701.56a" "701.57a" "701.69a" "702.85a" "705.1" "705.2" "706.1"
+     "706.1a" "706.3a" "707.12" "707.12a" "104.4c"]
 def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
   | .skip => return c
   | .seq a b => do execWith act (← execWith act c a) b
@@ -468,31 +520,42 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     return { c with it := os, num := os.length }
   | .putOnto s how => do
     let e := (← get).env.withCtx c
-    let os := (e.acting s).filter fun o => (e.chars o).isPermanentCard
+    let os := (e.acting s).filter fun o => how.faceDown || (e.chars o).isPermanentCard
+    let attacking ← if how.attacking then attackPlace c else pure none
     let counters := how.counters.map fun (k, n) => (k, e.nat n)
     let under := if how.underYou then some c.you else none
     let r ← moveAll (os.map fun o =>
-      { obj := o, dest := .battlefield, under, tapped := how.tapped, counters, mods := how.mods })
+      { obj := o, dest := .battlefield, under, tapped := how.tapped, counters, mods := how.mods
+        back := how.back && (e.g.obj o).card.back.isSome, faceDown := how.faceDown
+        marks := how.marks, attacking })
     return { c with it := r.filterMap id, num := os.length }
   | .counterSpell s => do
     let os ← counterObjs (((← get).env.withCtx c).acting s)
     return { c with it := os, num := os.length }
   | .create w n t tapped attacking => do
     let e := (← get).env.withCtx c
-    let defender : Option Defender := if !attacking then none else
-      ((e.g.combat.attackers.find? (·.obj == c.source)).map (·.defender)).orElse fun _ =>
-        (e.g.opponents c.you).head?.map .player
+    let defender ← if attacking then attackPlace c else pure none
     let mut all : List ObjId := []
     for p in e.players w do all := all ++ (← createTokens p (e.nat n) t tapped defender)
     return { c with it := all, num := all.length }
-  | .copyToken w n r exceptions => do
+  | .createDoubleFaced w n front back counters => do
     let e := (← get).env.withCtx c
+    let cs := if e.nat counters == 0 then [] else [(CounterKind.p1p1, e.nat counters)]
+    let mut all : List ObjId := []
+    for p in e.players w do
+      all := all ++ (← createTokens p (e.nat n) front (back := some back) (counters := cs))
+    return { c with it := all, num := all.length }
+  | .copyToken w n r exceptions tapped attacking => do
+    let e := (← get).env.withCtx c
+    let defender ← if !attacking then pure none else match c.currentPlayer with
+      | some p => pure (some (.player p))
+      | none => attackPlace c
     match (e.refs r).head? with
     | none => return { c with it := [], num := 0 }
     | some o =>
       let t := (e.g.obj o).copiable.except (exceptions.map (Mod.freeze e))
       let mut all : List ObjId := []
-      for p in e.players w do all := all ++ (← createTokens p (e.nat n) t)
+      for p in e.players w do all := all ++ (← createTokens p (e.nat n) t tapped defender)
       return { c with it := all, num := all.length }
   | .copySpell r n => do
     let e := (← get).env.withCtx c
@@ -577,6 +640,32 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
       { ob with designations := if ob.designations.contains tag then ob.designations
                                 else ob.designations ++ [tag] }
     return { c with it := os }
+  | .undesignate s tag => do
+    let os := ((← get).env.withCtx c).acting s
+    for o in os do modify fun g => g.modifyObj o fun ob =>
+      { ob with designations := ob.designations.filter (· != tag) }
+    return c
+  | .heal s => do
+    let os := ((← get).env.withCtx c).acting s
+    for o in os do modify fun g => g.modifyObj o fun ob =>
+      { ob with damage := 0, deathtouched := false }
+    return { c with it := os }
+  | .goad s => do
+    let os := ((← get).env.withCtx c).acting s
+    if !os.isEmpty then addLasting (.modify os [.quality (.goadedBy c.you)]) c .untilYourNextTurn
+    return { c with it := os }
+  | .mustAttack s w => do
+    let e := (← get).env.withCtx c
+    let os := e.acting s
+    if let some p := e.player? w then
+      if !os.isEmpty then addLasting (.modify os [.quality (.mustAttackPlayer p)]) c .endOfTurn
+    return { c with it := os }
+  | .mustBlock s a => do
+    let e := (← get).env.withCtx c
+    let os := e.acting s
+    if let some a := (e.refs a).head? then
+      if !os.isEmpty then addLasting (.modify os [.quality (.mustBlock a)]) c .endOfTurn
+    return { c with it := os }
   | .playerDesignate w tag => do
     for p in ((← get).env.withCtx c).players w do
       modify fun g => g.modifyPlayer p fun q =>
@@ -618,14 +707,14 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     let os := ((← get).env.withCtx c).acting s
     if !os.isEmpty then addLasting (.permission os p) c d
     return { c with it := os }
-  | .castFree s n => do
+  | .castFree s n how => do
     let e := (← get).env.withCtx c
     let mut left := e.acting s
     let mut done : List ObjId := []
     for _ in List.range (e.nat n) do
       let g ← get
       let e := g.env
-      let q (o : ObjId) : Permission := { zone := (g.obj o).zone, cost := .free }
+      let q (o : ObjId) : Permission := { how with zone := (g.obj o).zone }
       let opts := left.filter fun o => (g.obj o).live && e.canCast c.you o (q o) true
       let picked ← choose c.you (.may c.source) (opts.map fun o => (.object o, o)) 0 1
       match picked with
@@ -636,6 +725,48 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
         | .error _ => pure ()
       | _ => break
     return { c with it := done, num := done.length }
+  | .exileUntilCheaper limit orEqual toHand => do
+    let e := (← get).env.withCtx c
+    let n := e.amount limit
+    let ok (o : ObjId) : Bool := !(e.chars o).isLand &&
+      (if orEqual then (e.manaValue o : Int) ≤ n else (e.manaValue o : Int) < n)
+    let lib := (e.g.player c.you).library
+    let before := lib.takeWhile fun o => !ok o
+    let hit := (lib.drop before.length).take 1
+    let r ← moveAll ((before ++ hit).map fun o => { obj := o, dest := .exile })
+    let ids := r.filterMap id
+    let mut done : List ObjId := []
+    if let some o := if hit.isEmpty then none else ids.getLast? then
+      let q : Permission := { zone := .exile, cost := .free }
+      if (← get).env.canCast c.you o q true then
+        if ← yesNo c.you (.may o) then
+          match ← attempt (castSpell act c.you o q) with
+          | .ok s => done := [s]
+          | .error _ => pure ()
+      if done.isEmpty && toHand then let _ ← moveAll [{ obj := o, dest := .hand }]
+    let g ← get
+    let rest := ids.filter fun o => (g.obj o).live && (g.obj o).zone == .exile
+    let _ ← moveAll (← arrange c.you rest .bottomRandom)
+    return { c with it := done, num := done.length }
+  | .castCopy r => do
+    let e := (← get).env.withCtx c
+    match (e.refs r).head? with
+    | none => return { c with it := [], num := 0 }
+    | some o =>
+      if !(e.g.obj o).live then return { c with it := [], num := 0 } else
+      let (g, copy) := (← get).newObj fun id =>
+        { id, kind := .copy, owner := c.you, controller := c.you, zone := .exile
+          card := (e.g.obj o).card, timestamp := e.g.clock }
+      set g
+      let q : Permission := { zone := .exile, cost := .free }
+      let mut done : List ObjId := []
+      if g.env.canCast c.you copy q true then
+        if ← yesNo c.you (.may o) then
+          match ← attempt (castSpell act c.you copy q) with
+          | .ok s => done := [s]
+          | .error _ => pure ()
+      if done.isEmpty then cease copy
+      return { c with it := done, num := done.length }
   | .addMana m rider => do
     let e := (← get).env.withCtx c
     let color : M (Option Color) := chooseOne c.you (.choose c.source)
@@ -682,6 +813,49 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
       { g with upcoming := now ++ combatPhase ++ (if withMain then [Step.main2] else []) ++ later }
     return c
   | .endTheTurn => do endTheTurn; return c
+  | .vote la a lb b => do
+    let mut forA := 0
+    let mut forB := 0
+    for p in (← get).turnOrderFrom c.you do
+      let v ← choose p (.choose c.source) [(.label la, true), (.label lb, false)] 1 1
+      if v.headD true then forA := forA + 1 else forB := forB + 1
+    if forA > forB then execWith act { c with num := forA } a else execWith act { c with num := forB } b
+  | .clash won => do
+    let g ← get
+    match ← chooseOne c.you (.choose c.source) ((g.opponents c.you).map fun p => (.player p, p)) with
+    | none => return c
+    | some opp =>
+      let e := g.env
+      let tops := (g.apnap.filter fun p => p == c.you || p == opp).flatMap fun p =>
+        ((g.player p).library.take 1).map (p, ·)
+      let value (p : PlayerId) : Int := match tops.lookup p with
+        | some o => e.manaValue o
+        | none => -1
+      let mut down : List ObjId := []
+      for (p, o) in tops do
+        if (← choose p .scryBottom [(.object o, o)] 0 1) == [o] then down := down ++ [o]
+      let _ ← moveAll (down.map fun o => { obj := o, dest := .library, atBottom := true })
+      if value c.you > value opp then execWith act { c with num := 1 } won else return { c with num := 0 }
+  | .timeTravel => do
+    let e := (← get).env
+    let time : CounterKind := .named "time"
+    let mine := ((e.visible .battlefield).filter fun o => e.controller o == c.you) ++
+      e.g.exile.filter fun o => (e.g.obj o).owner == c.you && (e.chars o).hasKeyword .suspend
+    let mine := mine.filter fun o => (e.g.obj o).counter time > 0
+    let os ← choose c.you (.choose c.source) (mine.map fun o => (.object o, o)) 0 mine.length
+    for o in os do
+      let more ← choose c.you (.choose c.source) [(.label "add", true), (.label "remove", false)] 1 1
+      if more.headD true then putCounters [o] time 1 else let _ ← removeCounters o time 1
+    return { c with it := os }
+  | .flipCoin won lost => do
+    let heads := (← ask (.random 1)).val == 1
+    if heads then execWith act { c with num := 1 } won else execWith act { c with num := 0 } lost
+  | .rollDie sides e => do
+    let n := (← ask (.random (sides - 1))).val + 1
+    execWith act { c with num := n } e
+  | .drawGame => do
+    modify fun g => { g with outcome := some .draw, stage := .over }
+    return c
   | .winGame w => do
     for p in ((← get).env.withCtx c).players w do winGame p
     return c
@@ -767,7 +941,7 @@ def followBody (o about : ObjId) (b : Body) (c : Ctx) : M Bool := do
 /-- Resolve the top object of the stack (608). -/
 @[cr "608.1" "608.2" "608.2a" "608.2b" "608.2m" "608.2n" "608.3" "608.3a" "608.3b" "608.3d" "608.3e"
      "608.3f" "608.3g" "303.4a" "405.5" "603.4" "307.1" "304.1" "302.1" "301.1" "303.1" "306.1"
-     "310.1"]
+     "310.1" "702.103e" "702.131a" "702.190b"]
 def resolveTop : M Unit := do
   let g ← get
   let some o := g.stack.head? | return
@@ -793,13 +967,24 @@ def resolveTop : M Unit := do
       let host := match ob.cast.modes, b.modes with
         | [mc], [m] => (recheckTargets e o o m mc c).targets.flatten.head?
         | _, _ => none
-      if ch.isAura && host.isNone && ob.cast.wasCast then leaveStack o false
+      let bestowed := ob.cast.tags.contains "bestowed"
+      if ch.isAura && host.isNone && ob.cast.wasCast && !bestowed then leaveStack o false
       else
+        -- a bestowed Aura spell without a legal target resolves as a creature spell (702.103e)
+        if bestowed && host.isNone then modify fun g => g.modifyObj o fun ob => ob.unbestow
+        -- a spell cast with sneak enters attacking in place of the creature that was returned
+        let sneak := ob.cast.tags.contains "sneak"
+        let attacking ← if sneak then attackPlace c else pure none
         let _ ← moveAll [{ obj := o, dest := .battlefield, attachTo := if ch.isAura then host else none
-                           by_ := some ob.controller }]
+                           tapped := sneak, attacking, by_ := some ob.controller }]
         -- if it couldn't enter, it's put into its owner's graveyard (608.3e)
         if ((← get).obj o).live && ((← get).obj o).zone == .stack then leaveStack o false
     else
+      -- ascend on an instant or sorcery (702.131a)
+      if ch.hasKeyword .ascend then
+        let mine := (e.visible .battlefield).filter fun x => e.controller x == ob.controller
+        if mine.length ≥ 10 then modify fun g => g.modifyPlayer ob.controller fun p =>
+          { p with designations := ("city's blessing" :: p.designations).eraseDups }
       let _ ← followBody o o ch.spellBody c
       leaveStack o true
 
