@@ -24,6 +24,8 @@ HOOKS = {
     "LandType": "land",
     "ManaSymbol": "symbol",
     "ManaType": "mana",
+    "Nat": "number",
+    "Int": "integer",
 }
 ALIASES = {"ManaCost": "List ManaSymbol", "PlayerId": "Nat", "ObjId": "Nat"}
 
@@ -241,6 +243,8 @@ structure Words (m : Type → Type) where
   land : LandType → m LandType
   symbol : ManaSymbol → m ManaSymbol
   mana : ManaType → m ManaType
+  number : Nat → m Nat
+  integer : Int → m Int
   /-- a token that something creates, before and after its words were changed -/
   token : Face → Face → m Face
 

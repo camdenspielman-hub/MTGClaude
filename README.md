@@ -4,8 +4,8 @@ The Comprehensive Rules (effective November 6, 2026) as a Lean 4 program that pl
 that theorems can be proved about, with all 517 differently named cards of Foundations ported to it.
 
 - **Rules.** About 13,000 lines of Lean, no dependencies. Each definition cites the rules it
-  implements, as in `@[cr "704.5a"]`. Of the 2,234 rules that say something to compute and are in
-  scope, 2,225 are implemented and 9 are simplified. Those numbers are the author's
+  implements, as in `@[cr "704.5a"]`. Of the 2,235 rules that say something to compute and are in
+  scope, 2,228 are implemented and 7 are simplified. Those numbers are the author's
   claims, not proofs; [COVERAGE.md](COVERAGE.md) lists the decision for each rule that isn't
   implemented.
 - **Cards.** Each card is data, written close to its printed text. All 517 have been compared with
@@ -73,7 +73,8 @@ answers at once.
 | `Keywords`, `Actions` | keyword abilities (702) and keyword actions (701) written out as abilities and effects |
 | `Events` | zone changes, replacement effects (614–616), triggers (603) |
 | `Cast`, `Resolve` | casting, activating, targets, costs, mana; carrying out effects |
-| `Combat`, `Turn` | combat (506–511), the turn, priority, state-based actions (704), loops, restarting the game (728) |
+| `Combat`, `Turn` | combat (506–511), the turn, priority, state-based actions (704), restarting the game (728) |
+| `Loop` | loops (104.4b, 733) |
 | `Session` | subgames: a game together with the games it interrupts (730) |
 | `Text`, `TextChange`, `Equal` | effects that change words in a card's text (612); comparing abilities |
 | `Commander` | partner commanders and color identity (903) |
@@ -101,14 +102,15 @@ citations and the scenarios.
 
 ## What it doesn't do
 
-[COVERAGE.md](COVERAGE.md) lists the nine rules that are simplified. The limits most likely to
+[COVERAGE.md](COVERAGE.md) lists the seven rules that are simplified. The limits most likely to
 matter:
 
 - **Nothing is hidden.** An agent sees the whole position, including hands, libraries and face-down
   cards. Two players who shouldn't know everything need a layer that filters it.
-- **Only an exact repetition counts as a loop.** The game is a draw when the same position keeps coming
-  back (104.4b). A mandatory loop in which a number keeps growing, such as a life total, goes on
-  forever.
+- **Loops are recognized by their pattern.** No program can tell for every position whether the mandatory
+  actions in it ever end, because Magic can simulate any computer. The game is a draw (104.4b) when the same
+  things keep happening and every number that changes keeps growing, past any number written on a card.
+  Whatever that misses is a draw after 10,000 steps in which nobody chose anything (`Format.patience`).
 - **Multiplayer** covers free-for-all and the main rules of Commander. The other variants of sections
   8 and 9 are out of scope, and so are deck construction and tournament rules.
 

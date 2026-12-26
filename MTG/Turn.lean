@@ -1,4 +1,4 @@
-import MTG.Combat
+import MTG.Loop
 
 /-!
 # State-based actions, priority, and the turn
@@ -376,7 +376,7 @@ def beginStep : M Unit := do
     let g := g.modifyPlayer p fun q => { q with skips := q.skips.erase g.step }
     set { g with stage := .stepEnds, upcoming := later }
     return
-  modify fun g => { g with history := g.history ++ [g.step] }
+  modify fun g => { g with history := g.history ++ [g.step], busy := 0, choices := [] }
   let go : M Unit := modify fun g => if g.outcome.isSome then g else { g with stage := .settle p }
   let announce (s : Step) : M Unit := do notice (← get).env [.began s]
   match g.step with
@@ -670,16 +670,23 @@ def takePriority (p : PlayerId) (passed : Nat) : M Unit := do
       playersLeave [p]
       modify fun g => if g.outcome.isSome then g else { g with stage := .settle (g.nextPlayer p) }
       return
-  let some a ← chooseOne p .priority (((g.env.actions p)).map fun a => (.action a, a)) | return
+  -- after a lot of actions, positions are compared in order to recognize loops (733.3)
+  let now := if g.busy < 6 then none else some (g.snapshot (some (p, passed)))
+  let worn := (now.map (g.exhausted p)).getD []
+  let actions := (g.env.actions p).filter fun a => worn.isEmpty || !worn.contains (a.sight g.env)
+  let some a ← chooseOne p .priority (actions.map fun a => (.action a, a)) | return
+  if let some s := now then
+    modify fun g' => { g' with choices := ((s, p, a.sight g.env) :: g'.choices).take 100 }
   match a with
   | .pass =>
+    let g ← get
     if passed + 1 ≥ g.livingPlayers.length then
       set { g with stage := if g.stack.isEmpty then .stepEnds else .resolveTop }
     else set { g with stage := .priority (g.nextPlayer p) (passed + 1) }
   | a =>
     match ← attempt (perform p a) with
     | .ok _ =>
-      modify fun g => { g with idle := 0, seen := [] }
+      modify fun g => { g with idle := 0, seen := [], busy := g.busy + 1 }
       modify fun g => if g.outcome.isSome then g else
         { g with stage := .settle (if (g.player p).lost then g.nextPlayer p else p) }
     -- an illegal action is undone, and the player may choose again
@@ -690,7 +697,7 @@ then triggered abilities are put on the stack, and this repeats until nothing ha
 @[cr "800.4j" "117.5" "704.3" "603.3b"]
 def settle (next : PlayerId) : M Unit := do
   noteChanges
-  if ← checkSBA then return
+  if ← checkSBA then watchForLoop; return
   if (← get).outcome.isSome then return
   noticeStates
   let g ← get
@@ -699,6 +706,8 @@ def settle (next : PlayerId) : M Unit := do
   else
     let next := if (g.player next).lost then g.nextPlayer next else next
     set { g with stage := .priority next 0 }
+    -- with an empty stack, nothing goes on by itself
+    if g.stack.isEmpty then modify fun g => { g with idle := 0, seen := [] } else watchForLoop
 
 /-! ## Starting the game (103) -/
 
@@ -810,49 +819,6 @@ def setupStage (n : Nat) : M Unit := do
       objs := g.objs.map fun ob => if ob.zone == .battlefield && ob.heldBy == g.active then
         { ob with sick := false } else ob }
 
-/-! ## Loops -/
-
-/-- What an object looks like, with other objects given by their places in a list. -/
-def Env.sight (e : Env) (places : List ObjId) (o : ObjId) : Sight :=
-  let ob := e.g.obj o
-  let c := e.chars o
-  let at_ (o : ObjId) : Option Nat := places.idxOf? o
-  let aim (t : Target) : Option Nat := match t with | .object o => at_ o | .player p => some (100000 + p)
-  { name := c.name, controller := e.controller o, owner := ob.owner, power := c.power, toughness := c.toughness
-    types := c.types, subtypes := c.subtypes, colors := c.colors, abilities := c.abilities.map (·.ability)
-    counters := ob.counters, damage := ob.damage
-    flags := [ob.tapped, ob.faceDown, ob.back, ob.phasedOut, ob.sick, ob.deathtouched]
-    designations := ob.designations
-    others := (ob.attachedTo.toList.map aim) ++ ob.linked.map at_
-      ++ (ob.cast.modes.flatMap (·.targets)).flatten.map aim ++ [ob.text.bind fun t => at_ t.ctx.source]
-    body := ob.text.map (·.body) }
-
-@[cr "104.4b" "733.4"]
-def Game.snapshot (g : Game) : Snapshot :=
-  let e := g.env
-  -- permanents in timestamp order
-  let places := (g.battlefield.mergeSort fun a b => (g.obj a).timestamp ≤ (g.obj b).timestamp) ++ g.stack ++ g.exile
-  { turn := g.turn, step := g.step, objects := places.map (e.sight places)
-    cards := g.players.toList.flatMap fun p => [p.library, p.hand, p.graveyard].map fun l =>
-      l.map fun o => (g.obj o).card.name
-    lives := g.players.toList.map (·.life), playerCounters := g.players.toList.map (·.counters)
-    sizes := [g.command.length, g.lasting.length, g.combat.attackers.length, g.upcoming.length, g.extraTurns.length]
-      ++ g.players.toList.flatMap fun p => [p.mana.length, p.designations.length, if p.lost then 1 else 0]
-    waiting := g.pending.map (·.body) }
-
-/-- After a spell or ability has resolved: if the same position has come back five times, with nobody
-doing anything but pass and nothing to choose, then the game is in a loop of mandatory actions and is a
-draw.  Positions aren't compared before twenty resolutions in a row. -/
-@[cr "104.4b" "733.4"]
-def watchForLoop : M Unit := do
-  let g ← get
-  if g.outcome.isSome then return
-  let g := { g with idle := g.idle + 1 }
-  if g.idle < 20 then set g else
-  let s := g.snapshot
-  if g.seen.count s ≥ 4 then set { g with outcome := some .draw }
-  else set { g with seen := (s :: g.seen).take 200 }
-
 /-- Give a player a card outside the game, as in a sideboard. -/
 @[cr "108.3b" "400.11" "400.11a"]
 def Game.addOutside (g : Game) (p : PlayerId) (card : Card) : Game :=
@@ -903,7 +869,6 @@ def advance : M Unit := do
   | .priority p passed => takePriority p passed
   | .resolveTop => do
     resolveTop
-    watchForLoop
     modify fun g => if g.outcome.isSome then g else
       { g with stage := .settle (if (g.player g.active).lost then g.nextPlayer g.active else g.active) }
   | .stepEnds => finishStep

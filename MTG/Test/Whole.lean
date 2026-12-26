@@ -25,11 +25,37 @@ private def loops : List Test :=
   let restless (more : Effect) : Card := cr "Restless" 1 1 1 [
     whenever (.taps .self) (.untap (.ref .self) >> more), whenever (.untaps .self) (.tap (.ref .self))]
   let push : Card := instant "Push" 1 [spell (.tap T) [tgt .creature]]
+  let rat : Face := Token.creature "Rat" [] [.rat] 1 1
   let calm : Effect := .mayDo .you (.sacrificeThose (.ref .self)) .skip .skip
   [ k "a loop of mandatory actions is a draw" [{ field := restless .skip :: wastes 1, hand := [push] }, {}] [[.cast "Push", .pick ["Restless"]]] fun r => [("draw", drawn r)],
     k "… even if someone could act" [{ field := restless .skip :: wastes 1, hand := [push] }, { field := wastes 1, hand := [bolt] }] [[.cast "Push", .pick ["Restless"]]] fun r => [("draw", drawn r)],
+    k "a loop in which life grows" [{ field := restless gain :: wastes 1, hand := [push] }, {}] [[.cast "Push", .pick ["Restless"]]] fun r => [("draw", drawn r)],
+    k "… until somebody wins" [{ field := restless gain :: ench "Goal" [.triggered { event := .state (.cmp (.life .you) .ge 70), body := Body.of (.winGame .you) }] :: wastes 1, hand := [push] }, {}] [[.cast "Push", .pick ["Restless"]]] fun r => [("won at 70 life", r.won 0)],
+    k "a loop in which somebody loses life" [{ field := restless (.loseLife .opponents 1) :: wastes 1, hand := [push] }, {}] [[.cast "Push", .pick ["Restless"]]] fun r => [("they lose", r.won 0)],
+    k "… but can't lose the game" [{ field := restless (.loseLife .opponents 1) :: wastes 1, hand := [push] }, { field := [ench "Platinum" [static (.player .you .cantLose)]] }] [[.cast "Push", .pick ["Restless"]]] fun r => [("draw", drawn r)],
+    k "a loop that makes tokens" [{ field := restless (.create .you 1 rat) :: wastes 1, hand := [push] }, {}] [[.cast "Push", .pick ["Restless"]]] fun r => [("draw", drawn r)],
+    k "a loop that doubles tokens" [{ field := [restless (.create .you (countField (.named "Rat")) rat), cr "Rat" 1 1 1] ++ wastes 1, hand := [push] }, {}] [[.cast "Push", .pick ["Restless"]]] fun r => [("draw", drawn r)],
+    k "a loop in which the stack grows" [{ field := [cr "Echo" 1 1 1 [whenever (.gainsLife .you) (gain >> gain)], ench "Start" [act [] gain]] }, {}] [[.use "Start"]] fun r => [("draw", drawn r)],
+    k "a loop that mills a library to its end" [{ field := restless (.mill .you 1) :: wastes 1, hand := [push] }, {}] [[.cast "Push", .pick ["Restless"]]] fun r => [("a draw once it's empty", drawn r && (r.game.player 0).library.isEmpty)],
+    k "a loop of two equal triggers, in either order" [{ field := [restless .skip, ench "Clock" [whenever (.taps .creature) gain, whenever (.taps .creature) gain]] ++ wastes 1, hand := [push] }, {}] [[.cast "Push", .pick ["Restless"]]] fun r => [("draw", drawn r)],
+    { name := "a loop that no test recognizes", start := fun _ => position [{ field := restless (.ite (.cmp (.life .you) .ge 25) (.setLife .you 20) gain) :: wastes 1, hand := [push] }, {}] { patience := 300 }
+      script := [[.cast "Push", .pick ["Restless"]]], checks := fun r => [("a draw", drawn r)] },
+    k "a loop of state-based actions" [{ field := [cr "Ghost" 1 1 1 [static (.replacement (.goesElsewhere .self (some .battlefield) .graveyard .battlefield .top))], ench "Plague" [static (.modify creature [.modPT (-5) (-5)])]] }, {}] [[]] fun r => [("draw", drawn r)],
     k "a loop with a choice in it isn't a draw" [{ field := restless calm :: wastes 1, hand := [push] }, {}] [[.cast "Push", .pick ["Restless"]] ++ List.replicate 40 .no ++ [.yes]] fun r => [("it ended", !drawn r && r.count .graveyard "Restless" == 1)],
     k "many abilities in a row aren't a loop" [{ field := (List.replicate 30 (cr "Priest" 1 1 1 [whenever (.casts .you .any) gain])) ++ wastes 1, hand := [push] }, {}] [[.cast "Push", .pick ["Priest"]]] fun r => [("30 life", !drawn r && r.life 0 == 50)] ]
+
+/-- Two players who keep undoing what the other did (733.3). -/
+private def fragmented : List Test :=
+  let lever (name : String) (e : Effect) : Card := ench name [act [] e [tgt .creature]]
+  let round : List Say := [.use "Down", .resolve, .special "pass", .resolve]
+  [ k "the active player has to break a loop of two players' actions" [{ field := [bear, lever "Down" (.tap T)] }, { field := [lever "Up" (.untap T)] }]
+      [(List.replicate 20 round).flatten, (List.replicate 20 [Say.resolve, .use "Up"]).flatten] fun r =>
+        [("the game went on to the next step", r.game.turn > 5 || r.game.step != .main1)],
+    k "… but not at once" [{ field := [bear, lever "Down" (.tap T)] }, { field := [lever "Up" (.untap T)] }]
+      [(List.replicate 4 round).flatten.dropLast, (List.replicate 4 [Say.resolve, .use "Up"]).flatten] fun r => [("four times is fine", r.game.turn == 5 && r.game.step == .main1)],
+    k "one player may do the same thing again and again" [{ field := [bear, lever "Down" (.tap T)] }, {}] [(List.replicate 20 [Say.use "Down", .resolve]).flatten] fun r => [("20 times", r.game.turn == 5)],
+    k "two players who change something each time aren't in a loop" [{ field := [bear, lever "Down" (.tap T >> .loseLife .you 1)] }, { field := [lever "Up" (.untap T)] }]
+      [(List.replicate 15 round).flatten.dropLast, (List.replicate 15 [Say.resolve, .use "Up"]).flatten] fun r => [("15 times in one step", r.life 0 == 5 && r.game.turn == 5 && r.game.step == .main1)] ]
 
 private def restarts : List Test :=
   let phoenix : Card := cr "Phoenix" 1 1 1 [act [] (.exile T) [tgt .any],
@@ -148,6 +174,6 @@ private def entering : List Test :=
       [[.cast "Friend", .pick ["Bear"]]] fun r => [("only trample", r.pt "Bear" == some (3, 3) && r.has "Bear" .trample && !r.has "Bear" .flying)] ]
 
 def wholeTests : List Test :=
-  loops ++ restarts ++ subgames ++ partners ++ interchangeable ++ singular ++ entering
+  loops ++ fragmented ++ restarts ++ subgames ++ partners ++ interchangeable ++ singular ++ entering
 
 end MTG.Test

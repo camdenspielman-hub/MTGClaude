@@ -475,6 +475,8 @@ structure Format where
   commander : Bool := false
   /-- opening hands are set up directly by a test, not drawn -/
   skipSetup : Bool := false
+  /-- how many steps in a row may happen by themselves before the game counts as a loop (104.4b) -/
+  patience : Nat := 10000
   deriving Repr, BEq, Inhabited
 
 /-- Damage that was dealt this turn, with what matters about its source at the time. -/
@@ -504,40 +506,45 @@ inductive Request where
   | subgame (c : Ctx) (e : Effect)
   deriving Inhabited
 
-/-- What a permanent or an object on the stack looks like.  Other objects are given by their places. -/
+/-- What an object looks like, without its numbers. -/
 structure Sight where
   name : String
   controller : PlayerId
   owner : PlayerId
-  power : Option Int
-  toughness : Option Int
+  zone : ZoneKind
   types : List CardType
   subtypes : List Subtype
   colors : List Color
   abilities : List Ability
-  counters : List (CounterKind × Nat)
-  damage : Nat
-  /-- tapped, face down, turned over, phased out, under its controller's control since their turn began -/
+  /-- the kinds of counters on it -/
+  counters : List CounterKind
+  /-- tapped, face down, turned over, phased out, new under its controller's control, deathtouched -/
   flags : List Bool
   designations : List String
-  others : List (Option Nat)
+  /-- what it is attached to, linked to, or targets, given by what those things look like -/
+  others : List (Option Nat) := []
   body : Option Body
   deriving BEq, Inhabited
 
-/-- Everything about a position that matters for what happens next, except the identities of objects and
-the time: two positions with the same snapshot are repetitions of each other (733.4). -/
-@[cr "104.4b"]
+/-- A picture of the game that can be compared with a later one, to recognize loops. -/
 structure Snapshot where
   turn : Nat
   step : Step
+  /-- whose decision is next and how many players have passed, if that matters -/
+  who : Option (PlayerId × Nat)
+  /-- what there is on the battlefield and in exile, each kind of thing once -/
   objects : List Sight
-  /-- the names of the cards in every other zone -/
+  /-- top object first -/
+  stack : List Sight
+  /-- the names of the cards in libraries, hands and graveyards -/
   cards : List (List String)
-  lives : List Int
-  playerCounters : List (List (CounterKind × Nat))
-  /-- how much mana, how many designations, and so on -/
-  sizes : List Nat
+  /-- for each player: whether they have lost, their designations, kinds of counters, and mana -/
+  marks : List (Bool × List String × List CounterKind × List String)
   waiting : List Body
+  /-- life totals, how many there are of each kind of thing, their sizes, and so on -/
+  numbers : List Int
+  /-- how often things have happened this turn -/
+  tallies : List Int
   deriving BEq, Inhabited
 
 structure Game where
@@ -611,6 +618,10 @@ structure Game where
   idle : Nat := 0
   /-- what the game looked like after each of them -/
   seen : List Snapshot := []
+  /-- how many things players have done in this step -/
+  busy : Nat := 0
+  /-- who did what in which position, the latest first; only if a lot has been done in this step -/
+  choices : List (Snapshot × PlayerId × String × Nat × Nat) := []
   deriving Inhabited
 
 namespace Obj
@@ -824,6 +835,9 @@ def ask (q : Query) : M q.Answer := fun g => ExceptT.mk (.ask g q fun a => .pure
   -- where there is a choice, or luck, there is no loop of mandatory actions; passing priority is no action
   match q with
   | .choose _ .priority .. => g
+  -- choosing an order isn't an optional action either
+  | .choose _ (.orderTriggers) .. | .choose _ (.orderReplacements) .. | .choose _ (.orderCards) ..
+  | .choose _ (.timestamps) .. | .choose _ (.whichFirst) .. => g
   | _ => { g with idle := 0, seen := [] })))
 
 def illegal {α} (why : String) : M α := throw (.illegal why)

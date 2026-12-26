@@ -84,7 +84,7 @@ rule	class	declarations or note
 104.3k	out	decks, sideboards, formats and tournaments
 104.4	cited	MTG.Outcome
 104.4a	cited	MTG.playersLeave
-104.4b	partial	only a position that comes back exactly counts as a loop, not one in which a number keeps growing
+104.4b	cited	MTG.Game.looping MTG.watchForLoop
 104.4c	cited	MTG.execWith
 104.4d	out	teams, emperors and limited range of influence
 104.4e	out	teams, emperors and limited range of influence
@@ -2873,8 +2873,8 @@ rule	class	declarations or note
 733.2a	info	taking shortcuts is an agreement between people; here every action is taken
 733.2b	info	taking shortcuts is an agreement between people; here every action is taken
 733.2c	info	taking shortcuts is an agreement between people; here every action is taken
-733.3	info	taking shortcuts is an agreement between people; here every action is taken
-733.4	partial	only a position that comes back exactly counts as a loop, not one in which a number keeps growing
+733.3	cited	MTG.Game.exhausted
+733.4	cited	MTG.Game.looping MTG.watchForLoop
 733.5	info	taking shortcuts is an agreement between people; here every action is taken
 733.6	info	taking shortcuts is an agreement between people; here every action is taken
 734.1	cited	MTG.M.attempt MTG.askAttack MTG.askBlocks MTG.takePriority MTG.M.attempt_rewinds

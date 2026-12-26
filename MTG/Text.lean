@@ -48,6 +48,8 @@ def words (r : Reword) : Words Id where
   land := r.onLand
   symbol := id
   mana := id
+  number := id
+  integer := id
   token old new := if old.name == tokenName old then { new with name := tokenName new } else new
 
 end Reword
@@ -61,6 +63,8 @@ def symbolReader : Words (StateM (List Color)) where
   subtype := pure
   creature := pure
   land := pure
+  number := pure
+  integer := pure
   symbol s := do
     let cs := Color.all.filter (ManaCost.colors [s]).contains
     modify (· ++ cs)
