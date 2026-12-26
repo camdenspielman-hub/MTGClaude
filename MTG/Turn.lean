@@ -1,0 +1,558 @@
+import MTG.Combat
+
+/-!
+# State-based actions, priority, and the turn
+
+`advance` performs one small step of the game: a turn-based action, one check of state-based actions,
+one decision by the player with priority, or one resolution.  A game is played by repeating it.
+-/
+
+namespace MTG
+
+open M
+
+/-! ## State-based actions (704) -/
+
+/-- Is this object the source of a triggered ability that hasn't left the stack yet? -/
+@[cr "704.5s" "704.5v"]
+def Game.hasUnfinishedTrigger (g : Game) (o : ObjId) : Bool :=
+  g.pending.any (·.ctx.source == o) ||
+    g.stack.any fun s => match (g.obj s).text with
+      | some t => t.triggered && t.ctx.source == o
+      | none => false
+
+/-- The number of the last chapter of a Saga. -/
+@[cr "715.2c" "715.2d"]
+def Chars.finalChapter (c : Chars) : Nat :=
+  c.abilities.foldl (init := 0) fun n a => match a.ability with
+    | .triggered { event := .chapter ns, .. } => ns.foldl max n
+    | _ => n
+
+def groupBy {α β} [BEq β] (key : α → β) (l : List α) : List (List α) :=
+  ((l.map key).eraseDups).map fun k => l.filter fun a => key a == k
+
+/-- Permanents that the state-based actions put into the graveyard without destroying them, except by
+the legend rule, which involves a choice. -/
+@[cr "704.5f" "704.5i" "704.5k" "704.5m" "704.5v" "704.5w" "704.5z" "303.4c" "306.9" "310.7" "310.8"]
+def Env.sbaGraveyard (e : Env) : List ObjId :=
+  let field := e.visible .battlefield
+  let worlds := field.filter fun o => (e.chars o).supertypes.contains .world
+  let newest := worlds.foldl (fun n o => max n (e.g.obj o).timestamp) 0
+  field.filter fun o =>
+    let c := e.chars o
+    let ob := e.g.obj o
+    (c.isCreature && (c.toughness.getD 0) ≤ 0) ||
+    (c.hasType .planeswalker && ob.counter .loyalty == 0) ||
+    (c.hasType .battle && ob.counter .defense == 0 &&
+      (!c.hasSubtype (.battle .siege) || !e.g.hasUnfinishedTrigger o)) ||
+    (worlds.length > 1 && worlds.contains o && ob.timestamp != newest) ||
+    (c.isAura && !c.isCreature && match ob.attachedTo with
+      | none => true
+      | some t => !e.canAttach o t) ||
+    (c.hasSubtype (.enchantment .role) && field.any fun o' =>
+      (e.chars o').hasSubtype (.enchantment .role) && e.controller o' == c.controller
+        && (e.g.obj o').attachedTo == ob.attachedTo && (e.g.obj o').timestamp > ob.timestamp)
+
+/-- Creatures that have been dealt lethal damage. -/
+@[cr "704.5g" "704.5h" "120.6" "702.2b" "702.12b"]
+def Env.sbaDestroy (e : Env) : List ObjId :=
+  (e.visible .battlefield).filter fun o =>
+    let c := e.chars o
+    let ob := e.g.obj o
+    let t := c.toughness.getD 0
+    c.isCreature && t > 0 && !c.hasKeyword .indestructible &&
+      ((ob.damage > 0 && (ob.damage : Int) ≥ t) || ob.deathtouched)
+
+/-- Players who lose the game (704.5a–c, 704.6c). -/
+@[cr "704.5a" "704.5b" "704.5c" "704.6c" "122.1f" "104.3b" "104.3c" "104.3d" "104.3j" "119.6"
+     "121.4" "903.10a"]
+def Env.sbaLosers (e : Env) : List PlayerId :=
+  e.g.livingPlayers.filter fun p =>
+    let q := e.g.player p
+    (q.life ≤ 0 || q.drewFromEmpty || getCount q.counters .poison ≥ 10 ||
+      (e.g.format.commander && q.commanderDamage.any (·.2 ≥ 21))) && !e.playerHas p .cantLose
+
+/-- Attachments that come off without going to the graveyard (704.5n, 704.5p). -/
+@[cr "704.5n" "704.5p" "301.5c" "301.5d" "310.10"]
+def Env.sbaUnattach (e : Env) : List ObjId :=
+  (e.visible .battlefield).filter fun o =>
+    match (e.g.obj o).attachedTo with
+    | none => false
+    | some t =>
+      let c := e.chars o
+      !(c.isAura && !c.isCreature) && !e.canAttach o t
+
+/-- Check state-based actions once and perform all that apply, simultaneously (704.3).  Returns whether
+any were performed. -/
+@[cr "704.1" "704.2" "704.3" "704.4" "704.5" "704.5d" "704.5e" "704.5j" "704.5q" "704.5s" "704.5x"
+     "704.5y" "704.5aa" "704.6d" "704.8" "704.7" "111.7" "122.3" "702.131b" "702.179a" "715.4"
+     "310.11" "903.9a"]
+def checkSBA : M Bool := do
+  let e := (← get).env
+  let g := e.g
+  let field := e.visible .battlefield
+  let losers := e.sbaLosers
+  -- legend rule: each player keeps one of each name
+  let legends := field.filter fun o => (e.chars o).isLegendary
+  let mut extra : List ObjId := []
+  for grp in groupBy (fun o => (e.controller o, (e.chars o).name)) legends do
+    if grp.length > 1 then
+      if let o :: _ := grp then
+        let keep ← chooseObjects (e.controller o) .legendRule grp 1 1
+        extra := extra ++ grp.filter (!keep.contains ·)
+  let dying := (e.sbaGraveyard ++ extra).eraseDups
+  let dead ← doomed (e.sbaDestroy.filter (!dying.contains ·)) false false
+  let saved := !dead.isEmpty || !(e.sbaDestroy.filter (!dying.contains ·)).isEmpty
+  -- Sagas that are finished
+  let sagas := field.filter fun o =>
+    let c := e.chars o
+    c.hasSubtype (.enchantment .saga) && c.finalChapter > 0
+      && (g.obj o).counter .lore ≥ c.finalChapter && !g.hasUnfinishedTrigger o && !dying.contains o
+  -- tokens and copies where they can't exist
+  let ghosts := (g.zone .graveyard ++ g.zone .hand ++ g.zone .library ++ g.exile ++ g.command).filter
+    fun o => (g.obj o).kind == .token || (g.obj o).kind == .copy
+  let loose := e.sbaUnattach
+  let opposed := field.filter fun o => (g.obj o).counter .p1p1 > 0 && (g.obj o).counter .m1m1 > 0
+  -- everyone who tried to draw from an empty library has been dealt with
+  modify fun g => { g with
+    players := g.players.map fun p => { p with drewFromEmpty := false }
+    objs := g.objs.map fun ob => if ob.deathtouched then { ob with deathtouched := false } else ob }
+  for o in opposed do
+    let n := min ((g.obj o).counter .p1p1) ((g.obj o).counter .m1m1)
+    let _ ← removeCounters o .p1p1 n
+    let _ ← removeCounters o .m1m1 n
+  for o in loose do modify fun g => g.modifyObj o fun ob => { ob with attachedTo := none }
+  for o in ghosts do cease o
+  let moves : List Move :=
+    dying.map (fun o => { obj := o, dest := .graveyard, cause := .rule }) ++
+    dead.map (fun o => { obj := o, dest := .graveyard, cause := .destroy }) ++
+    sagas.map fun o => { obj := o, dest := .graveyard, cause := .sacrifice }
+  let _ ← moveAll moves
+  playersLeave losers
+  -- battles need a protector
+  let mut other := false
+  for o in field do
+    let ob := (← get).obj o
+    if ob.live && (e.chars o).hasType .battle then
+      let ctrl := e.controller o
+      let siege := (e.chars o).hasSubtype (.battle .siege)
+      let ok := ob.chosenPlayer.any fun p => !(g.player p).lost && (p != ctrl || !siege)
+      if !ok then
+        let opts := if siege then g.opponents ctrl else [ctrl]
+        if let some p ← chooseOne ctrl .asEnters (opts.map fun p => (.player p, p)) then
+          modify fun g => g.modifyObj o fun ob => { ob with chosenPlayer := some p }
+          other := true
+  -- commanders may return to the command zone
+  for o in g.zone .graveyard ++ g.exile do
+    let ob := (← get).obj o
+    if ob.isCommander && ob.live && !ob.designations.contains "left behind" then
+      if ← yesNo ob.owner .commandZone then
+        let _ ← moveAll [{ obj := o, dest := .command }]
+      else modify fun g => g.modifyObj o fun ob =>
+        { ob with designations := ob.designations ++ ["left behind"] }
+      other := true
+  -- designations that players gain by controlling something
+  for p in g.livingPlayers do
+    let mine := field.filter fun o => e.controller o == p
+    let has (k : KeywordKind) := mine.any fun o => (e.chars o).hasKeyword k
+    let gain (tag : String) : M Unit := modify fun g => g.modifyPlayer p fun q =>
+      { q with designations := q.designations ++ [tag] }
+    let d := (g.player p).designations
+    if has .ascend && mine.length ≥ 10 && !d.contains "city's blessing" then gain "city's blessing"
+    if has .startYourEngines && getCount (g.player p).counters (.named "speed") == 0 then
+      putPlayerCounters p (.named "speed") 1
+      other := true
+  return other || !losers.isEmpty || !moves.isEmpty || saved || !ghosts.isEmpty || !loose.isEmpty
+    || !opposed.isEmpty
+
+/-! ## Putting triggered abilities on the stack -/
+
+/-- Put waiting triggered abilities on the stack: the active player's first, in an order that player
+chooses, then each other player's (603.3b). -/
+@[cr "603.3" "603.3b" "101.4" "405.3"]
+def putPending : M Unit := do
+  let g ← get
+  let waiting := g.pending
+  set { g with pending := [] }
+  for p in g.apnap do
+    let mine := waiting.filter (·.ctx.you == p)
+    for t in ← order p .orderTriggers (mine.map fun t => (.object t.ctx.source, t)) do putTriggered t
+
+/-- State triggers (603.8): they trigger when their condition is true, but not again while the ability
+is waiting or on the stack. -/
+@[cr "603.8"]
+def noticeStates : M Unit := do
+  let g ← get
+  let e := g.env
+  for (a, c, t) in e.triggers do
+    for part in t.event.parts do
+      if let .state q := part then
+        let busy := g.pending.any (·.key == a.key) ||
+          g.stack.any fun s => (g.obj s).text.any (·.key == a.key)
+        if !busy && (e.withCtx c).cond q && (e.withCtx c).cond t.cond then
+          modify fun g => { g with pending := g.pending ++
+            [{ body := t.body, ctx := c, condition := t.cond, key := a.key : Pending }] }
+
+/-! ## Bookkeeping between events -/
+
+/-- Notice changes of control: a creature that changes controllers is summoning sick again and leaves
+combat.  Effects that last only while their source remains end here too. -/
+@[cr "302.6" "506.4" "611.2b" "702.145b" "702.145c" "702.145d" "702.145e" "702.145f" "702.145g"]
+def noteChanges : M Unit := do
+  let e := (← get).env
+  for o in e.g.battlefield do
+    let c := e.controller o
+    if c != (e.g.obj o).heldBy then
+      modify fun g => g.modifyObj o fun ob => { ob with heldBy := c, sick := true }
+      removeFromCombat o
+  for a in e.g.combat.attackers do
+    if !(e.chars a.obj).isCreature then removeFromCombat a.obj
+    for b in a.blockers do if !(e.chars b).isCreature then removeFromCombat b
+  modify fun g => { g with lasting := g.lasting.filter fun l =>
+    l.duration != .whileSourceRemains || (g.obj l.ctx.source).live }
+  -- day and night
+  let dn := e.g.battlefield.filter fun o => (e.chars o).hasKeyword .dayboundAndNightbound
+  if !dn.isEmpty then
+    let front := dn.filter fun o => !(e.g.obj o).back
+    if e.g.night.isNone then modify fun g => { g with night := some front.isEmpty }
+    let night := (← get).night == some true
+    let turn := dn.filter fun o => (e.g.obj o).back != night
+    let _ ← transformObjs turn
+
+/-! ## Steps -/
+
+/-- The steps of a normal turn after the untap step.  The extra first-strike step is inserted when it
+is needed. -/
+@[cr "500.1" "501.1" "505.1" "506.1" "512.1"]
+def turnSteps : List Step :=
+  [.upkeep, .draw, .main1] ++ combatPhase ++ [.main2, .endStep, .cleanup]
+
+/-- A triggered ability that comes from the rules and has no source. -/
+@[cr "113.8"]
+def inherent (p : PlayerId) (e : Effect) : M Unit :=
+  modify fun g => { g with pending := g.pending ++
+    [{ body := Body.of e, ctx := { you := p, source := g.objs.size }, key := { obj := g.objs.size } }] }
+
+/-- The untap step: phasing, day and night, untapping (502). -/
+@[cr "502.1" "502.2" "502.3" "502.4" "703.4a" "703.4b" "703.4c" "702.26a" "702.26c" "732.2" "732.2a"
+     "732.2b" "732.2c"]
+def untapStep : M Unit := do
+  let e := (← get).env
+  let p := e.g.active
+  let mine := e.g.battlefield.filter fun o => (e.g.obj o).heldBy == p
+  let back := mine.filter fun o => (e.g.obj o).phasedOut
+  let out := mine.filter fun o => !(e.g.obj o).phasedOut && (e.chars o).hasKeyword .phasing
+  for o in back do modify fun g => g.modifyObj o fun ob => { ob with phasedOut := false }
+  for o in out do modify fun g => g.modifyObj o fun ob => { ob with phasedOut := true }
+  modify fun g => match g.night with
+    | some false => if g.lastTurnSpells == 0 && g.turn > 1 then { g with night := some true } else g
+    | some true => if g.lastTurnSpells ≥ 2 then { g with night := some false } else g
+    | none => g
+  let e := (← get).env
+  let os := (e.visible .battlefield).filter fun o =>
+    e.controller o == p && !(e.chars o).quality .staysTapped
+  let _ ← untapObjs os
+
+/-- The cleanup step (514). -/
+@[cr "514.1" "514.2" "514.3a" "703.4n" "703.4p" "402.2" "120.7" "611.2a"]
+def cleanupStep : M Unit := do
+  let e := (← get).env
+  let p := e.g.active
+  let hand := (e.g.player p).hand
+  if !e.playerHas p .noMaxHandSize && hand.length > 7 && !(e.g.player p).lost then
+    let n := hand.length - 7
+    let _ ← discardCards (← chooseObjects p .discard hand n n)
+  modify fun g => { g with
+    objs := g.objs.map fun ob => if ob.zone == .battlefield && ob.movedTo.isNone then
+        { ob with damage := 0, deathtouched := false, regenerationShields := 0
+                  designations := ob.designations.filter fun d =>
+                    d != "attacked this turn" && d != "saddled" } else ob
+    lasting := g.lasting.filter fun l => match l.duration with
+      | .endOfTurn => false
+      | .endOfYourNextTurn => !(g.active == l.ctx.you && l.turn < g.turn)
+      | _ => true }
+
+/-- What happens as a step begins, before anyone gets priority. -/
+@[cr "500.2" "500.3" "500.6" "503.1" "503.1a" "504.1" "504.2" "505.4" "505.6" "507.1" "507.2" "508.2"
+     "508.8" "509.2" "510.3" "511.1" "511.2" "513.1" "513.1a" "514.3" "514.3a" "703.4d" "703.4f"
+     "103.8a" "103.8c" "715.3c" "726.2" "729.1" "506.1"]
+def beginStep : M Unit := do
+  let g ← get
+  let p := g.active
+  let go : M Unit := modify fun g => if g.outcome.isSome then g else { g with stage := .settle p }
+  let announce (s : Step) : M Unit := do notice (← get).env [.began s]
+  match g.step with
+  | .untap =>
+    untapStep
+    modify fun g => { g with stage := .stepEnds }
+  | .draw =>
+    announce .draw
+    if g.turn > 1 || g.numPlayers > 2 || g.format.firstPlayerDraws then let _ ← draw p 1
+    go
+  | .main1 =>
+    announce .main1
+    let e := (← get).env
+    for o in e.visible .battlefield do
+      let c := e.chars o
+      if c.controller == p && c.hasSubtype (.enchantment .saga) && c.finalChapter > 0 then
+        putCounters [o] .lore 1
+    let rads := getCount (g.player p).counters .rad
+    if rads > 0 then
+      inherent p (.mill .you (.playerCounters .rad .you) >>
+        .consider (.only (.ref .it) (~~~(.type .land))) >>
+        .loseLife .you (.count (.ref .it)) >>
+        .playerCounters .you .rad (-(.thatMuch)))
+    go
+  | .declareAttackers =>
+    declareAttackers
+    if (← get).combat.attackers.isEmpty then
+      -- without attackers, the declare blockers and combat damage steps are skipped (508.8)
+      modify fun g => { g with
+        upcoming := g.upcoming.dropWhile fun s => s == .declareBlockers || s == .combatDamage }
+    go
+  | .declareBlockers => declareBlockers; go
+  | .combatDamage =>
+    if g.combat.struckFirst.isEmpty && g.env.needsFirstStrikeStep then
+      set { g with step := .firstStrikeDamage, upcoming := .combatDamage :: g.upcoming }
+    combatDamage
+    go
+  | .endStep =>
+    announce .endStep
+    if g.monarch == some p then inherent p (.draw .you 1)
+    go
+  | .cleanup =>
+    cleanupStep
+    noteChanges
+    let acted ← checkSBA
+    let g ← get
+    if g.outcome.isSome then return
+    if acted || !g.pending.isEmpty then
+      set { g with upcoming := [.cleanup], stage := .settle p }
+    else set { g with stage := .stepEnds }
+  | s => announce s; go
+
+/-- Whose turn is next (500.7), and a clean slate for everything that is counted per turn. -/
+@[cr "500.7" "102.1" "302.6" "800.4k" "305.2"]
+def nextTurn (g : Game) : Game :=
+  let extra := g.extraTurns.filter fun p => !(g.player p).lost
+  let (p, rest) := match extra with
+    | p :: ps => (p, ps)
+    | [] => (g.nextPlayer g.active, [])
+  { g with
+    lastTurnSpells := (g.player g.active).stats.spellsCast
+    active := p, extraTurns := rest, turn := g.turn + 1, step := .untap, upcoming := turnSteps
+    stage := .stepBegins, combat := {}, damageLog := [], creaturesDied := 0, uses := []
+    resolutions := [], typesPlayed := [], endingTurn := false
+    players := g.players.map fun q => { q with stats := {} }
+    objs := g.objs.map fun ob =>
+      if ob.zone == .battlefield && ob.movedTo.isNone && ob.heldBy == p then { ob with sick := false }
+      else ob
+    lasting := g.lasting.filter fun l => !(l.duration == .untilYourNextTurn && l.ctx.you == p) }
+
+/-- A step ends: unspent mana disappears, and the next step or turn begins. -/
+@[cr "500.4" "500.5" "106.4" "106.4a" "703.4q" "511.2" "511.3" "500.9" "500.10" "500.11"]
+def finishStep : M Unit :=
+  modify fun g =>
+    let keep (u : ManaUnit) : Bool :=
+      (u.rider.untilEndOfTurn && g.step != .cleanup) ||
+      (u.rider.untilEndOfCombat && g.step.isCombat && g.step != .endCombat)
+    let g : Game := { g with players := g.players.map fun p => { p with mana := p.mana.filter keep } }
+    let g : Game := if g.step == .endCombat then
+        { g with combat := {}, lasting := g.lasting.filter (·.duration != .endOfCombat) }
+      else g
+    match g.upcoming with
+    | s :: rest => { g with step := s, upcoming := rest, stage := .stepBegins }
+    | [] => nextTurn g
+
+/-! ## Priority -/
+
+/-- The cost to turn a face-down permanent face up. -/
+@[cr "702.37e" "702.168d" "708.7"]
+def Env.faceUpCost (e : Env) (o : ObjId) : Option (List Cost) :=
+  let ob := e.g.obj o
+  if !ob.faceDown then none else
+  (ob.copyOf.getD ob.printedFace).abilities.findSome? fun
+    | .keyword k => if k.kind == .morph || k.kind == .disguise then some k.cost else none
+    | _ => none
+
+/-- Everything the player with priority may start to do.  Passing is always possible. -/
+@[cr "117.1" "117.1a" "117.1b" "117.1c" "117.1d" "116.1" "116.2" "116.2a" "116.2b" "116.3" "104.3a"]
+def Env.actions (e : Env) (p : PlayerId) : List Action :=
+  let g := e.g
+  let playable := (g.player p).hand ++ g.zone .graveyard ++ g.exile ++ g.command ++
+    (g.players.toList.flatMap fun q => q.library.take 1)
+  let plays := playable.flatMap fun o =>
+    (e.permissions p o).zipIdx.filterMap fun (q, i) =>
+      if e.canPlayLand p o q then some (Action.playLand o i)
+      else if e.canCast p o q then some (.cast o i) else none
+  let acts := (e.activatable p).map fun (i, _) => Action.activate i.key
+  let ups := (e.visible .battlefield).filterMap fun o =>
+    if e.controller o == p && (e.faceUpCost o).isSome then some (Action.turnFaceUp o) else none
+  .pass :: plays ++ acts ++ ups ++ [.concede]
+
+/-- Do what the player chose. -/
+@[cr "116.2b" "702.37e" "708.7" "708.8" "104.3a" "116.2a"]
+def perform (p : PlayerId) : Action → M Unit
+  | .pass => return
+  | .playLand o i => do
+    let some q := ((← get).env.permissions p o)[i]? | illegal "no permission"
+    playLand p o q
+  | .cast o i => do
+    let some q := ((← get).env.permissions p o)[i]? | illegal "no permission"
+    let _ ← castSpell manaAct p o q
+  | .activate k => do
+    let some (i, a) := ((← get).env.activatable p).find? (·.1.key == k) | illegal "no such ability"
+    if a.isMana then manaAct p k
+    else let _ ← activateAbility manaAct p i a
+  | .turnFaceUp o => do
+    let e := (← get).env
+    let some cost := e.faceUpCost o | illegal "can't be turned face up"
+    let _ ← payAll manaAct p (ctxFor e.g p o) cost .other
+    modify fun g => g.modifyObj o fun ob => { ob with faceDown := false }
+    notice e [.turnedFaceUp o]
+  | .concede => playersLeave [p]
+
+/-- The player with priority acts or passes (117.3, 117.4).  After an action that player gets priority
+again; when all players pass in succession the top of the stack resolves, or the step ends. -/
+@[cr "117.3" "117.3b" "117.3c" "117.3d" "117.4" "117.7" "405.5" "500.2" "601.2" "734.1"]
+def takePriority (p : PlayerId) (passed : Nat) : M Unit := do
+  let g ← get
+  let some a ← chooseOne p .priority (((g.env.actions p)).map fun a => (.action a, a)) | return
+  match a with
+  | .pass =>
+    if passed + 1 ≥ g.livingPlayers.length then
+      set { g with stage := if g.stack.isEmpty then .stepEnds else .resolveTop }
+    else set { g with stage := .priority (g.nextPlayer p) (passed + 1) }
+  | a =>
+    match ← attempt (perform p a) with
+    | .ok _ =>
+      modify fun g => if g.outcome.isSome then g else
+        { g with stage := .settle (if (g.player p).lost then g.nextPlayer p else p) }
+    -- an illegal action is undone, and the player may choose again
+    | .error _ => return
+
+/-- A player would receive priority (117.5): state-based actions are performed until there are none,
+then triggered abilities are put on the stack, and this repeats until nothing happens. -/
+@[cr "117.5" "704.3" "603.3b"]
+def settle (next : PlayerId) : M Unit := do
+  noteChanges
+  if ← checkSBA then return
+  if (← get).outcome.isSome then return
+  noticeStates
+  let g ← get
+  if g.endingTurn then set { g with pending := [], stage := .stepEnds }
+  else if !g.pending.isEmpty then putPending
+  else
+    let next := if (g.player next).lost then g.nextPlayer next else next
+    set { g with stage := .priority next 0 }
+
+/-! ## Starting the game (103) -/
+
+/-- Mulligans (103.5): each player who hasn't kept a hand decides, then those who mulligan do so
+together. A player who keeps puts one card on the bottom for each mulligan taken. -/
+@[cr "103.5" "103.5c" "800.6"]
+def mulliganRound : M Bool := do
+  let g ← get
+  let undecided := g.apnap.filter fun p => !(g.player p).designations.contains "kept"
+  let mut again : List PlayerId := []
+  for p in undecided do
+    let q := g.player p
+    let m ← if q.mulligans < g.format.handSize then yesNo p .mulligan else pure false
+    if m then again := again ++ [p]
+    else
+      -- in a multiplayer game the first mulligan is free
+      let n := if g.numPlayers > 2 then q.mulligans - 1 else q.mulligans
+      let os ← chooseObjects p .bottomCards q.hand n n
+      let _ ← moveAll (os.map fun o => { obj := o, dest := .library, atBottom := true, cause := .rule })
+      modify fun g => g.modifyPlayer p fun q => { q with designations := "kept" :: q.designations }
+  for p in again do
+    let hand := ((← get).player p).hand
+    let _ ← moveAll (hand.map fun o => { obj := o, dest := .library, cause := .rule })
+    shuffleLibrary p
+    let _ ← draw p g.format.handSize
+    modify fun g => g.modifyPlayer p fun q => { q with mulligans := q.mulligans + 1 }
+  return !again.isEmpty
+
+@[cr "103.1" "103.3" "103.4" "103.5" "103.6" "103.6a" "103.8" "903.6"]
+def setupStage (n : Nat) : M Unit := do
+  let g ← get
+  match n with
+  | 0 =>
+    -- decide who goes first, and shuffle
+    let some p ← randomOne g.livingPlayers | return
+    set { g with active := p, stage := .setup 1 }
+    for q in g.livingPlayers do shuffleLibrary q
+  | 1 =>
+    for p in g.apnap do let _ ← draw p g.format.handSize
+    modify fun g => { g with stage := .setup 2 }
+  | 2 =>
+    if !(← mulliganRound) then modify fun g => { g with stage := .setup 3 }
+  | _ =>
+    for p in g.apnap do
+      let e := (← get).env
+      let opts := (e.g.player p).hand.filter fun o =>
+        (e.abilities o).any fun a => a.ability matches .static .beginOnBattlefield ..
+      let os ← choose p .openingHand (opts.map fun o => (.object o, o)) 0 opts.length
+      let _ ← moveAll (os.map fun o => { obj := o, dest := .battlefield, cause := .rule })
+    modify fun g => { g with
+      turn := 1, step := .untap, upcoming := turnSteps, stage := .stepBegins
+      pending := [], uses := []
+      players := g.players.map fun p => { p with stats := {} }
+      objs := g.objs.map fun ob => if ob.zone == .battlefield && ob.heldBy == g.active then
+        { ob with sick := false } else ob }
+
+/-! ## Playing -/
+
+/-- One small step of the game. -/
+@[cr "500.1" "500.2" "608.1"]
+def advance : M Unit := do
+  let g ← get
+  if g.outcome.isSome then set { g with stage := .over } else
+  match g.stage with
+  | .setup n => setupStage n
+  | .stepBegins => beginStep
+  | .settle p => settle p
+  | .priority p passed => takePriority p passed
+  | .resolveTop => do
+    resolveTop
+    modify fun g => if g.outcome.isSome then g else
+      { g with stage := .settle (if (g.player g.active).lost then g.nextPlayer g.active else g.active) }
+  | .stepEnds => finishStep
+  | .over => return
+
+/-- The decision tree of one small step. -/
+def Game.tick (g : Game) : Prog Game (Except Stop Game) :=
+  Prog.bind (advance g).run fun
+    | .ok (_, g') => .pure (.ok g')
+    | .error e => .pure (.error e)
+
+/-- `g'` can follow `g` after one small step, for some legal decisions. -/
+def Game.Next (g g' : Game) : Prop := Prog.Reaches g.tick (.ok g')
+
+/-- Positions that can arise from `g`. -/
+inductive Game.Reachable (g : Game) : Game → Prop where
+  | refl : Reachable g g
+  | tick {g₁ g₂ : Game} : Reachable g g₁ → g₁.Next g₂ → Reachable g g₂
+
+/-- Play up to `fuel` small steps against an agent. -/
+def Game.play {τ : Type} (agent : Prog.Agent Game τ) : Nat → Game → τ → Except Stop Game × τ
+  | 0, g, t => (.ok g, t)
+  | fuel + 1, g, t =>
+    if g.stage == .over then (.ok g, t) else
+    match g.tick.run agent t with
+    | (.ok g', t') => play agent fuel g' t'
+    | (.error e, t') => (.error e, t')
+
+/-- A game about to begin, with a deck (and perhaps a commander) for each player (103). -/
+@[cr "103.2c" "103.3" "103.4" "103.4c" "100.2" "108.3" "401.1" "903.3" "903.6" "903.7"]
+def Game.start (decks : List (List Card × List Card)) (format : Format := {}) : Game :=
+  let life : Int := if format.commander then 40 else format.startingLife
+  let g : Game := { format, players := (decks.map fun _ =>
+    ({ life, startingLife := life } : Player)).toArray }
+  decks.zipIdx.foldl (init := g) fun g ((deck, commanders), p) =>
+    let add (zone : ZoneKind) (isCommander : Bool) (g : Game) (card : Card) : Game :=
+      (g.newObj fun id => { id, owner := p, controller := p, zone, card, isCommander
+                            timestamp := g.clock }).1
+    commanders.foldl (add .command true) (deck.foldl (add .library false) g)
+
+end MTG

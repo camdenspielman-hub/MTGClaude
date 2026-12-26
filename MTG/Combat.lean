@@ -1,0 +1,291 @@
+import MTG.Resolve
+
+/-!
+# Combat (506–511)
+-/
+
+namespace MTG
+
+open M
+
+/-! ## Declaring attackers -/
+
+/-- Can this creature attack at all?  Checks restrictions that concern the creature alone. -/
+@[cr "508.1a" "508.1c" "302.6" "702.3b" "702.10b" "506.2"]
+def Env.canAttack (e : Env) (p : PlayerId) (o : ObjId) : Bool :=
+  let c := e.chars o
+  let ob := e.g.obj o
+  c.isCreature && !c.hasType .battle && c.controller == p && !ob.phasedOut && !ob.tapped &&
+  (!ob.sick || c.hasKeyword .haste) && !c.hasKeyword .defender && !c.quality .cantAttack
+
+/-- Everything `p`'s creatures could attack: each opponent, their planeswalkers, and battles they
+don't protect. -/
+@[cr "506.2" "506.2a" "506.3" "508.1b" "306.6" "310.5" "310.9b" "802.2a"]
+def Env.defenders (e : Env) (p : PlayerId) : List Defender :=
+  (e.g.opponents p).map .player ++
+  (e.visible .battlefield).filterMap fun o =>
+    let c := e.chars o
+    if c.hasType .planeswalker && c.controller != p then some (.object o)
+    else if c.hasType .battle && (e.g.obj o).chosenPlayer != some p then some (.object o)
+    else none
+
+/-- Players who goaded this creature. -/
+def Env.goaders (e : Env) (o : ObjId) : List PlayerId :=
+  (e.chars o).qualities.filterMap fun | (.goadedBy p, _) => some p | _ => none
+
+/-- Is this a legal declaration?  Each creature attacks one thing, and every requirement that can be
+met is met.  No attacking restriction in the formalization concerns more than one creature, so
+requirements can be checked one creature at a time (508.1d). -/
+@[cr "508.1c" "508.1d" "701.15" "701.15a" "701.15b"]
+def Env.attackLegal (e : Env) (p : PlayerId) (as : List (ObjId × Defender)) : Bool :=
+  let ds := e.defenders p
+  let able := (e.visible .battlefield).filter (e.canAttack p)
+  (as.map (·.1)).Nodup && as.all (fun (o, d) => able.contains o && ds.contains d) &&
+  able.all fun o =>
+    let goaders := e.goaders o
+    let must := (e.chars o).quality .mustAttack || !goaders.isEmpty
+    match as.find? (·.1 == o) with
+    | none => !must || ds.isEmpty
+    | some (_, d) =>
+      -- a goaded creature attacks someone other than the goading player if able
+      let bad : Defender → Bool | .player q => goaders.contains q | .object _ => false
+      !bad d || ds.all bad
+
+/-- A declaration that is always legal: only the creatures that must attack do so. -/
+def Env.forcedAttack (e : Env) (p : PlayerId) : List (ObjId × Defender) :=
+  ((e.visible .battlefield).filter (e.canAttack p)).filterMap fun o =>
+    let goaders := e.goaders o
+    if (e.chars o).quality .mustAttack || !goaders.isEmpty then
+      let ds := e.defenders p
+      let good := ds.filter fun | .player q => !goaders.contains q | .object _ => true
+      ((good ++ ds).head?).map (o, ·)
+    else none
+
+/-- Ask until the declaration is legal; an illegal declaration is simply made again (734.1). -/
+@[cr "508.1" "734.1"]
+def askAttack (p : PlayerId) : Nat → M (List (ObjId × Defender))
+  | 0 => return (← get).env.forcedAttack p
+  | fuel + 1 => do
+    let e := (← get).env
+    let opts := ((e.visible .battlefield).filter (e.canAttack p)).flatMap fun o =>
+      (e.defenders p).map fun d => (Choice.attack o d, (o, d))
+    let as ← choose p .attackers opts 0 opts.length
+    if e.attackLegal p as then return as else askAttack p fuel
+
+/-- The active player declares attackers (508.1). -/
+@[cr "508.1" "508.1a" "508.1f" "508.1k" "508.1m" "702.20b" "703.4i" "508.6"]
+def declareAttackers : M Unit := do
+  let p := (← get).active
+  let as ← askAttack p 10
+  let e := (← get).env
+  let toTap := (as.map (·.1)).filter fun o => !(e.chars o).hasKeyword .vigilance
+  for o in toTap do modify fun g => g.modifyObj o fun ob => { ob with tapped := true }
+  modify fun g => { g with combat := {
+    attackers := as.map fun (o, d) => { obj := o, defender := d } } }
+  modify fun g => g.modifyPlayer p fun q =>
+    { q with stats.attackers := q.stats.attackers + as.length }
+  for (o, _) in as do modify fun g => g.modifyObj o fun ob =>
+    { ob with designations := if ob.designations.contains "attacked this turn" then ob.designations
+                              else ob.designations ++ ["attacked this turn"] }
+  if !as.isEmpty then notice e (.attacked p as :: toTap.map .tapped)
+
+/-! ## Declaring blockers -/
+
+/-- The player attacked by, or defending against, this attacker (508.5). -/
+@[cr "508.5" "508.5a" "310.9d"]
+def Env.defendingPlayer (e : Env) (d : Defender) : PlayerId :=
+  match d with
+  | .player p => p
+  | .object o => if (e.chars o).hasType .battle then ((e.g.obj o).chosenPlayer).getD (e.controller o)
+      else e.controller o
+
+@[cr "509.1a" "702.147a"]
+def Env.canBlockAtAll (e : Env) (p : PlayerId) (o : ObjId) : Bool :=
+  let c := e.chars o
+  let ob := e.g.obj o
+  c.isCreature && !c.hasType .battle && c.controller == p && !ob.phasedOut && !ob.tapped
+    && !c.quality .cantBlock
+
+/-- Can `b` block `a`?  This is where evasion abilities are formalized. -/
+@[cr "509.1b" "702.9b" "702.17b" "702.13b" "702.14c" "702.16f" "702.28b" "702.31b" "702.36b"
+     "702.118b" "702.147a"]
+def Env.canBlock (e : Env) (b a : ObjId) : Bool :=
+  let ca := e.chars a
+  let cb := e.chars b
+  let has (k : KeywordKind) := ca.hasKeyword k
+  let shares := ca.colors.any cb.colors.contains
+  let p := e.controller b
+  let lands := (e.visible .battlefield).filter fun o => (e.chars o).isLand && e.controller o == p
+  (!has .flying || cb.hasKeyword .flying || cb.hasKeyword .reach) &&
+  (has .shadow == cb.hasKeyword .shadow) &&
+  (!has .horsemanship || cb.hasKeyword .horsemanship) &&
+  (!has .fear || cb.hasType .artifact || cb.colors.contains .black) &&
+  (!has .intimidate || cb.hasType .artifact || shares) &&
+  (!has .skulk || (cb.power.getD 0) ≤ (ca.power.getD 0)) &&
+  !(ca.keywords.any fun k => k.kind == .landwalk && lands.any ((e.ofObj a).sat k.quality)) &&
+  !e.protectedFrom (.object a) b &&
+  ca.qualities.all fun (q, s) => match q with
+    | .cantBeBlocked => false
+    | .cantBeBlockedBy f => !(e.ofObj s).sat f b
+    | _ => true
+
+/-- How many creatures must block this attacker if any do. -/
+@[cr "702.111b" "509.1b"]
+def Env.minBlockers (e : Env) (a : ObjId) : Nat := if (e.chars a).hasKeyword .menace then 2 else 1
+
+/-- How many attackers this creature may block. -/
+@[cr "509.1a" "509.1b"]
+def Env.blockCapacity (e : Env) (b : ObjId) : Nat :=
+  (e.chars b).qualities.foldl (fun n (q, _) => match q with | .blocksAdditional k => n + k | _ => n) 1
+
+/-- The most "must be blocked if able" requirements that can be met at once: try giving each such
+attacker its minimum number of blockers from those still free. -/
+@[cr "509.1c"]
+def Env.mostRequirements (e : Env) : List ObjId → List ObjId → Nat
+  | [], _ => 0
+  | a :: rest, free =>
+    let skip := e.mostRequirements rest free
+    let able := free.filter (e.canBlock · a)
+    if e.minBlockers a == 1 then
+      able.foldl (fun n b => max n (1 + e.mostRequirements rest (free.filter (· != b)))) skip
+    else
+      able.foldl (init := skip) fun n b => (able.filter (b < ·)).foldl (init := n) fun n c =>
+        max n (1 + e.mostRequirements rest (free.filter fun x => x != b && x != c))
+
+/-- Is this a legal declaration of blockers by `p`? -/
+@[cr "509.1a" "509.1b" "509.1c" "702.111b"]
+def Env.blocksLegal (e : Env) (p : PlayerId) (bs : List (ObjId × ObjId)) : Bool :=
+  let mine := e.g.combat.attackers.filter fun a => e.defendingPlayer a.defender == p
+  let blockersOf (a : ObjId) := (bs.filter (·.2 == a)).map (·.1)
+  let used := (bs.map (·.1)).eraseDups
+  let free := (e.visible .battlefield).filter (e.canBlockAtAll p)
+  let required := (mine.map (·.obj)).filter fun a => (e.chars a).quality .mustBeBlocked
+  bs.Nodup &&
+  bs.all (fun (b, a) => free.contains b && mine.any (·.obj == a) && e.canBlock b a) &&
+  used.all (fun b => (bs.filter (·.1 == b)).length ≤ e.blockCapacity b) &&
+  mine.all (fun a => let n := (blockersOf a.obj).length; n == 0 || n ≥ e.minBlockers a.obj) &&
+  (required.isEmpty ||
+    (required.filter fun a => !(blockersOf a).isEmpty).length ≥ e.mostRequirements required free)
+
+/-- Block as many required attackers as possible, one after another. -/
+def Env.forcedBlocks (e : Env) (p : PlayerId) : List (ObjId × ObjId) :=
+  let free := (e.visible .battlefield).filter (e.canBlockAtAll p)
+  let required := ((e.g.combat.attackers.filter fun a => e.defendingPlayer a.defender == p).map
+    (·.obj)).filter fun a => (e.chars a).quality .mustBeBlocked
+  (required.foldl (init := (([] : List (ObjId × ObjId)), free)) fun (bs, free) a =>
+    let pick := (free.filter (e.canBlock · a)).take (e.minBlockers a)
+    if pick.length < e.minBlockers a then (bs, free)
+    else (bs ++ pick.map (·, a), free.filter (!pick.contains ·))).1
+
+@[cr "509.1" "734.1"]
+def askBlocks (p : PlayerId) : Nat → M (List (ObjId × ObjId))
+  | 0 => return (← get).env.forcedBlocks p
+  | fuel + 1 => do
+    let e := (← get).env
+    let mine := e.g.combat.attackers.filter fun a => e.defendingPlayer a.defender == p
+    let opts := ((e.visible .battlefield).filter (e.canBlockAtAll p)).flatMap fun b =>
+      (mine.filter fun a => e.canBlock b a.obj).map fun a => (Choice.block b a.obj, (b, a.obj))
+    let bs ← choose p .blockers opts 0 opts.length
+    if e.blocksLegal p bs then return bs else askBlocks p fuel
+
+/-- Each defending player declares blockers (509.1, 802.4). -/
+@[cr "509.1" "509.1g" "509.1h" "509.1i" "509.2a" "703.4j" "802.4" "802.4a"]
+def declareBlockers : M Unit := do
+  let g ← get
+  let mut all : List (ObjId × ObjId) := []
+  for p in g.apnap do
+    if p != g.active && g.combat.attackers.any fun a => g.env.defendingPlayer a.defender == p then
+      all := all ++ (← askBlocks p 10)
+  let blocks := all
+  let e := (← get).env
+  modify fun g => { g with combat.attackers := g.combat.attackers.map fun a =>
+    let bs := (blocks.filter (·.2 == a.obj)).map (·.1)
+    { a with blockers := bs, blocked := !bs.isEmpty } }
+  let facts := ((← get).combat.attackers).map fun a =>
+    if a.blocked then Fact.blocked a.obj a.blockers else .unblocked a.obj a.defender
+  notice e facts
+
+/-! ## Combat damage -/
+
+/-- Divide damage among creatures as the player likes; the last one gets what is left. -/
+@[cr "510.1c" "510.1d"]
+def splitDamage (who : PlayerId) (src : ObjId) (n : Nat) : List ObjId → M (List Damage)
+  | [] => return []
+  | [o] => return [{ src, to := .object o, n, combat := true }]
+  | o :: os => do
+    let k ← number who (.damageAssignment src (some (.object o))) 0 n
+    return { src, to := .object o, n := k, combat := true } :: (← splitDamage who src (n - k) os)
+
+/-- What an attacking creature is attacking right now, if it's still there (506.4c). -/
+@[cr "506.4c" "510.1b"]
+def Env.defenderTarget (e : Env) (d : Defender) : Option Target :=
+  match d with
+  | .player p => if (e.g.player p).lost then none else some (.player p)
+  | .object o =>
+    let c := e.chars o
+    if (e.g.obj o).live && !(e.g.obj o).phasedOut && (c.hasType .planeswalker || c.hasType .battle) then
+      some (.object o) else none
+
+/-- How one attacking creature assigns its combat damage (510.1b, 510.1c, 702.19). -/
+@[cr "510.1a" "510.1b" "510.1c" "702.19b" "702.19d" "702.19f" "702.2c"]
+def assignAttacker (e : Env) (a : Attacker) : M (List Damage) := do
+  let c := e.chars a.obj
+  let who := e.controller a.obj
+  let pow := (c.power.getD 0).toNat
+  if pow == 0 then return []
+  let target := e.defenderTarget a.defender
+  let hit (n : Nat) : List Damage := match target with
+    | some t => if n == 0 then [] else [{ src := a.obj, to := t, n, combat := true }]
+    | none => []
+  if !a.blocked then return hit pow
+  let trample := c.hasKeyword .trample
+  match a.blockers with
+  | [] => return if trample then hit pow else []
+  | bs =>
+    let lethal := bs.map fun b => (b, e.lethal b (c.hasKeyword .deathtouch))
+    let needed := lethal.foldl (fun n x => n + x.2) 0
+    let over ← if trample && target.isSome && pow > needed then
+        number who (.damageAssignment a.obj target) 0 (pow - needed) else pure 0
+    if over == 0 then splitDamage who a.obj pow bs
+    else
+      -- damage can reach the defender only once every blocker has been assigned lethal damage
+      let extra ← splitDamage who a.obj (pow - needed - over) bs
+      return hit over ++ (lethal.zip extra).map fun ((b, l), d) =>
+        { src := a.obj, to := .object b, n := l + d.n, combat := true }
+
+@[cr "510.1a" "510.1d"]
+def assignBlocker (e : Env) (b : ObjId) : M (List Damage) := do
+  let pow := ((e.chars b).power.getD 0).toNat
+  if pow == 0 then return []
+  splitDamage (e.controller b) b pow
+    ((e.g.combat.attackers.filter (·.blockers.contains b)).map (·.obj))
+
+/-- The combat damage step (510).  If any creature in combat has first strike or double strike and no
+damage has been dealt yet, this becomes the first of two steps (510.4). -/
+@[cr "510.1" "510.1e" "510.2" "510.4" "702.4b" "702.4c" "702.4d" "702.7b" "702.7c" "703.4k" "703.4m"]
+def combatDamage : M Unit := do
+  let g ← get
+  let e := g.env
+  let blockers := (g.combat.attackers.flatMap (·.blockers)).eraseDups
+  let inCombat := g.combat.attackers.map (·.obj) ++ blockers
+  let quick (o : ObjId) := (e.chars o).hasKeyword .firstStrike || (e.chars o).hasKeyword .doubleStrike
+  let first := g.step == .firstStrikeDamage
+  let strikes (o : ObjId) : Bool :=
+    if first then quick o
+    else !g.combat.struckFirst.contains o || (e.chars o).hasKeyword .doubleStrike
+  let mut ds : List Damage := []
+  for a in g.combat.attackers do
+    if strikes a.obj then ds := ds ++ (← assignAttacker e a)
+  for b in blockers do
+    if strikes b then ds := ds ++ (← assignBlocker e b)
+  if first then modify fun g => { g with combat.struckFirst := inCombat.filter quick }
+  let _ ← dealDamage ds
+
+/-- Must the coming combat damage step be split in two? -/
+@[cr "510.4" "702.4b" "702.7b"]
+def Env.needsFirstStrikeStep (e : Env) : Bool :=
+  let blockers := e.g.combat.attackers.flatMap (·.blockers)
+  (e.g.combat.attackers.map (·.obj) ++ blockers).any fun o =>
+    (e.chars o).hasKeyword .firstStrike || (e.chars o).hasKeyword .doubleStrike
+
+end MTG

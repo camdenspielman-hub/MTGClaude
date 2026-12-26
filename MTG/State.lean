@@ -196,8 +196,9 @@ structure Obj where
 inductive LastingKind where
   | modify (objs : List ObjId) (mods : List Mod)
   | player (ps : List PlayerId) (q : PlayerQuality)
-  | replacement (objs : List ObjId) (r : Replacement)
-  | trigger (t : Trigger) (b : Body)
+  /-- a shield given to certain objects, or (`none`) a rule for everything -/
+  | replacement (objs : Option (List ObjId)) (r : Replacement)
+  | trigger (t : Trigger) (b : Body) (once : Bool)
   | permission (objs : List ObjId) (p : Permission)
   /-- end the exile of these objects when the source leaves the battlefield (610.3) -/
   | returnWhenLeaves (objs : List ObjId)
@@ -388,7 +389,7 @@ structure Game where
   typesPlayed : List (ObjId × CardType) := []
   outcome : Option Outcome := none
   format : Format := {}
-  /-- a player's turn is ending early (724.1) -/
+  /-- a player's turn is ending early (725.1) -/
   endingTurn : Bool := false
   deriving Inhabited
 

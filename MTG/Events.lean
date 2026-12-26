@@ -117,7 +117,7 @@ def Trigger.matches (before after : Env) (t : Trigger) (fact : Fact) : List Even
     if (after.players w).contains p then [{ player := some p, object := some o }] else []
   | .chapter ns, .countersPut o .lore old n =>
     if o == after.c.source then
-      (ns.filter fun i => old < i && i ≤ old + n).map fun i => { object := some o, amount := i }
+      (ns.filter fun i => old < i && i ≤ old + n).map fun i => { object := some o, amount := (i : Nat) }
     else []
   | _, _ => []
 
@@ -150,7 +150,8 @@ def notice (before : Env) (facts : List Fact) : M Unit := do
         if e.cond t.whenever && e.cond t.cond && t.perTurn.all (used < ·) then
           set { g with
             uses := if t.perTurn.isSome then setCount g.uses a.key (used + 1) else g.uses
-            pending := g.pending ++ [{ body := t.body, ctx := c', condition := t.cond, key := a.key }] }
+            pending := g.pending ++
+              [{ body := t.body, ctx := c', condition := t.cond, key := a.key : Pending }] }
   for (a, c, t) in after.triggers do
     for part in t.event.parts do
       if !part.looksBack then try1 a c t part
@@ -159,16 +160,16 @@ def notice (before : Env) (facts : List Fact) : M Unit := do
       if part.looksBack then try1 a c t part
   -- delayed triggered abilities
   for l in g.lasting do
-    if let .trigger t body := l.kind then
+    if let .trigger t body once := l.kind then
       let hits := t.parts.flatMap fun part => facts.flatMap fun f =>
         part.matches (before.withCtx l.ctx) (after.withCtx l.ctx) f
-      let once := l.ctx.timesResolved == 1
       let hits := if once then hits.take 1 else hits
       for ev in hits do
         -- the event only replaces what the ability already remembers if it has something to say
         let ctx := if t matches .begins .. then l.ctx else { l.ctx with event := ev }
         modify fun g => { g with
-          pending := g.pending ++ [{ body, ctx, key := { obj := l.ctx.source, index := 100000 + l.id } }] }
+          pending := g.pending ++
+            [{ body, ctx, key := { obj := l.ctx.source, index := 100000 + l.id } : Pending }] }
       if once && !hits.isEmpty then
         modify fun g => { g with lasting := g.lasting.filter (·.id != l.id) }
 
@@ -189,7 +190,7 @@ def Env.waiting (e : Env) : List Waiting :=
     | .replacement r => some { id := (a.key.obj + 1, a.key.granter, a.key.index), c, r }
     | _ => none
   let fromLasting := e.g.lasting.filterMap fun l => match l.kind with
-    | .replacement objs r => some { id := (0, 0, l.id), c := l.ctx, objs := some objs, r }
+    | .replacement objs r => some { id := (0, 0, l.id), c := l.ctx, objs, r }
     | _ => none
   fromStatics ++ fromLasting
 
@@ -333,15 +334,17 @@ def Env.canAttach (e : Env) (a : ObjId) (t : Target) : Bool :=
         | _ => false)
 
 def Env.attachable (e : Env) (a : ObjId) : List Target :=
-  ((e.visible .battlefield).map .object ++ e.g.livingPlayers.map .player).filter (e.canAttach a)
+  ((e.visible .battlefield).map Target.object ++ e.g.livingPlayers.map Target.player).filter
+    (e.canAttach a)
 
 def Target.choice : Target → Choice
   | .object o => .object o
   | .player p => .player p
 
-/-- Counters a permanent enters with because of its own type: loyalty and defense. -/
-@[cr "306.5b" "310.4b"]
+/-- Counters a permanent enters with because of its own type: loyalty, defense and lore. -/
+@[cr "306.5b" "310.4b" "715.3a"]
 def intrinsicCounters (c : Chars) : List (CounterKind × Nat) :=
+  (if c.hasSubtype (.enchantment .saga) && !c.hasKeyword .readAhead then [(.lore, 1)] else []) ++
   (match c.loyalty with | some n => if c.hasType .planeswalker then [(.loyalty, n)] else [] | none => [])
   ++ (match c.defense with | some n => if c.hasType .battle then [(.defense, n)] else [] | none => [])
 
@@ -507,6 +510,9 @@ def moveAllAux : Nat → List Move → M (List (Option ObjId))
         set g'
         facts := facts ++ [.moved m.obj id ob.zone m.dest]
         result := result ++ [some id]
+        -- entering with counters counts as having them put on it (122.6)
+        if m.dest == .battlefield then
+          facts := facts ++ m.counters.map fun (k, n) => .countersPut id k 0 n
         if m.shuffle then owners := owners ++ [ob.owner]
         if m.cause == .sacrifice then
           facts := facts ++ [.sacrificed (e₀.controller m.obj) m.obj id]
@@ -515,7 +521,6 @@ def moveAllAux : Nat → List Move → M (List (Option ObjId))
           facts := facts ++ [.createdToken ob.owner id]
       else result := result ++ [none]
     for p in owners.eraseDups do shuffleLibrary p
-    -- lore counters: a Saga gets one as it enters (715.3a)
     notice e₀ facts
     match depth with
     | 0 => return result
@@ -700,7 +705,7 @@ def Env.lethal (e : Env) (o : ObjId) (deathtouch : Bool) : Nat :=
 /-- Deal damage simultaneously.  Returns the total amount dealt and the total excess damage. -/
 @[cr "120.2" "120.3" "120.3a" "120.3b" "120.3c" "120.3d" "120.3e" "120.3f" "120.3g" "120.3h"
      "120.4a" "120.4c" "120.5" "120.6" "120.8" "120.10" "702.2b" "702.2e" "702.15b" "702.15e"
-     "702.80a" "702.90b" "702.90c" "702.164c" "903.10a"]
+     "702.80a" "702.90b" "702.90c" "702.164c" "903.10a" "122.1c" "726.2"]
 def dealDamage (ds : List Damage) : M (Nat × Nat) := do
   let e := (← get).env
   let g := e.g
@@ -711,7 +716,13 @@ def dealDamage (ds : List Damage) : M (Nat × Nat) := do
         ((e.chars o).isCreature || (e.chars o).hasType .planeswalker || (e.chars o).hasType .battle)
   let ds ← ds.mapM fun d => if e.protectedFrom d.to d.src then pure { d with n := 0 }
     else replaceDamage e 32 [] d
-  let ds := ds.filter (·.n > 0)
+  let mut shielded : List ObjId := []
+  for d in ds do
+    if let .object o := d.to then
+      if d.n > 0 && ((← get).obj o).counter .shield > 0 then
+        if !shielded.contains o then shielded := shielded ++ [o]
+  for o in shielded do let _ ← removeCounters o .shield 1
+  let ds := ds.filter fun d => d.n > 0 && !shielded.any fun o => d.to == .object o
   let mut facts : List Fact := []
   let mut excess := 0
   let mut minus : List (ObjId × Nat) := []
@@ -750,6 +761,11 @@ def dealDamage (ds : List Damage) : M (Nat × Nat) := do
   for d in ds do
     if (e.chars d.src).hasKeyword .lifelink then
       let _ ← gainLife (e.controller d.src) d.n
+    -- whoever controls a creature that deals combat damage to the monarch becomes the monarch
+    if d.combat && (e.chars d.src).isCreature && g.monarch.any (d.to == .player ·) then
+      modify fun g => { g with pending := g.pending ++ [{
+        body := Body.of (.becomeMonarch .you), key := { obj := g.objs.size }
+        ctx := { you := e.controller d.src, source := g.objs.size } }] }
   return (ds.foldl (fun n d => n + d.n) 0, excess)
 
 /-! ## Tapping, attaching, transforming -/
@@ -805,21 +821,22 @@ def removeFromCombat (o : ObjId) : M Unit :=
 
 /-! ## Leaving the battlefield in various ways -/
 
-/-- Destroy permanents (701.8), unless something saves them.  Returns those really destroyed, as they
-last existed. -/
-@[cr "701.8" "701.8a" "701.8b" "701.19" "701.19a" "701.19b" "701.19c" "702.12b" "122.1c" "702.89a"
+/-- Of permanents that would be destroyed, those that nothing saves.  Shield counters only help
+against effects, not against lethal damage (122.1c). -/
+@[cr "701.8a" "701.8b" "701.8c" "701.19" "701.19a" "701.19b" "701.19c" "702.12b" "122.1c" "702.89a"
      "614.8"]
-def destroyObjs (os : List ObjId) (noRegen : Bool := false) : M (List ObjId) := do
+def doomed (os : List ObjId) (noRegen : Bool := false) (byEffect : Bool := true) :
+    M (List ObjId) := do
   let e := (← get).env
   let os := os.filter fun o => (e.g.obj o).live && (e.g.obj o).zone == .battlefield
     && !(e.chars o).hasKeyword .indestructible
-  let mut doomed : List ObjId := []
+  let mut out : List ObjId := []
   for o in os do
     let ob := (← get).obj o
     let umbra := (e.visible .battlefield).find? fun a =>
       (e.g.obj a).attachedTo == some (.object o) && (e.g.obj a).live &&
         (e.abilities a).any fun i => i.ability matches .static (.replacement .umbra) ..
-    if ob.counter .shield > 0 then let _ ← removeCounters o .shield 1
+    if byEffect && ob.counter .shield > 0 then let _ ← removeCounters o .shield 1
     else if ob.regenerationShields > 0 && !noRegen && !(e.chars o).quality .cantBeRegenerated then
       modify fun g => g.modifyObj o fun ob => { ob with
         regenerationShields := ob.regenerationShields - 1, damage := 0, deathtouched := false }
@@ -827,10 +844,16 @@ def destroyObjs (os : List ObjId) (noRegen : Bool := false) : M (List ObjId) := 
       removeFromCombat o
     else if let some a := umbra then
       modify fun g => g.modifyObj o fun ob => { ob with damage := 0, deathtouched := false }
-      doomed := doomed ++ [a]
-    else doomed := doomed ++ [o]
-  let _ ← moveAll (doomed.map fun o => { obj := o, dest := .graveyard, cause := .destroy })
-  return doomed
+      out := out ++ [a]
+    else out := out ++ [o]
+  return out.eraseDups
+
+/-- Destroy permanents (701.8).  Returns those really destroyed, as they last existed. -/
+@[cr "701.8" "701.8a"]
+def destroyObjs (os : List ObjId) (noRegen : Bool := false) : M (List ObjId) := do
+  let os ← doomed os noRegen
+  let _ ← moveAll (os.map fun o => { obj := o, dest := .graveyard, cause := .destroy })
+  return os
 
 @[cr "701.21" "701.21a"]
 def sacrificeObjs (p : PlayerId) (os : List ObjId) : M (List ObjId) := do
@@ -863,48 +886,46 @@ def mill (p : PlayerId) (n : Nat) : M (List ObjId) := do
 
 /-- Draw one card (121.1), or do something else instead. -/
 @[cr "121.1" "121.2" "121.4" "121.6" "121.6b" "702.52a" "704.5b" "614.11"]
-def drawOne (p : PlayerId) : Nat → M (List ObjId)
-  | 0 => return []
-  | fuel + 1 => do
-    let e₀ := (← get).env
-    let g := e₀.g
-    if (g.player p).lost || e₀.playerHas p .cantDraw then return []
-    let dredges := (g.player p).graveyard.filterMap fun o =>
-      ((e₀.chars o).keywords.find? fun k => k.kind == .dredge
-        && k.n ≤ (g.player p).library.length).map fun k => (Choice.object o, (o, k.n))
-    if let some (o, n) := (← choose p .orderReplacements dredges 0 1).head? then
-      let _ ← mill p n
-      let _ ← moveAll [{ obj := o, dest := .hand }]
-      return []
-    match (g.player p).library with
-    | [] =>
-      set (g.modifyPlayer p fun q => { q with drewFromEmpty := true })
-      return []
-    | o :: _ =>
-      let extra := e₀.waiting.filterMap fun w => match w.r with
-        | .draw who c => if ((e₀.withCtx w.c).players who).contains p then some c else none
-        | _ => none
-      let total := extra.foldl (fun n c => c.apply n) 1
-      let r ← moveAll [{ obj := o, dest := .hand, cause := .draw }]
-      modify fun g => g.modifyPlayer p fun q => { q with stats.cardsDrawn := q.stats.cardsDrawn + 1 }
-      let new := (r.head?.join).getD o
-      notice e₀ [.drew p new]
-      -- the additional cards of "draw that many plus one" aren't increased again (614.5)
-      let mut all := [new]
-      for _ in List.range (total - 1) do
-        if let some o := ((← get).player p).library.head? then
-          let e₁ := (← get).env
-          let r ← moveAll [{ obj := o, dest := .hand, cause := .draw }]
-          modify fun g => g.modifyPlayer p fun q =>
-            { q with stats.cardsDrawn := q.stats.cardsDrawn + 1 }
-          notice e₁ [.drew p ((r.head?.join).getD o)]
-          all := all ++ [(r.head?.join).getD o]
-      return all
+def drawOne (p : PlayerId) : M (List ObjId) := do
+  let e₀ := (← get).env
+  let g := e₀.g
+  if (g.player p).lost || e₀.playerHas p .cantDraw then return []
+  let dredges := (g.player p).graveyard.filterMap fun o =>
+    ((e₀.chars o).keywords.find? fun k => k.kind == .dredge
+      && k.n ≤ (g.player p).library.length).map fun k => (Choice.object o, (o, k.n))
+  if let some (o, n) := (← choose p .orderReplacements dredges 0 1).head? then
+    let _ ← mill p n
+    let _ ← moveAll [{ obj := o, dest := .hand }]
+    return []
+  match (g.player p).library with
+  | [] =>
+    set (g.modifyPlayer p fun q => { q with drewFromEmpty := true })
+    return []
+  | o :: _ =>
+    let extra := e₀.waiting.filterMap fun w => match w.r with
+      | .draw who c => if ((e₀.withCtx w.c).players who).contains p then some c else none
+      | _ => none
+    let total := extra.foldl (fun n c => c.apply n) 1
+    let r ← moveAll [{ obj := o, dest := .hand, cause := .draw }]
+    modify fun g => g.modifyPlayer p fun q => { q with stats.cardsDrawn := q.stats.cardsDrawn + 1 }
+    let new := (r.head?.join).getD o
+    notice e₀ [.drew p new]
+    -- the additional cards of "draw that many plus one" aren't increased again (614.5)
+    let mut all := [new]
+    for _ in List.range (total - 1) do
+      if let some o := ((← get).player p).library.head? then
+        let e₁ := (← get).env
+        let r ← moveAll [{ obj := o, dest := .hand, cause := .draw }]
+        modify fun g => g.modifyPlayer p fun q =>
+          { q with stats.cardsDrawn := q.stats.cardsDrawn + 1 }
+        notice e₁ [.drew p ((r.head?.join).getD o)]
+        all := all ++ [(r.head?.join).getD o]
+    return all
 
 @[cr "121.2" "121.2a" "121.2b"]
 def draw (p : PlayerId) (n : Nat) : M (List ObjId) := do
   let mut all := []
-  for _ in List.range n do all := all ++ (← drawOne p 1)
+  for _ in List.range n do all := all ++ (← drawOne p)
   return all
 
 /-! ## Creating tokens -/

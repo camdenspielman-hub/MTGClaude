@@ -338,11 +338,18 @@ def runLayer (g : Game) (ly : Layer) : Nat → List (Nat × Nat × Nat) → Laye
         runLayer g ly fuel (e.id :: done) { v := e.applyIn g ly s.v, started }
 
 /-- Counters change characteristics in layers 6 and 7c. -/
-@[cr "122.1a" "122.1b" "613.4c" "613.1f"]
+@[cr "122.1a" "122.1b" "122.1j" "613.4c" "613.1f"]
 def applyCounters (g : Game) (ly : Layer) (v : View) : View :=
   g.battlefield.foldl (init := v) fun v o =>
     let cs := (g.obj o).counters
     if cs.isEmpty then v else
+    let hone := (g.obj o).counter .hone
+    -- hone counters on an Equipment help the creature it's attached to (122.1j)
+    let v := match ly, (g.obj o).attachedTo with
+      | .ptModify, some (.object a) => match hone, v.map[a]? with
+        | 0, _ | _, none => v
+        | n, some c => { map := v.map.insert a { c with power := c.power.map (· + (n : Int)) } }
+      | _, _ => v
     match v.map[o]? with
     | none => v
     | some c =>

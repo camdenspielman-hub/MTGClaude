@@ -675,6 +675,8 @@ inductive Effect where
   | playerGets (w : Who) (q : PlayerQuality) (d : Duration)
   /-- a replacement or prevention effect protecting or following these objects -/
   | shield (s : Sel) (r : Replacement) (d : Duration)
+  /-- a replacement or prevention effect not tied to particular objects -/
+  | replace (r : Replacement) (d : Duration)
   /-- a delayed triggered ability (603.7); it triggers once unless it says "whenever" -/
   | delayed (t : Trigger) (b : Body) (once : Bool := true) (d : Duration := .forever)
   /-- "when you do": a reflexive triggered ability (603.12) -/
