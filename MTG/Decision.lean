@@ -80,7 +80,9 @@ inductive Choice where
 inductive Prompt where
   | priority
   | manaAbility (remaining : ManaCost)
-  | payWith (s : ManaSymbol)
+  /-- how to pay for this symbol; when it's a symbol that can be paid in several ways, `others` is the rest of
+  the cost, as far as it's settled -/
+  | payWith (s : ManaSymbol) (others : ManaCost := [])
   | payLifeFor (s : ManaSymbol)
   | target (source : ObjId) (slot : Nat)
   | divide (source : ObjId) (among : Target)

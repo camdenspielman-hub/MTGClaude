@@ -21,6 +21,7 @@ structure Setup where
   theirs : List String := []
   theirHand : List String := []
   theirYard : List String := []
+  theirLibrary : List String := []
   /-- leave out the basic lands -/
   noLands : Bool := false
 
@@ -31,7 +32,8 @@ def p (name : String) (u : Setup) (script : List Say) (checks : Result → List 
     start := fun _ => fix (position [
       { field := u.field.map c ++ lands, hand := u.hand.map c, library := u.library.map c
         graveyard := u.yard.map c, life := u.life },
-      { field := u.theirs.map c ++ lands, hand := u.theirHand.map c, graveyard := u.theirYard.map c }]) }
+      { field := u.theirs.map c ++ lands, hand := u.theirHand.map c, graveyard := u.theirYard.map c
+        library := u.theirLibrary.map c }]) }
 
 def tappedLands (r : Result) (p : PlayerId := 0) : Nat :=
   let e := r.game.env

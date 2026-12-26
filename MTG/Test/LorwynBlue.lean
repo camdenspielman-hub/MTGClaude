@@ -18,7 +18,7 @@ def lorwynBlue : List Test := [
   p "Aquitect's Defenses, later" { field := ["Bear Cub"], hand := ["Aquitect's Defenses"] } [.cast "Aquitect's Defenses", .pick ["Bear Cub"], .wait .endStep, .wait .upkeep]
     fun r => [r.pt "Bear Cub" == some (3, 4), !r.has "Bear Cub" .hexproof],
   p "Blossombind" { hand := ["Blossombind"], theirs := ["Serra Angel"] } [.cast "Blossombind", .pick ["Serra Angel"], .wait .endStep, .wait .draw] fun r => [r.tapped "Serra Angel"],
-  p "Blossombind stops counters" { field := ["Bear Cub"], hand := ["Blossombind", "Druid of the Cowl", "Fake Your Own Death"], yard := ["Evershrike's Gift"] }
+  p "Blossombind stops counters" { field := ["Bear Cub"], hand := ["Blossombind"], yard := ["Evershrike's Gift"] }
     [.cast "Blossombind", .pick ["Bear Cub"], .resolve, .use "Evershrike's Gift"] fun r => [r.pt "Bear Cub" == some (2, 2), r.tapped "Bear Cub"],
   p "Champions of the Shoal" { field := ["Adept Watershaper"], hand := ["Champions of the Shoal"], theirs := ["Serra Angel"] }
     [.cast "Champions of the Shoal", .pick ["Adept Watershaper"], .pick ["Serra Angel"]]

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Compare the ported cards with an official card list.
+"""Compare the ported cards of a set with an official card list.
 
 usage: python3 -I scripts/check_cards.py path/to/FDN.json   (the MTGJSON file for the set)
 
-Checks names, mana value, colors, card types, subtypes, power, toughness, loyalty, keywords, and that
+The set code comes from the file.  Checks names, mana value, colors, card types, subtypes, power, toughness, loyalty, keywords, and that
 the numbers written in each card's rules text also occur in its Lean definition.  The last check is
 a heuristic: it prints differences to look at, and exceptions that have been looked at are listed
 below.
@@ -12,14 +12,15 @@ import json, re, subprocess, sys
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
-data = json.load(open(sys.argv[1]))["data"]["cards"]
+data = json.load(open(sys.argv[1]))["data"]
 official = {}
-for c in data:
-    official.setdefault(c["name"], c)
+for c in data["cards"]:
+    # a reversible card is another printing with the same card on both sides
+    if c["layout"] != "reversible_card": official.setdefault(c.get("faceName", c["name"]), c)
 
 norm = lambda s: re.sub(r"[^a-z]", "", s.lower())
 ours = {}
-for line in subprocess.run([root / ".lake/build/bin/mtg", "cards"], capture_output=True, text=True,
+for line in subprocess.run([root / ".lake/build/bin/mtg", "cards", data["code"]], capture_output=True, text=True,
                            check=True).stdout.splitlines():
     n, name, cost, words, p, t, l, kinds, count, colors = line.split("\t")
     ours[name] = dict(n=n, cost=cost, words=sorted(norm(w) for w in words.split(",") if w), p=p, t=t,
@@ -36,9 +37,11 @@ for name in sorted(official.keys() - ours.keys()): bad(name, "missing", name, No
 for name in sorted(ours.keys() - official.keys()): bad(name, "unknown card", None, name)
 
 COLOR = dict(W="white", U="blue", B="black", R="red", G="green")
-source = "\n".join(p.read_text() for p in sorted((root / "MTG/Cards/FDN").glob("*.lean")))
+# reprints are defined in the files of an earlier set
+source = "\n".join(p.read_text() for p in sorted((root / "MTG/Cards").glob("*/*.lean")))
 defs = {}
-for m in re.finditer(r'^defcard \d+ "([^"]*)" (.*?)(?=^defcard|^/--|^def |^end )', source, re.S | re.M):
+for m in re.finditer(r'^(?:defcard \d+|  back) "([^"]*)" (.*?)(?=^defcard|^  back|^reprint|^/--|^def |^end )',
+                     source, re.S | re.M):
     defs[m[1]] = m[2]
 
 WORDS = dict(two=2, three=3, four=4, five=5, six=6, seven=7, eight=8, nine=9, ten=10, thirteen=13)
@@ -53,9 +56,9 @@ def text_numbers(text):
 
 # Ability words have no rules meaning (207.2c), and keyword actions aren't keyword abilities (701).
 skipped = {"equip", "enchant", "landfall", "raid", "threshold", "morbid", "ferocious", "formidable",
-           "alliance", "scry", "surveil", "mill", "fight"}
+           "alliance", "scry", "surveil", "mill", "fight", "vivid", "blight"}
 # Shorthand that stands for a number.
-SHORT = {"threshold": 7, "bigCreature": 4}
+SHORT = {"threshold": 7, "bigCreature": 4, "castsBig": 4, "eclipsed": 4, "shockland": 2}
 # "one, two, or three target creatures" is written as a range from 1 to 3.
 EXPECTED = {("Biogenic Upgrade", 2)}
 for name in sorted(official.keys() & ours.keys()):
@@ -73,11 +76,13 @@ for name in sorted(official.keys() & ours.keys()):
     text = a.get("text", "")
     # keyword abilities printed on lines of their own
     kws = []
+    # typecycling is cycling with a filter (702.29e)
+    plain_kind = lambda k: "cycling" if k.endswith("cycling") else k
     plain = re.sub(r"\([^)]*\)", "", text)
     for para in plain.split("\n"):
         for part in re.split(r", (?!where)", para):
             k = norm(re.split(r" from |—| \{| for | \d|^enchant ", part.strip())[0])
-            if k in {norm(x) for x in a.get("keywords", [])}: kws.append(k)
+            if k in {norm(x) for x in a.get("keywords", [])}: kws.append(plain_kind(k))
     if sorted(k for k in kws if k not in skipped) != sorted(k for k in b["kinds"] if k not in skipped):
         bad(name, "keywords", sorted(kws), b["kinds"])
     mine = defs.get(name, "")
@@ -89,8 +94,11 @@ for name in sorted(official.keys() & ours.keys()):
     costs = {x for x in re.findall(r"(?:\{[^}]*\})+", re.sub(r"\([^)]*\)", "", text))} 
     for c in costs:
         c2 = re.sub(r"\{T\}", "", c)
+        # "if {W}{W} was spent to cast it"
+        spent = re.fullmatch(r"\{([WUBRG])\}\{\1\}", c)
+        if spent and f"if {c} was spent" in text and f"etbPaidWith .{COLOR[spent[1]]}" in mine: continue
         if c2 and c2 not in mine and not re.search(r"Add " + re.escape(c), text) \
-                and not re.search(r"(or|add) " + re.escape(c), text) \
+                and not re.search(r"(or|add|Add X|or X) " + re.escape(c), text) \
                 and not re.search(r"costs? " + re.escape(c) + " less", text): bad(name, "cost not in definition", c2, None)
 
 print(f"{len(ours)} cards compared, {problems} differences")

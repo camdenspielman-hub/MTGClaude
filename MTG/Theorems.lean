@@ -307,19 +307,68 @@ theorem Game.newObj_old (g : Game) (mk b) (o : ObjId) (h : o < g.objs.size) :
     (g.newObj mk b).1.obj o = g.obj o := by
   simp [Game.newObj, Game.obj, Array.getElem?_push, Nat.ne_of_lt h]
 
+/-- Handing cards over to the permanent that a spell became changes nothing but who exiled them. -/
+theorem Game.relink_obj (g : Game) (os : List ObjId) (a b o : ObjId) :
+    ∃ e, (g.relink os a b).obj o = { g.obj o with exiledBy := e } := by
+  induction os generalizing g with
+  | nil => exact ⟨_, rfl⟩
+  | cons x os ih =>
+    obtain ⟨e, he⟩ := ih (g.modifyObj x fun y => if y.exiledBy == some a then { y with exiledBy := some b } else y)
+    refine ⟨e, ?_⟩
+    rw [Game.relink, List.foldl_cons, ← Game.relink, he]
+    simp only [Game.modifyObj, Game.obj, Array.getElem?_modify]
+    split
+    · cases g.objs[o]? with
+      | none => rfl
+      | some y => simp only [Option.map_some, Option.getD_some]; cases y.exiledBy == some a <;> rfl
+    · rfl
+
+theorem Game.relink_fields (g : Game) (os : List ObjId) (a b o : ObjId) :
+    let x := (g.relink os a b).obj o
+    let y := g.obj o
+    x.damage = y.damage ∧ x.tapped = y.tapped ∧ x.counters = y.counters ∧ x.attachedTo = y.attachedTo
+      ∧ x.zone = y.zone ∧ x.card = y.card ∧ x.owner = y.owner ∧ x.movedTo = y.movedTo := by
+  obtain ⟨e, he⟩ := g.relink_obj os a b o
+  simp [he]
+
+theorem Game.relink_size (g : Game) (os : List ObjId) (a b : ObjId) :
+    (g.relink os a b).objs.size = g.objs.size := by
+  induction os generalizing g with
+  | nil => rfl
+  | cons x os ih => rw [Game.relink, List.foldl_cons, ← Game.relink, ih]; simp [Game.modifyObj]
+
 /-- 400.7: an object that changes zones becomes a new object, with a number never used before. -/
 @[cr "400.7"]
 theorem Game.move_new_object (g : Game) (v : View) (m : Move) (h : m.obj < g.objs.size) :
     (g.move v m).2 = g.objs.size ∧ (g.move v m).2 ≠ m.obj := by
   have : (g.move v m).2 = g.objs.size := by
-    simp only [Game.move, Game.newObj, Game.removeFromZone_objs]
+    simp only [Game.move, Game.newPlace, Game.newObj, Game.removeFromZone_objs]
   exact ⟨this, this ▸ Nat.ne_of_gt h⟩
 
 /-- Moving never destroys the record of an object: the number of objects only grows. -/
 theorem Game.move_size (g : Game) (v : View) (m : Move) :
     (g.move v m).1.objs.size = g.objs.size + 1 := by
   cases h₁ : m.exiledBy <;> cases h₂ : m.attacking <;>
-    simp [Game.move, h₁, h₂, Game.newObj, Game.modifyObj, Game.modifyPlayer, apply_ite Game.objs]
+    simp [Game.move, Game.relink_size, Game.newPlace, h₁, h₂, Game.newObj, Game.modifyObj, Game.modifyPlayer, apply_ite Game.objs]
+
+theorem Game.newPlace_no_memory (g : Game) (v : View) (m : Move) (h : m.obj < g.objs.size)
+    (hx : m.exiledBy.all (· < g.objs.size)) :
+    let new := (g.newPlace v m).1.obj (g.newPlace v m).2
+    new.damage = 0 ∧ new.tapped = m.tapped ∧ new.counters = m.counters ∧ new.attachedTo = m.attachTo
+      ∧ new.zone = m.dest ∧ new.card = (g.obj m.obj).card ∧ new.owner = (g.obj m.obj).owner
+      ∧ new.movedTo = none := by
+  have hne : m.obj ≠ g.objs.size := Nat.ne_of_lt h
+  cases h₁ : m.exiledBy with
+  | none =>
+    cases h₂ : m.attacking <;>
+    simp [Game.newPlace, h₁, h₂, Game.newObj, Game.modifyObj, Game.modifyPlayer, apply_ite Game.objs,
+      Game.obj, Array.getElem_modify, Array.getElem_push, hne]
+  | some x =>
+    have hx' : x ≠ g.objs.size := by
+      rw [h₁] at hx; simp at hx; exact Nat.ne_of_lt hx
+    cases h₂ : m.attacking <;>
+    simp [Game.newPlace, h₁, h₂, Game.newObj, Game.modifyObj, Game.modifyPlayer, apply_ite Game.objs,
+      Game.obj, Array.getElem_modify, Array.getElem_push, hne, hx']
 
 /-- 400.7: the new object has no memory of the old one.  It enters its zone undamaged, untapped and
 without counters or attachments, except for what the effect that moved it says. -/
@@ -330,33 +379,26 @@ theorem Game.move_no_memory (g : Game) (v : View) (m : Move) (h : m.obj < g.objs
     new.damage = 0 ∧ new.tapped = m.tapped ∧ new.counters = m.counters ∧ new.attachedTo = m.attachTo
       ∧ new.zone = m.dest ∧ new.card = (g.obj m.obj).card ∧ new.owner = (g.obj m.obj).owner
       ∧ new.movedTo = none := by
-  have hne : m.obj ≠ g.objs.size := Nat.ne_of_lt h
+  simpa [Game.move, Game.relink_fields] using g.newPlace_no_memory v m h hx
+
+theorem Game.newPlace_leaves_trace (g : Game) (v : View) (m : Move) (h : m.obj < g.objs.size) :
+    ((g.newPlace v m).1.obj m.obj).movedTo = some (g.newPlace v m).2 := by
   cases h₁ : m.exiledBy with
   | none =>
     cases h₂ : m.attacking <;>
-    simp [Game.move, h₁, h₂, Game.newObj, Game.modifyObj, Game.modifyPlayer, apply_ite Game.objs,
-      Game.obj, Array.getElem_modify, Array.getElem_push, hne]
+    simp [Game.newPlace, h₁, h₂, Game.newObj, Game.modifyObj, Game.modifyPlayer, apply_ite Game.objs,
+      Game.obj, Array.getElem?_modify, Array.getElem?_push, Nat.ne_of_lt h, h]
   | some x =>
-    have hx' : x ≠ g.objs.size := by
-      rw [h₁] at hx; simp at hx; exact Nat.ne_of_lt hx
+    by_cases hx : x = m.obj <;>
     cases h₂ : m.attacking <;>
-    simp [Game.move, h₁, h₂, Game.newObj, Game.modifyObj, Game.modifyPlayer, apply_ite Game.objs,
-      Game.obj, Array.getElem_modify, Array.getElem_push, hne, hx']
+    simp [Game.newPlace, h₁, h₂, Game.newObj, Game.modifyObj, Game.modifyPlayer, apply_ite Game.objs,
+      Game.obj, Array.getElem?_modify, Array.getElem?_push, Nat.ne_of_lt h, h, hx]
 
 /-- 400.7, 603.10: the old object remembers where it went and what it last looked like. -/
 @[cr "400.7" "603.10"]
 theorem Game.move_leaves_trace (g : Game) (v : View) (m : Move) (h : m.obj < g.objs.size) :
     ((g.move v m).1.obj m.obj).movedTo = some (g.move v m).2 := by
-  cases h₁ : m.exiledBy with
-  | none =>
-    cases h₂ : m.attacking <;>
-    simp [Game.move, h₁, h₂, Game.newObj, Game.modifyObj, Game.modifyPlayer, apply_ite Game.objs,
-      Game.obj, Array.getElem?_modify, Array.getElem?_push, Nat.ne_of_lt h, h]
-  | some x =>
-    by_cases hx : x = m.obj <;>
-    cases h₂ : m.attacking <;>
-    simp [Game.move, h₁, h₂, Game.newObj, Game.modifyObj, Game.modifyPlayer, apply_ite Game.objs,
-      Game.obj, Array.getElem?_modify, Array.getElem?_push, Nat.ne_of_lt h, h, hx]
+  simpa [Game.move, Game.relink_fields] using g.newPlace_leaves_trace v m h
 
 end Objects
 

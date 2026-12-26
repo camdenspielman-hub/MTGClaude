@@ -439,11 +439,16 @@ structure Move where
   by_ : Option PlayerId := none
   deriving Inhabited
 
-/-- Carry out a zone change: the object leaves its zone and a new object with no memory of it appears
+/-- Hand the cards that a spell exiled over to the permanent it became. -/
+def Game.relink (g : Game) (os : List ObjId) (spell permanent : ObjId) : Game :=
+  os.foldl (init := g) fun g o => g.modifyObj o fun x =>
+    if x.exiledBy == some spell then { x with exiledBy := some permanent } else x
+
+/-- The first part of a zone change: the object leaves its zone and a new object with no memory of it appears
 in the destination (400.7), except for what rules 400.7a–d let it keep. -/
 @[cr "400.3" "400.7" "400.7a" "400.7d" "110.2" "110.2a" "110.5b" "111.7" "302.6" "506.4" "707.10f"
      "903.3" "709.5d" "712.10" "712.11" "708.9"]
-def Game.move (g : Game) (v : View) (m : Move) : Game × ObjId :=
+def Game.newPlace (g : Game) (v : View) (m : Move) : Game × ObjId :=
   let old := g.obj m.obj
   let chars := (v.map[m.obj]?).getD old.baseChars
   let resolving := old.zone == .stack && m.dest == .battlefield
@@ -482,9 +487,6 @@ def Game.move (g : Game) (v : View) (m : Move) : Game × ObjId :=
           { l with kind := .modify (objs.map fun o => if o == m.obj then id else o) mods }
         | _ => l }
     else g
-  let g := if resolving then old.linked.foldl (init := g) fun g o => g.modifyObj o fun x =>
-      if x.exiledBy == some m.obj then { x with exiledBy := some id } else x
-    else g
   let g := match m.exiledBy with
     | some s => g.modifyObj s fun o => { o with linked := o.linked ++ [id] }
     | none => g
@@ -508,11 +510,18 @@ def Game.move (g : Game) (v : View) (m : Move) : Game × ObjId :=
   let g := if m.dest == .graveyard && chars.isPermanentCard && old.kind == .card then
       g.modifyPlayer old.owner fun p => { p with stats.descended := p.stats.descended + 1 }
     else g
-  let g := match m.attacking with
+  let g : Game := match m.attacking with
     | some d => { g with
         combat.attackers := g.combat.attackers ++ [{ obj := id, defender := d }] }
     | none => g
   (g, id)
+
+/-- Carry out a zone change.  What was exiled by a spell counts as exiled by the permanent it became. -/
+@[cr "607.2q"]
+def Game.move (g : Game) (v : View) (m : Move) : Game × ObjId :=
+  let old := g.obj m.obj
+  let r := g.newPlace v m
+  (r.1.relink (if old.zone == .stack && m.dest == .battlefield then old.linked else []) m.obj r.2, r.2)
 
 /-- What an Aura, Equipment or Fortification may be attached to (303.4, 301.5, 301.6), including
 protection (702.16c, 702.16d). -/

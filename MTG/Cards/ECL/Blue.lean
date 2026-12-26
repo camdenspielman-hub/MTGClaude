@@ -72,7 +72,7 @@ defcard 66 "Rimekin Recluse" "{2}{U}" "Creature — Elemental Wizard" 3/2 [
 reprint 67 "Run Away Together"
 defcard 68 "Shinestriker" "{4}{U}{U}" "Creature — Elemental" 3/3 [.flying, etb (.draw .you vivid)]
 defcard 69 "Silvergill Mentor" "{1}{U}" "Creature — Merfolk Wizard" 2/1 [
-  alsoPay (.either (.behold (.tribe .merfolk)) (.mana (mana! "{2}"))), etb (make 1 merfolk11)]
+  beholdOr .merfolk (mana! "{2}"), etb (make 1 merfolk11)]
 defcard 70 "Silvergill Peddler" "{2}{U}" "Creature — Merfolk Citizen" 2/3 [whenever (.taps .self) loot]
 defcard 71 "Spell Snare" "{U}" "Instant" [spell (.counterSpell T) [tgtSpell (.stat .manaValue .eq 2)]]
 defcard 72 "Stratosoarer" "{4}{U}" "Creature — Elemental" 3/5 [.flying,
@@ -109,7 +109,7 @@ defcard 82 "Wanderwine Distracter" "{3}{U}" "Creature — Merfolk Wizard" 4/3 [
 defcard 83 "Wanderwine Farewell" "{5}{U}{U}" "Kindred Sorcery — Merfolk" [convoke,
   spell (.toHand T >> .whenC (youControl (.tribe .merfolk)) (make .thatMuch merfolk11))
     [tgt .nonland 1 2]]
-defcard 84 "Wild Unraveling" "{U}{U}" "Instant" [alsoPay (.either (.blight 2) (.mana (mana! "{1}"))),
+defcard 84 "Wild Unraveling" "{U}{U}" "Instant" [blightOr 2 (mana! "{1}"),
   spell (.counterSpell T) [tgtSpell]]
 
 end MTG.Cards.ECL

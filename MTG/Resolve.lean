@@ -1855,7 +1855,7 @@ def endOfTurnFates : List (String × Effect) := [
     .mayPlay (.ref .self) { zone := .exile, cond := ~~~(.isA .selfCard .arrivedThisTurn) } .forever)]
 
 /-- Resolve the top object of the stack (608). -/
-@[cr "110.2b" "400.7b" "603.7g" "607.2c" "607.2q" "608.1" "608.2" "608.2a" "608.2b" "701.27g" "608.2m" "608.2n" "608.3" "608.3a" "608.3b" "608.3d" "608.3e"
+@[cr "110.2b" "400.7b" "603.7g" "607.2c" "608.1" "608.2" "608.2a" "608.2b" "701.27g" "608.2m" "608.2n" "608.3" "608.3a" "608.3b" "608.3d" "608.3e"
      "608.3f" "608.3g" "303.4a" "405.5" "603.4" "307.1" "304.1" "302.1" "301.1" "303.1" "306.1"
      "310.1" "702.103e" "702.131a" "702.190b" "702.140b"]
 def resolveTop : M Unit := do
@@ -1909,11 +1909,7 @@ def resolveTop : M Unit := do
                            tapped := sneak, attacking, by_ := some who }]
         -- dash, blitz and warp: something happens to it at the beginning of the next end step
         if let [some new] := r then
-          modify fun g =>
-            let g := g.rename o new
-            -- cards exiled to pay for the spell were exiled with the permanent (607.2q)
-            { g with objs := g.exile.foldl (init := g.objs) fun a x => a.modify x fun ob =>
-                if ob.exiledBy == some o then { ob with exiledBy := some new } else ob }
+          modify (·.rename o new)
           -- abilities that static abilities gave to the spell stay with the permanent (400.7b)
           for (_, sc, s) in e.g.statics e.v do
             if let .modifyIn .stack f ms := s then

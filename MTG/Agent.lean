@@ -32,8 +32,7 @@ def possibleMana (e : Env) : Effect → List (List ManaType)
     | .eachColorAmong s =>
       let os := e.select s
       [(Color.all.filter fun k => os.any fun o => (e.chars o).colors.contains k).map ManaType.color]
-    -- which type that is depends on what the permanent is tapped for
-    | .typeProduced => []
+    | .typeProduced => e.c.event.mana.eraseDups.map ([·])
     | .symbols ss => ss.foldl (init := [[]]) fun all s =>
       let ways : List (List ManaType) := match s with
         | .colored c | .phyrexian c => [[.color c]]
@@ -44,10 +43,11 @@ def possibleMana (e : Env) : Effect → List (List ManaType)
         | .colorlessHybrid c => [[.color c], [.colorless]]
         | _ => [[]]
       all.flatMap fun l => ways.map (l ++ ·)
-  | .seq a b => match possibleMana e a with
-    | [] => possibleMana e b
-    | l => l
+  | .seq a b => match possibleMana e a, possibleMana e b with
+    | [], l | l, [] => l
+    | l, m => l.flatMap fun x => m.map (x ++ ·)
   | .ite c a b => if e.cond c then possibleMana e a else possibleMana e b
+  | .as _ a => possibleMana e a
   | _ => []
 
 def riderOf : Effect → ManaRider
@@ -73,8 +73,9 @@ def sources (e : Env) (p : PlayerId) (pu : Purpose) : List Source :=
       if (ew.players ws).contains p && ew.sat f o then ch.apply n else n
     if factors.isEmpty then ms else (List.range n).map fun i => ms[i % ms.length]?.getD .colorless
   (e.activatable p true).flatMap fun (i, a) =>
-    let bonus := if !a.cost.contains .tap then [] else extras.flatMap fun (ec, f, eff) =>
-      if ec.sat f i.key.obj then (possibleMana ec eff).headD [] else []
+    let bonus (made : List ManaType) := if !a.cost.contains .tap then [] else extras.flatMap fun (ec, f, eff) =>
+      let event : EventInfo := { object := some i.key.obj, player := some p, mana := made }
+      if ec.sat f i.key.obj then (possibleMana (ec.withCtx { ec.c with event }) eff).headD [] else []
     let ea := e.ofObj i.key.obj i.granter
     let effect := (a.body.modes.head?.map (·.effect)).getD .skip
     let price := a.cost.foldl (fun n c => match c with
@@ -85,7 +86,8 @@ def sources (e : Env) (p : PlayerId) (pu : Purpose) : List Source :=
     let ok := e.mayUse pu { type := .colorless, source := some i.key.obj, rider := riderOf effect }
     if price ≥ 100 || !ok then [] else
     (possibleMana ea effect).map fun mana =>
-      { key := i.key, mana := (if a.cost.contains .tap then more i.key.obj mana else mana) ++ bonus, price }
+      let made := if a.cost.contains .tap then more i.key.obj mana else mana
+      { key := i.key, mana := made ++ bonus made, price }
 
 /-- Find sources that, together with the pool, pay for the symbols.  Symbols that few sources can pay
 come first; `budget` bounds the search.  Sources with other uses are saved: those that cost more, make
@@ -143,11 +145,27 @@ def canProduce (e : Env) (p : PlayerId) (pu : Purpose) (s : ManaSymbol) : Bool :
   ((e.g.player p).mana.any fun u => e.mayUse pu u && u.pays false s) ||
     (sources e p pu).any fun x => x.mana.any fun m => ({ type := m } : ManaUnit).pays false s
 
+/-- The plain symbols that can stand for a symbol, the most natural one first. -/
+def forms : ManaSymbol → List ManaSymbol
+  | .hybrid a b => [.colored a, .colored b]
+  | .monoHybrid n c => [.colored c, .generic n]
+  | .colorlessHybrid c => [.colored c, .colorless]
+  | .phyrexian c => [.colored c, .generic 0]
+  | .hybridPhyrexian a b => [.colored a, .colored b, .generic 0]
+  | s => [s]
+
+/-- A plain form of the cost that the player can pay, if there is one among the first few. -/
+def payableForm (e : Env) (p : PlayerId) (pu : Purpose) (m : ManaCost) : Option ManaCost :=
+  let ways := m.foldr (init := [[]]) fun s acc => ((forms s).flatMap fun f => acc.map (f :: ·)).take 64
+  ways.find? fun w => (planMana e p w pu).isSome
+
 /-- The cheapest concrete form of a cost given what the player's mana sources make: another color for
 a hybrid symbol, or nothing for a Phyrexian symbol that has to be paid with life. -/
 def roughCostFor (e : Env) (p : PlayerId) (pu : Purpose) (m : ManaCost) : ManaCost :=
   let can (c : Color) : Bool := canProduce e p pu (.colored c)
-  roughCost <| m.map fun
+  if (m.filter fun s => (forms s).length > 1).length > 1 then
+    if let some w := payableForm e p pu m then w else roughCost m
+  else roughCost <| m.map fun
     | .hybrid a b => .colored (if can a then a else b)
     | .monoHybrid n c => if can c then .colored c else .generic n
     | .colorlessHybrid c => if can c then .colored c else .colorless
@@ -213,13 +231,20 @@ def payAnswer (g : Game) (q : Query) : Option (List Nat) :=
         let _ := src
         some [want.headD 0]
     else none
-  | .choose who (.payWith _) opts _ _ =>
-    -- the first kind of mana that can be had, or else life or generic mana
+  | .choose who (.payWith s others) opts _ _ =>
+    -- the first kind of mana that leaves the rest of the cost payable, or that can be had at all, or else life
+    -- or generic mana
+    let e := g.env
+    let pu := purposeNow g
     let can (c : Choice) : Bool := match c with
-      | .color c => canProduce g.env who (purposeNow g) (.colored c)
-      | .mana _ => canProduce g.env who (purposeNow g) .colorless
+      | .color c => canProduce e who pu (.colored c)
+      | .mana _ => canProduce e who pu .colorless
       | _ => true
-    some [(opts.findIdx? can).getD 0]
+    let fits (i : Nat) : Bool := match (forms s)[i]? with
+      | some f => (payableForm e who pu (f :: others)).isSome
+      | none => false
+    let good := if opts.length > 1 && (forms s).length == opts.length then (List.range opts.length).find? fits else none
+    some [good.getD ((opts.findIdx? can).getD 0)]
   | _ => none
 
 /-! ## A scripted agent for tests -/
@@ -429,7 +454,7 @@ def Script.agent : Prog.Agent Game Script := fun g q st =>
   let (l, st) := Script.core g q st
   let st := match q with
     | .choose who why .. =>
-      if why matches .priority | .concede | .manaAbility _ | .payWith _ | .attackers | .blockers then st
+      if why matches .priority | .concede | .manaAbility _ | .payWith .. | .attackers | .blockers then st
       else { st with asked := st.asked ++ [who] }
     | .number who .. => { st with asked := st.asked ++ [who] }
     | _ => st

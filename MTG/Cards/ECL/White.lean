@@ -61,7 +61,7 @@ defcard 20 "Kinbinding" "{3}{W}{W}" "Enchantment" [
   teamGets .mine (.creaturesEntered .you false) (.creaturesEntered .you false),
   atYour .beginCombat (make 1 kithkin11)]
 defcard 21 "Kinsbaile Aspirant" "{W}" "Creature — Kithkin Citizen" 2/1 [
-  alsoPay (.either (.behold (.tribe .kithkin)) (.mana (mana! "{2}"))),
+  beholdOr .kithkin (mana! "{2}"),
   whenever (.enters (.mine &&& .other)) (pump me 1 1)]
 defcard 22 "Kinscaer Sentry" "{1}{W}" "Creature — Kithkin Soldier" 2/2 [.firstStrike, .lifelink,
   attacks (.chooseObjects .you .hand (.creature &&& .owned &&& .mvLE (countField (.mine &&& .attacking))) 0 1 >>

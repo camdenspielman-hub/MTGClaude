@@ -199,8 +199,8 @@ rule	class	declarations or note
 109.4g	out	schemes, planes, vanguards and conspiracies
 109.5	cited	MTG.Ref MTG.Who MTG.Ctx MTG.Env.refs MTG.Env.players MTG.ctxFor
 110.1	impl	permanents are the objects on the battlefield, with characteristics computed by `Game.view`
-110.2	cited	MTG.Game.move
-110.2a	cited	MTG.Game.move
+110.2	cited	MTG.Game.newPlace
+110.2a	cited	MTG.Game.newPlace
 110.2b	cited	MTG.resolveTop
 110.3	impl	permanents are the objects on the battlefield, with characteristics computed by `Game.view`
 110.4	cited	MTG.CardType.isPermanent
@@ -209,7 +209,7 @@ rule	class	declarations or note
 110.4c	impl	permanents are the objects on the battlefield, with characteristics computed by `Game.view`
 110.5	cited	MTG.Obj
 110.5a	cited	MTG.Obj.toCopy
-110.5b	cited	MTG.Obj MTG.Game.move
+110.5b	cited	MTG.Obj MTG.Game.newPlace
 110.5c	impl	status is kept in `Obj`, outside the characteristics, until something changes it
 110.5d	cited	MTG.Env.visible
 111.1	cited	MTG.ObjKind MTG.createTokens
@@ -218,7 +218,7 @@ rule	class	declarations or note
 111.4	cited	MTG.createTokens
 111.5	cited	MTG.createTokens
 111.6	impl	tokens are ordinary objects of kind `token`
-111.7	cited	MTG.Game.move MTG.checkSBA
+111.7	cited	MTG.Game.newPlace MTG.checkSBA
 111.8	cited	MTG.moveAllAux
 111.9	impl	tokens are ordinary objects of kind `token`
 111.10	cited	MTG.Token.treasure
@@ -652,7 +652,7 @@ rule	class	declarations or note
 302.4b	impl	power and toughness are hidden while something isn't a creature (`runLayers`)
 302.4c	impl	power and toughness are hidden while something isn't a creature (`runLayers`)
 302.5	impl	`Env.canAttack` and `Env.canBlockAtAll` ask for a creature
-302.6	cited	MTG.Game.move MTG.Env.canUseTapSymbol MTG.Env.canAttack MTG.noteChanges MTG.nextTurn MTG.summoning_sickness
+302.6	cited	MTG.Game.newPlace MTG.Env.canUseTapSymbol MTG.Env.canAttack MTG.noteChanges MTG.nextTurn MTG.summoning_sickness
 302.7	impl	damage is marked, or removes loyalty or defense
 303.1	cited	MTG.resolveTop
 303.2	impl	`resolveTop` puts permanent spells onto the battlefield under their controller's control
@@ -791,17 +791,17 @@ rule	class	declarations or note
 315.7	out	planes, phenomena, vanguards, schemes and conspiracies
 400.1	cited	MTG.ZoneKind MTG.Game.zone
 400.2	cited	MTG.ZoneKind.isPublic MTG.Obj.visibleTo MTG.Game.asSeenBy MTG.Game.asSeenBy_card
-400.3	cited	MTG.Game.move
+400.3	cited	MTG.Game.newPlace
 400.4	cited	MTG.moveAllAux
 400.4a	cited	MTG.moveAllAux
 400.4b	out	nontraditional cards, stickers and the sideboard
 400.5	impl	zones are ordered lists
 400.6	cited	MTG.Move MTG.replaceMove MTG.moveAllAux
-400.7	cited	MTG.Obj MTG.Env.chars MTG.Env.follow MTG.Game.move MTG.Game.move_new_object MTG.Game.move_no_memory MTG.Game.move_leaves_trace
-400.7a	cited	MTG.Game.move
+400.7	cited	MTG.Obj MTG.Env.chars MTG.Env.follow MTG.Game.newPlace MTG.Game.move_new_object MTG.Game.move_no_memory MTG.Game.move_leaves_trace
+400.7a	cited	MTG.Game.newPlace
 400.7b	cited	MTG.resolveTop
 400.7c	cited	MTG.Game.rename
-400.7d	cited	MTG.CastInfo MTG.ctxFor MTG.Game.move
+400.7d	cited	MTG.CastInfo MTG.ctxFor MTG.Game.newPlace
 400.7e	cited	MTG.Env.follow
 400.7f	cited	MTG.Env.refs
 400.7g	impl	how something was cast or played stays with it (`CastInfo`)
@@ -915,7 +915,7 @@ rule	class	declarations or note
 506.3e	cited	MTG.startBlocking
 506.3f	cited	MTG.moveAllAux MTG.startBlocking
 506.3g	cited	MTG.startBlocking
-506.4	cited	MTG.Attacker MTG.Game.move MTG.removeFromCombat MTG.phaseOutObjs MTG.Env.stillPrey MTG.noteChanges
+506.4	cited	MTG.Attacker MTG.Game.newPlace MTG.removeFromCombat MTG.phaseOutObjs MTG.Env.stillPrey MTG.noteChanges
 506.4a	cited	MTG.removeFromCombat
 506.4b	impl	being tapped later changes nothing about an attack
 506.4c	cited	MTG.Env.defenderTarget
@@ -1157,7 +1157,7 @@ rule	class	declarations or note
 607.2m	cited	MTG.chooseAs
 607.2n	cited	MTG.setupStage
 607.2p	cited	MTG.setupStage
-607.2q	cited	MTG.resolveTop
+607.2q	cited	MTG.Game.move
 607.3	impl	linked abilities share the lists of their object (`Obj.linked`, `chosenColor`, `CastInfo.tags`)
 607.4	impl	linked abilities share the lists of their object (`Obj.linked`, `chosenColor`, `CastInfo.tags`)
 607.5	cited	MTG.Env.sat
@@ -2558,7 +2558,7 @@ rule	class	declarations or note
 707.10c	cited	MTG.rechooseTargets MTG.copyOnStack
 707.10d	cited	MTG.Env.couldTarget MTG.copyAimedAt
 707.10e	cited	MTG.Env.couldTarget MTG.copyAimedAt
-707.10f	cited	MTG.Game.move
+707.10f	cited	MTG.Game.newPlace
 707.10g	cited	MTG.copyOnStack
 707.11	info	names in text track the object
 707.12	cited	MTG.rechooseTargets MTG.offerCopy MTG.execWith
@@ -2575,7 +2575,7 @@ rule	class	declarations or note
 708.6	info	keeping face-down cards apart, and showing them
 708.7	cited	MTG.turnUp MTG.Env.faceUpCosts MTG.perform
 708.8	cited	MTG.turnUp MTG.perform
-708.9	cited	MTG.Game.move
+708.9	cited	MTG.Game.newPlace
 708.10	impl	`EnterHow.faceDown`; being face down comes after copy effects
 708.11	cited	MTG.turnedOver MTG.turnUp
 708.12	info	keeping face-down cards apart, and showing them
@@ -2594,7 +2594,7 @@ rule	class	declarations or note
 709.5a	cited	MTG.Face.room
 709.5b	info	both halves are part of the card
 709.5c	cited	MTG.Obj.printedFace
-709.5d	cited	MTG.Game.move
+709.5d	cited	MTG.Game.newPlace
 709.5e	cited	MTG.perform
 709.5f	cited	MTG.unlockHalf
 709.5g	cited	MTG.execWith
@@ -2642,8 +2642,8 @@ rule	class	declarations or note
 712.8c	cited	MTG.Env.canCast
 712.8d	impl	`Obj.back` says which face is up, and only `transformObjs` turns a card over
 712.9	cited	MTG.transformObjs
-712.10	cited	MTG.Game.move
-712.11	cited	MTG.Game.move
+712.10	cited	MTG.Game.newPlace
+712.11	cited	MTG.Game.newPlace
 712.11a	impl	`Obj.back` says which face is up, and only `transformObjs` turns a card over
 712.11b	cited	MTG.Obj.faceFor MTG.Env.permissions
 712.12	cited	MTG.playLand
@@ -3098,7 +3098,7 @@ rule	class	declarations or note
 902.7	out	Planechase, Vanguard, Archenemy and Conspiracy Draft
 903.1	info	what the variants are
 903.2	info	what the variants are
-903.3	cited	MTG.Game.move MTG.Game.start
+903.3	cited	MTG.Game.newPlace MTG.Game.start
 903.3a	out	building a Commander deck
 903.3b	cited	MTG.Game.commanderIn
 903.3c	cited	MTG.Game.commanderIn

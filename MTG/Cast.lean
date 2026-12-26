@@ -350,13 +350,13 @@ def canPay (anyType : Bool) : List ManaSymbol → List ManaUnit → Nat → Bool
       | none => false
 
 /-- Decide how to pay hybrid and Phyrexian symbols, and fill in X, before paying (601.2b). Returns the
-plain cost and the life to be paid. -/
+plain cost and the life to be paid.  `done` is what has been settled so far. -/
 @[cr "601.2b" "107.4e" "107.4f" "107.3a"]
-def settleSymbols (who : PlayerId) (x : Nat) : ManaCost → M (ManaCost × Nat)
+def settleSymbols (who : PlayerId) (x : Nat) (done : ManaCost) : ManaCost → M (ManaCost × Nat)
   | [] => return ([], 0)
   | s :: ss => do
     let pick (opts : List (Choice × ManaSymbol × Nat)) : M (ManaSymbol × Nat) :=
-      return (← chooseOne who (.payWith s) opts).getD (s, 0)
+      return (← chooseOne who (.payWith s (done ++ ss.map fun | .x => .generic x | s => s)) opts).getD (s, 0)
     let col (c : Color) : Choice × ManaSymbol × Nat := (.color c, .colored c, 0)
     let life : Choice × ManaSymbol × Nat := (.label "2 life", .generic 0, 2)
     let (s', l) ← match s with
@@ -367,7 +367,7 @@ def settleSymbols (who : PlayerId) (x : Nat) : ManaCost → M (ManaCost × Nat)
       | .phyrexian c => pick [col c, life]
       | .hybridPhyrexian a b => pick [col a, col b, life]
       | s => pure (s, 0)
-    let (rest, l') ← settleSymbols who x ss
+    let (rest, l') ← settleSymbols who x (done ++ [s']) ss
     return (s' :: rest, l + l')
 
 /-- How a mana ability is activated, and how instructions that follow from a replacement effect are carried
@@ -673,7 +673,7 @@ def proposeCosts (who : PlayerId) (c : Ctx) (costs : List Cost) : M (List Cost �
   for x in plain do
     match x with
     | .mana m =>
-      let (m, l) ← settleSymbols who c.cast.x m
+      let (m, l) ← settleSymbols who c.cast.x [] m
       out := out ++ [.mana m]
       life := life + l
     | x => out := out ++ [x]
@@ -696,7 +696,7 @@ def payAll (act : ManaActivator) (who : PlayerId) (c : Ctx) (costs : List Cost) 
       let os ← choose who (.costObjects c.source "waterbend") (opts.map fun o => (.object o, o)) 0 n
       let _ ← tapObjs os
       printed := .generic (n - os.length) :: printed
-  let (m, life) ← settleSymbols who c.cast.x printed
+  let (m, life) ← settleSymbols who c.cast.x [] printed
   let life := life + life₀
   let m := ManaCost.reduce (if more > 0 then .generic more :: m else m) less
   let m := m.reduceBy lessBy

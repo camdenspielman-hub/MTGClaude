@@ -18,7 +18,7 @@ def busy (card : Card) : Game :=
   let yard := [named "Bear Cub", named "Opt", named "Dragon Fodder", named "Diregraf Ghoul",
     named "Goldvein Pick"]
   let me : Side := { field := lands ++ [named "Bear Cub", named "Swab Goblin", named "Goldvein Pick"]
-                     hand := [card, named "Swamp", named "Bear Cub"], graveyard := yard
+                     hand := [card, named "Swamp", named "Bear Cub", named "Changeling Wayfinder"], graveyard := yard
                      library := [named "Forest", named "Bear Cub", named "Opt", named "Goldvein Pick"] }
   let you : Side := { field := lands ++ [named "Diregraf Ghoul", named "Serra Angel",
                         named "Goldvein Pick", named "Kaito, Cunning Infiltrator", named "Pacifism"]
@@ -44,22 +44,19 @@ def playOne (card : Card) : List String := Id.run do
   let g₀ := busy card
   let some it := (g₀.player 0).hand.head? | return ["no hand"]
   -- some spells need a spell to respond to, or an attacker
-  let counters := ["Refute", "Essence Scatter", "An Offer You Can't Refuse", "Cancel", "Flashfreeze",
-    "Negate", "Bolt Bend"]
-  let combat := ["Joust Through", "Elspeth's Smite"]
+  let counters := [("Refute", "Raging Redcap"), ("Essence Scatter", "Raging Redcap"), ("Cancel", "Raging Redcap"),
+    ("An Offer You Can't Refuse", "Stab"), ("Flashfreeze", "Raging Redcap"), ("Negate", "Stab"),
+    ("Bolt Bend", "Stab"), ("Spell Snare", "Bear Cub"), ("Wild Unraveling", "Raging Redcap")]
+  let combat := ["Joust Through", "Elspeth's Smite", "Protective Response"]
+  let bait := counters.lookup name
   let script : List (List Say) :=
     if isLand then [[.play name]]
-    else if counters.contains name then
-      let bait := if name == "Negate" || name == "An Offer You Can't Refuse" || name == "Bolt Bend"
-        then "Stab" else "Raging Redcap"
-      [[.wait .main1, .cast bait], [.cast name]]
+    else if let some b := bait then [[.wait .main1, .cast b], [.cast name]]
     else if combat.contains name then [[.attack ["Bear Cub"], .wait .declareAttackers, .cast name]]
     else [[.cast name]]
   -- for counterspells the other player holds the card
-  let g₀ := if counters.contains name then
-      let bait := if name == "Negate" || name == "An Offer You Can't Refuse" || name == "Bolt Bend"
-        then named "Stab" else named "Raging Redcap"
-      let g := busy bait
+  let g₀ := if let some b := bait then
+      let g := busy (named b)
       let g := (g.newObj fun id => { id, owner := 1, controller := 1, zone := .hand, card }).1
       g
     else g₀
@@ -79,7 +76,7 @@ def playOne (card : Card) : List String := Id.run do
     | (.error e, _) => return [s!"stopped: {reprStr e}"]
   if st.lines.any (!·.isEmpty) then return ["couldn't be played"]
   if g.outcome.isSome then return []
-  if counters.contains name then
+  if bait.isSome then
     return if (g.player 1).hand.any fun o => (g.obj o).card.name == name then ["still in hand"] else []
   let now := (g.obj it).movedTo
   if now.isNone then return ["still in hand"]
