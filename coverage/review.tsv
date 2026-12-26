@@ -84,7 +84,6 @@ gap	replacement effects that draw cards	121.7
 gap	cards drawn while a spell is being cast stay hidden	121.8
 partial	only miracle reveals a card as it's drawn	121.9
 impl	counters belong to the object, and a zone change makes a new one	122.2
-gap	"can't have more than N counters" and "when the Nth counter"	122.4 704.5r
 impl	last known counters are kept with the old object	122.9
 out	stickers	123.*
 
@@ -121,7 +120,6 @@ impl	`resolveTop` follows the instructions, then puts the card into the graveyar
 impl	`Env.canCast` without checking for a card	304.5
 impl	`Chars.supertypes`	305.8
 impl	loyalty is a number of counters on the battlefield and a printed number elsewhere	306.5 306.5a 306.5c 306.5d
-gap	"if a sorcery couldn't have been cast"	307.5a
 gap	bringing a dungeon into the game in another way	309.2d
 impl	defense is a number of counters on the battlefield and a printed number elsewhere	310.4 310.4a 310.4c
 impl	the protector is `Obj.chosenPlayer`	310.9 310.9a 310.9c 310.9e-g 310.12a
@@ -150,18 +148,15 @@ impl	`Effect.emblem`	408.2
 impl	`Duration.endOfCombat` and `Duration.endOfTurn`	500.5a 500.5b
 impl	`Game.tick` goes straight from one step to the next	500.12
 out	shared team turns, Archenemy and Attractions	502.2a 505.3 505.5 506.2b
-gap	"cast this only after …", "before …" or "during combat" as printed on old spells	503.2 506.8 506.8a-g
 impl	`Step.main1` and `Step.main2`	505.1a 505.1b 505.2 505.6a
 impl	a creature that starts attacking later has no blockers	506.3d
-gap	putting creatures onto the battlefield blocking, and battles that are creatures	506.3e-g 506.4e 509.4 509.4a 509.4b
 impl	being tapped later changes nothing about an attack	506.4b
 impl	`Trigger.attacksAlone` looks at the declaration	506.5
-gap	banding	508.1e 702.22a-m
 impl	`declareAttackers` announces attackers once, after the whole declaration	508.2a 508.2b
 impl	`Trigger.attacksUnblocked`	508.3f 509.3g
 impl	a creature put onto the battlefield attacking wasn't declared	508.4c 508.4d
 gap	conflicting statements about what a creature attacks	508.4e
-gap	choosing again what a creature attacks	508.7 508.7a-e
+gap	choosing again what a creature attacks	508.7d 508.7e
 impl	`Trigger.blocks` counts each blocking creature	509.3f
 impl	triggers wait until a player would get priority	510.3a
 impl	"at the beginning of" abilities trigger only as the step begins	513.2
@@ -262,12 +257,8 @@ impl	a keyword granted by an effect is a whole `Keyword`, with its number, cost 
 impl	having a keyword twice is no different when only its presence is checked (`Chars.hasKeyword`)	702.2f 702.3c 702.4e 702.7d 702.8b 702.9c 702.10d 702.11h 702.12c 702.13c 702.14e 702.15f 702.16m 702.17c 702.18b 702.19g 702.20c 702.26p 702.28c 702.31c 702.36c 702.51d 702.61c 702.66c 702.80d 702.88c 702.90f 702.111c 702.118c 702.126c 702.155c
 impl	every instance of a keyword expands to its own ability (`Keyword.expand`)	702.6d 702.23c 702.25b 702.38b 702.39b 702.40b 702.41b 702.43b 702.44d 702.45b 702.46b 702.54c 702.56b 702.58b 702.60b 702.63c 702.64c 702.67c 702.68b 702.69b 702.70b 702.78b 702.85c 702.86b 702.91b 702.100d 702.101b 702.105b 702.108b 702.112c 702.115b 702.116b 702.121b 702.123b 702.125c 702.130b 702.134b 702.135b 702.136b 702.149b 702.152b 702.153b 702.157b 702.175b 702.191b
 impl	damage looks at the source's characteristics, or its last known ones, wherever it is (`dealDamage`)	702.2d 702.15c 702.15d 702.80b 702.80c 702.90d 702.90e
-gap	equip planeswalker	702.6e
 impl	hexproof and protection are checked one quality at a time	702.11e-g 702.16g 702.16h 702.16i 702.16k
 impl	a landwalk ability of the blocker doesn't matter	702.14d
-gap	Auras that aren't removed by the protection they give	702.16n 702.16p
-gap	trample over planeswalkers	702.19c 702.19e
-gap	ward with X	702.21b
 impl	the bonus is computed as the ability resolves	702.23b
 impl	effects keep naming a phased-out permanent, but nothing sees it (`Env.visible`)	702.26e 702.26f 702.26j 702.26k 702.26m 702.26n
 impl	these abilities say in which zone they function, and exist in the others too	702.29b 702.53b 702.77b
@@ -277,12 +268,10 @@ out	stickers	702.33h
 impl	`Permission.faceDown`	702.37c 702.37d 702.168b 702.168c
 gap	X in the cost of turning a permanent face up	702.37f 702.168e
 impl	`CastInfo.manaSpent`	702.44b
-gap	sunburst that sets another number	702.44c
 impl	dredge needs enough cards in the library	702.52b
 impl	`Amount.thisTurn`	702.54b
 impl	time counters in exile, and a `Permission` when the last is gone	702.62b 702.62d
 impl	one `Replacement.damage` for each instance and source	702.64b
-gap	aura swap	702.65a 702.65b
 info	see 506.5	702.83b
 impl	evolve compares creatures only	702.100b 702.100c
 impl	`checkSBA` ends bestow for an Aura that isn't attached	702.103g
@@ -295,7 +284,6 @@ impl	`Obj.designations`	702.128b 702.171b
 impl	a player's designations are permanent and are seen by the next computation	702.131c 702.131d 702.195c
 impl	`Cond.paid` with the tag "escape", and `Cost.tapToReduce` while paying	702.138c 702.138d 702.180b
 info	how face-down cards are kept and shown	702.143e 702.143f
-gap	space sculptor	702.158a-e 704.5u
 impl	`Amount.thatMuch` of all toxic abilities	702.164b
 partial	backup grants the abilities printed on the card, not those it has when the ability is put on the stack	702.165d
 impl	`Obj.linked`	702.167c
@@ -306,7 +294,7 @@ impl	speed starts at 0	702.179b
 info	how turn-based and state-based actions work	703.1 703.1a 703.2 703.3 703.4 704.1a 704.6
 out	casual variants and Attractions	703.4e 703.4g 703.4h 704.6a 704.6b 704.6e 704.6f 706.7
 info	dice and result tables	706.1b 706.3b 707.1
-impl	`Effect.rollDie` gives the number to an effect, which may be a table of conditions	706.2 706.3 706.4
+impl	`Effect.rollDie` gives the number to an effect, which may be a table of conditions	706.3
 impl	a copy takes `Obj.toCopy` when it's made: the printed values, or those of an earlier copy effect	707.2a 707.2b 707.6 707.7 707.8 707.8a
 gap	copy effects of static abilities, a new choice of what to copy, and exceptions that depend on the copy	707.2c 707.4 707.9c 707.9e-g
 gap	copying a spell for everything it could target, or with a stated target	707.10d 707.10e
@@ -353,7 +341,6 @@ gap	leaving during your own turn, and effects that last until a departed player'
 out	ante and Planechase	800.4n 800.4p
 impl	only a game of two players skips the first draw	800.7
 impl	every opponent can be attacked, and blocks for themselves (`Env.defenders`, `declareBlockers`)	802.2 802.3 802.3a 802.4b 802.5
-gap	banding	802.3b
 out	limited range of influence, attack left or right, deploying creatures and shared team turns	801.* 803.* 804.* 805.*
 out	Grand Melee and team variants	807.* 808.* 809.* 810.* 811.*
 

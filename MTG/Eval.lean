@@ -265,7 +265,7 @@ def amount (e : Env) : Amount → Int
   | .ite c a b => if e.cond c then e.amount a else e.amount b
 
 /-- Whether a condition holds. -/
-@[cr "603.4" "608.2h" "702.33d" "706.5" "702.76a" "702.173a" "700.4"]
+@[cr "603.4" "307.5a" "503.2" "506.8" "506.8a" "506.8b" "506.8c" "506.8d" "506.8e" "506.8f" "506.8g" "608.2h" "702.33d" "706.5" "702.76a" "702.173a" "700.4"]
 def cond (e : Env) : Cond → Bool
   | .always => true
   | .not c => !e.cond c
@@ -288,6 +288,18 @@ def cond (e : Env) : Cond → Bool
   | .day => e.g.night == some false
   | .night => e.g.night == some true
   | .targetLegal i => !(e.c.targets.getD i []).isEmpty
+  | .castAtSorceryTime => e.c.cast.wasCast && e.c.cast.sorceryTime
+  | .combatTiming during before point =>
+    let h := e.g.history
+    -- the current combat phase, or else the first one of the turn (506.8c, 506.8d)
+    let first := h.dropWhile (!·.isCombat)
+    let phase := if during then (h.reverse.takeWhile (·.isCombat)).reverse else first.takeWhile (·.isCombat)
+    let later := !during && (!(first.dropWhile (·.isCombat)).isEmpty ||
+      first.isEmpty && h.any (· matches .main2 | .endStep | .cleanup))
+    (!during || e.g.step.isCombat) &&
+      if before then !later && !phase.any (·.rank ≥ point.rank)
+      else if point == .beginCombat then later else phase.any (·.rank == point.rank)
+  | .afterStep s => (e.g.history.dropWhile (· != s)).length ≥ 2
   | .beheld => e.c.cast.beheld
   | .rolledDoubles => e.c.rolls.length ≥ 2 && e.c.rolls.all fun r => some r.2 == e.c.rolls.head?.map (·.2)
   | .chosenWord w => (e.g.obj e.c.source).chosenWord == some w
@@ -306,7 +318,7 @@ def cond (e : Env) : Cond → Bool
         d.subtypes.contains (.creature .assassin))
 
 /-- Whether an object fits a description. -/
-@[cr "109.2" "115.9b" "701.27h" "506.6" "506.7" "700.10" "702.122c" "700.6" "700.9" "701.60b" "201.2b" "201.2c"]
+@[cr "109.2" "115.9b" "702.158e" "701.27h" "506.6" "506.7" "700.10" "702.122c" "700.6" "700.9" "701.60b" "201.2b" "201.2c"]
 def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
   match f with
   | .any => true
@@ -399,6 +411,8 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
   | .attackingAlone => e.g.combat.attackers.any fun a => a.obj == o && (a.defender matches .player _) &&
       e.g.combat.attackers.all fun b => b.obj == o || b.defender != a.defender
   | .hadToAttack => e.g.combat.attackers.any fun a => a.obj == o && a.forced
+  | .sameSector r => (e.refs r).any fun x => ["alpha sector", "beta sector", "gamma sector"].any fun s =>
+      (e.g.obj o).designations.contains s && (e.g.obj x).designations.contains s
   | .linkedTo r => (e.g.obj o).linkedTo.any (e.refs r).contains
   | .transformed => let ob := e.g.obj o
     ob.zone == .battlefield && ob.back && ob.card.layout == .transforming && !ob.faceDown &&

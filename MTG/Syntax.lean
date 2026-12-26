@@ -53,6 +53,12 @@ def Step.isCombat : Step → Bool
   | .endCombat => true
   | _ => false
 
+/-- The order of the points in a combat phase that old cards ask about (506.8). -/
+def Step.rank : Step → Nat
+  | .beginCombat => 1 | .declareAttackers => 2 | .declareBlockers => 3
+  | .firstStrikeDamage | .combatDamage => 4 | .endCombat => 5
+  | _ => 0
+
 /-- Kinds of counters. -/
 @[cr "122.1" "122.1a" "122.1b" "122.1c" "122.1d" "122.1e" "122.1f" "122.1g" "122.1h" "122.1i"
      "122.1j"]
@@ -269,6 +275,14 @@ inductive Cond where
   /-- "if you cast it" -/
   | wasCast
   | wasCastFromHand
+  /-- it was cast at a time when a sorcery could have been cast (307.5a) -/
+  | castAtSorceryTime
+  /-- "only [before/after] attackers are declared", and other points in the combat phase, perhaps "only
+  during combat" as well; `point` is the step that begins there, and the beginning of combat stands for
+  the combat phase as a whole (506.8) -/
+  | combatTiming (during before : Bool) (point : Step)
+  /-- after the first step of this kind this turn has ended (503.2) -/
+  | afterStep (s : Step)
   | youAttackedThisTurn
   | creatureDiedThisTurn
   /-- a named designation held by the source ("monstrous", "renowned", …) -/
@@ -368,6 +382,8 @@ inductive Filter where
   | hadToAttack
   /-- linked to one of these, as with "assimilated with this" (607, 701.72c) -/
   | linkedTo (r : Ref)
+  /-- in the same sector (702.158e) -/
+  | sameSector (r : Ref)
   /-- a double-faced permanent with its back face up (701.27h) -/
   | transformed
 
@@ -449,6 +465,8 @@ inductive Cost where
   | putCountersOnOne (k : CounterKind) (n : Nat) (f : Filter)
   /-- blight `n` (701.68) -/
   | blight (n : Nat)
+  /-- generic mana equal to an amount worked out as it's paid, as in "ward {X}, where X is …" -/
+  | generic (n : Amount)
   /-- this won't untap during your next untap step (701.43) -/
   | exertSelf
   /-- reveal a matching card from your hand or choose a matching permanent you control (701.4) -/
@@ -475,6 +493,8 @@ structure Keyword where
   quality : Filter := .any
   /-- for "enchant player" -/
   players : Option Who := none
+  /-- a number that isn't fixed, as in "modular—sunburst" (702.44c) -/
+  var : Option Amount := none
   deriving Repr, BEq, Inhabited
 
 /-! ## Targets -/
@@ -514,7 +534,10 @@ inductive Trigger where
   /-- a player attacks with at least `n` creatures matching `f` -/
   | playerAttacks (w : Who) (f : Filter) (n : Nat)
   | attacksAlone (f : Filter)
+  /-- once, however many creatures it blocks (509.3a) -/
   | blocks (f : Filter)
+  /-- once for each attacker matching `g` that it blocks (509.3b) -/
+  | blocksA (f g : Filter)
   | becomesBlocked (f : Filter)
   /-- once for each blocker matching `g` -/
   | becomesBlockedBy (f g : Filter)
@@ -870,6 +893,16 @@ inductive Effect where
   | tap (s : Sel)
   | untap (s : Sel)
   | attach (what : Ref) (to : Ref)
+  /-- … as though the object were a creature (702.6e) -/
+  | attachAnyway (what : Ref) (to : Ref)
+  /-- exchange this Aura with an Aura card in your hand (702.65) -/
+  | auraSwap
+  /-- creatures become blocked though nothing blocks them -/
+  | becomeBlocked (s : Sel)
+  /-- choose again what attacking creatures are attacking (508.7) -/
+  | reselectAttack (s : Sel)
+  /-- choose a sector; `it` becomes every creature in it (702.158d) -/
+  | chooseSector
   /-- pair two creatures you control (702.95) -/
   | pair (a b : Ref)
   | unattach (s : Sel)
@@ -1000,6 +1033,8 @@ structure EnterHow where
   attacking : Bool := false
   /-- with its back face up -/
   back : Bool := false
+  /-- blocking a creature its controller chooses, or this one (509.4) -/
+  blocking : Option (Option Ref) := none
   /-- as a face-down 2/2 creature (701.40) -/
   faceDown : Bool := false
   /-- designations it has from the start -/
@@ -1160,6 +1195,8 @@ inductive Static where
   | asYouCascade (e : Effect)
   /-- you may use this special action (`"plotted"`, `"foretold"`) on cards in another zone (702.170f) -/
   | asideFrom (name : String) (z : ZoneKind) (f : Filter)
+  /-- "cast this spell only …": a condition for casting it at all -/
+  | castOnly
   /-- you may begin the game with this on the battlefield (103.6a) -/
   | beginOnBattlefield
   /-- a deck can have any number of this card -/

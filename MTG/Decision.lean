@@ -81,7 +81,7 @@ inductive Prompt where
   | optionalCost (tag : String)
   | whichCost
   | costObjects (source : ObjId) (what : String)
-  | attackers | blockers
+  | attackers | blockers | band
   | damageAssignment (source : ObjId) (to : Option Target)
   | orderTriggers | orderReplacements | orderCards
   | may (source : ObjId)

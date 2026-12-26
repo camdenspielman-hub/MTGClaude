@@ -102,6 +102,48 @@ def askAttack (p : PlayerId) : Nat → M (List (ObjId × Defender))
     let as ← choose p .attackers opts 0 opts.length
     if e.attackLegal p as then return as else askAttack p fuel
 
+/-! ### Banding (702.22) -/
+
+/-- Does it have banding itself, not only "bands with other"? -/
+@[cr "702.22a" "702.22b" "702.22m"]
+def Env.hasBanding (e : Env) (o : ObjId) : Bool :=
+  (e.chars o).keywords.any fun k => k.kind == .banding && k.quality == .any
+
+/-- The qualities in its "bands with other" abilities. -/
+def Env.bandsWith (e : Env) (o : ObjId) : List Filter :=
+  (e.chars o).keywords.filterMap fun k =>
+    if k.kind == .banding && k.quality != .any then some k.quality else none
+
+/-- May these attackers form a band?  At most one creature without banding, or creatures that all have the
+quality one of them bands with. -/
+@[cr "702.22c"]
+def Env.bandLegal (e : Env) (os : List ObjId) : Bool :=
+  os.length ≥ 2 && ((os.filter (!e.hasBanding ·)).length ≤ 1 ||
+    os.any fun o => (e.bandsWith o).any fun q => os.all ((e.ofObj o).sat q))
+
+/-- Does banding let the other side divide damage among these creatures? (702.22j, 702.22k) -/
+@[cr "702.22j" "702.22k"]
+def Env.bandedTogether (e : Env) (os : List ObjId) : Bool :=
+  os.any e.hasBanding || os.any fun o => (e.bandsWith o).any fun q =>
+    (e.ofObj o).sat q o && os.any fun x => x != o && (e.ofObj o).sat q x
+
+/-- The active player announces bands: each is a group of attackers that attack the same thing. -/
+@[cr "508.1e" "702.22c" "702.22d" "702.22e" "702.22f" "702.22g" "802.3b"]
+def declareBands (p : PlayerId) (as : List (ObjId × Defender)) : M (List (List ObjId)) := do
+  let e := (← get).env
+  let mut bands : List (List ObjId) := []
+  for _ in as do
+    let free := as.filter fun (o, _) => !bands.any (·.contains o)
+    let opts := free.filter fun (o, d) => free.any fun (x, d') =>
+      x != o && d == d' && (e.bandLegal [o, x] || !(e.bandsWith o).isEmpty)
+    if opts.isEmpty then break
+    let os ← choose p .band (opts.map fun (o, _) => (.object o, o)) 0 opts.length
+    if os.isEmpty then break
+    -- an impossible band isn't formed; the player may try again
+    let prey := ((as.filter fun x => os.contains x.1).map (·.2)).eraseDups
+    if e.bandLegal os && prey.length == 1 then bands := bands ++ [os]
+  return bands
+
 /-- The active player declares attackers (508.1). -/
 @[cr "508.1g" "508.1h" "508.1i" "508.1j" "701.43d" "702.154b" "702.154c" "702.154d" "508.1" "508.1a" "508.1f" "508.1k" "508.1m" "702.20b" "703.4i" "508.6"]
 def declareAttackers : M Unit := do
@@ -122,8 +164,10 @@ def declareAttackers : M Unit := do
       as := new
       toTap := tapping
       break
+  let bands ← declareBands p as
   modify fun g => { g with combat := {
-    attackers := as.map fun (o, d) => { obj := o, defender := d, forced := e.hasToAttack o } } }
+    attackers := as.map fun (o, d) => { obj := o, defender := d, forced := e.hasToAttack o
+                                        band := bands.findIdx? (·.contains o) } } }
   modify fun g => g.modifyPlayer p fun q =>
     { q with stats.attackers := q.stats.attackers + as.length }
   for (o, _) in as do modify fun g => g.modifyObj o fun ob =>
@@ -142,14 +186,6 @@ def declareAttackers : M Unit := do
   if !as.isEmpty then notice e (.attacked p as :: toTap.map .tapped)
 
 /-! ## Declaring blockers -/
-
-/-- The player attacked by, or defending against, this attacker (508.5). -/
-@[cr "508.5" "508.5a" "310.9d"]
-def Env.defendingPlayer (e : Env) (d : Defender) : PlayerId :=
-  match d with
-  | .player p => p
-  | .object o => if (e.chars o).hasType .battle then ((e.g.obj o).chosenPlayer).getD (e.controller o)
-      else e.controller o
 
 @[cr "509.1a" "702.147a"]
 def Env.canBlockAtAll (e : Env) (p : PlayerId) (o : ObjId) : Bool :=
@@ -286,7 +322,9 @@ def declareBlockers : M Unit := do
   let blocks := all
   let e := (← get).env
   modify fun g => { g with combat.attackers := g.combat.attackers.map fun a =>
-    let bs := (blocks.filter (·.2 == a.obj)).map (·.1)
+    -- what blocks one creature in a band blocks all of them (702.22h)
+    let mates := (g.combat.attackers.filter fun x => x.band.isSome && x.band == a.band).map (·.obj)
+    let bs := ((blocks.filter fun b => b.2 == a.obj || mates.contains b.2).map (·.1)).eraseDups
     { a with blockers := bs, blocked := !bs.isEmpty } }
   let facts := ((← get).combat.attackers).map fun a =>
     if a.blocked then Fact.blocked a.obj a.blockers else .unblocked a.obj a.defender
@@ -315,22 +353,50 @@ def Env.defenderTarget (e : Env) (d : Defender) : Option Target :=
     if (e.g.obj o).live && !(e.g.obj o).phasedOut && (c.hasType .planeswalker || c.hasType .battle) then
       some (.object o) else none
 
-/-- How one attacking creature assigns its combat damage (510.1b, 510.1c, 702.19). -/
-@[cr "510.1a" "510.1b" "510.1c" "702.19b" "702.19d" "702.19f" "702.2c"]
-def assignAttacker (e : Env) (a : Attacker) : M (List Damage) := do
+/-- "Trample over planeswalkers" is trample with `n := 1`. -/
+def Env.tramplesOver (e : Env) (o : ObjId) : Bool :=
+  (e.chars o).keywords.any fun k => k.kind == .trample && k.n == 1
+
+/-- How one attacking creature assigns its combat damage (510.1b, 510.1c, 702.19).  `sofar` is what
+other creatures have been assigned to deal in the same step. -/
+@[cr "510.1a" "510.1b" "510.1c" "702.19b" "702.19c" "702.19d" "702.19e" "702.19f" "702.22j" "702.2c"]
+def assignAttacker (e : Env) (a : Attacker) (sofar : List Damage) : M (List Damage) := do
   let c := e.chars a.obj
   let who := e.controller a.obj
   let pow := (c.power.getD 0).toNat
   if pow == 0 then return []
-  let target := e.defenderTarget a.defender
-  let hit (n : Nat) : List Damage := match target with
-    | some t => if n == 0 then [] else [{ src := a.obj, to := t, n, combat := true }]
-    | none => []
-  if !a.blocked then return hit pow
+  let target := if a.gone then none else e.defenderTarget a.defender
+  let past := e.tramplesOver a.obj
+  let walker : Option ObjId := match a.defender with
+    | .object o => if (e.g.obj o).zone == .battlefield && !(e.chars o).hasType .battle ||
+        (e.chars o).hasType .planeswalker then some o else none
+    | .player _ => none
+  -- once the planeswalker it attacks has been removed from combat, its damage may go to the player (702.19e)
+  let target := if target.isNone && past && walker.isSome then
+      some (Target.player (e.defendingPlayer a.defender)) else target
+  let one (t : Target) (n : Nat) : List Damage :=
+    if n == 0 then [] else [{ src := a.obj, to := t, n, combat := true }]
+  let hit (n : Nat) : M (List Damage) := do
+    match target with
+    | some (.object w) =>
+      -- damage beyond the planeswalker's loyalty may be assigned to its controller (702.19c)
+      let already := ((sofar.filter (·.to == .object w)).map (·.n)).sum
+      let need := (e.g.obj w).counter .loyalty - already
+      if past && n > need && (e.chars w).hasType .planeswalker then
+        let p := Target.player (e.controller w)
+        let more ← number who (.damageAssignment a.obj (some p)) 0 (n - need)
+        return one (.object w) (n - more) ++ one p more
+      return one (.object w) n
+    | some t => return one t n
+    | none => return []
+  if !a.blocked then return ← hit pow
   let trample := c.hasKeyword .trample
   match a.blockers with
-  | [] => return if trample then hit pow else []
+  | [] => if trample then hit pow else return []
   | bs =>
+    -- with banding among the blockers, the defending player divides the damage (702.22j)
+    if e.bandedTogether bs then
+      return ← splitDamage (e.defendingPlayer a.defender) a.obj pow bs
     let lethal := bs.map fun b => (b, e.lethal b (c.hasKeyword .deathtouch))
     let needed := lethal.foldl (fun n x => n + x.2) 0
     let over ← if trample && target.isSome && pow > needed then
@@ -339,15 +405,16 @@ def assignAttacker (e : Env) (a : Attacker) : M (List Damage) := do
     else
       -- damage can reach the defender only once every blocker has been assigned lethal damage
       let extra ← splitDamage who a.obj (pow - needed - over) bs
-      return hit over ++ (lethal.zip extra).map fun ((b, l), d) =>
+      return (← hit over) ++ (lethal.zip extra).map fun ((b, l), d) =>
         { src := a.obj, to := .object b, n := l + d.n, combat := true }
 
-@[cr "510.1a" "510.1d"]
+@[cr "510.1a" "510.1d" "702.22k"]
 def assignBlocker (e : Env) (b : ObjId) : M (List Damage) := do
   let pow := ((e.chars b).power.getD 0).toNat
   if pow == 0 then return []
-  splitDamage (e.controller b) b pow
-    ((e.g.combat.attackers.filter (·.blockers.contains b)).map (·.obj))
+  let as := (e.g.combat.attackers.filter (·.blockers.contains b)).map (·.obj)
+  -- with banding among the attackers, the active player divides the damage (702.22k)
+  splitDamage (if e.bandedTogether as then e.g.active else e.controller b) b pow as
 
 /-- The combat damage step (510).  If any creature in combat has first strike or double strike and no
 damage has been dealt yet, this becomes the first of two steps (510.4). -/
@@ -363,8 +430,10 @@ def combatDamage : M Unit := do
     if first then quick o
     else !g.combat.struckFirst.contains o || (e.chars o).hasKeyword .doubleStrike
   let mut ds : List Damage := []
-  for a in g.combat.attackers do
-    if strikes a.obj then ds := ds ++ (← assignAttacker e a)
+  -- creatures that trample over planeswalkers count what the others do
+  let (last, others) := g.combat.attackers.partition (e.tramplesOver ·.obj)
+  for a in others ++ last do
+    if strikes a.obj then ds := ds ++ (← assignAttacker e a ds)
   for b in blockers do
     if strikes b then ds := ds ++ (← assignBlocker e b)
   if first then modify fun g => { g with combat.struckFirst := inCombat.filter quick }

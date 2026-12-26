@@ -40,7 +40,7 @@ private def germ (t : Face) : Ability :=
   when (.enters self) (.create .you 1 t >> .attach .self .it)
 
 /-- The text a keyword stands for, or `[]` if it is handled directly by the rules. -/
-@[cr "702.6a" "702.6c" "702.21a" "702.23a" "702.24a" "702.24b" "702.25a" "702.29a" "702.29e"
+@[cr "702.6a" "702.6c" "702.6e" "702.44c" "702.65a" "702.21a" "702.23a" "702.24a" "702.24b" "702.25a" "702.29a" "702.29e"
      "702.30a" "702.32a" "702.33a" "702.33c" "702.34a" "702.35a" "702.37a" "702.38a" "702.39a"
      "702.40a" "702.41a" "702.42a" "702.43a" "702.44a" "702.45a" "702.46a" "702.48a" "702.49a"
      "702.49b" "702.49d" "702.53a" "702.54a" "702.56a" "702.58a" "702.59a" "702.60a" "702.62a"
@@ -58,11 +58,15 @@ private def germ (t : Face) : Ability :=
      "702.185a" "702.187a" "702.187b" "702.187c" "702.188a" "702.189a" "702.190a" "702.191a"
      "702.194a" "702.196a"]
 def expand (k : Keyword) : List Ability :=
-  let n : Amount := k.n
+  let n : Amount := k.var.getD k.n
   match k.kind with
   -- 702.6
-  | .equip => [act k.cost (.attach .self (.target 0))
-      [{ filter := some (creature &&& yours &&& k.quality) }] (sorcerySpeed := true)]
+  -- "equip planeswalker" is equip with `n := 1`
+  | .equip => if k.n == 1 then [act k.cost (.attachAnyway .self (.target 0))
+        [{ filter := some (.type .planeswalker &&& yours &&& k.quality) }] (sorcerySpeed := true)]
+      else [act k.cost (.attach .self (.target 0))
+        [{ filter := some (creature &&& yours &&& k.quality) }] (sorcerySpeed := true)]
+  | .auraSwap => [act k.cost .auraSwap]
   | .fortify => [act k.cost (.attach .self (.target 0))
       [{ filter := some (.type .land &&& yours) }] (sorcerySpeed := true)]
   | .reconfigure =>

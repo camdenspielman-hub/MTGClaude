@@ -424,9 +424,68 @@ def attackPlace (c : Ctx) : M (Option Defender) := do
     let opts := (g.opponents c.you).map fun p => (Choice.player p, Defender.player p)
     chooseOne c.you (.choose c.source) opts
 
+/-- The player attacked by, or defending against, this attacker (508.5). -/
+@[cr "508.5" "508.5a" "310.9d"]
+def Env.defendingPlayer (e : Env) (d : Defender) : PlayerId :=
+  match d with
+  | .player p => p
+  | .object o => if (e.chars o).hasType .battle then ((e.g.obj o).chosenPlayer).getD (e.controller o)
+      else e.controller o
+
+/-- Attackers that become blocked take the rest of their band with them (702.22h, 702.22i).  Nothing
+happens to what is blocked already. -/
+@[cr "702.22h" "702.22i" "509.1h"]
+def becomeBlocked (as : List ObjId) (blocker : Option ObjId) : M Unit := do
+  let e := (← get).env
+  let hit := e.g.combat.attackers.filter fun a => as.contains a.obj
+  let band := e.g.combat.attackers.filter fun a => as.contains a.obj ||
+    a.band.isSome && hit.any (·.band == a.band)
+  let block (a : Attacker) : Attacker :=
+    { a with blocked := true, blockers := (a.blockers ++ blocker.toList).eraseDups }
+  modify fun g => { g with
+    combat.attackers := g.combat.attackers.map fun a => if band.contains a then block a else a }
+  notice e (band.flatMap fun a =>
+    if !a.blocked then [.blocked a.obj blocker.toList]
+    else (blocker.toList.filter (!a.blockers.contains ·)).map fun b => .blockerJoined a.obj b)
+
+/-- A creature that was put onto the battlefield blocking (509.4).  It isn't a blocking creature if the
+attacker isn't attacking its controller, or if it's a battle as well. -/
+@[cr "506.3e" "506.3f" "506.3g" "509.4" "509.4a" "509.4b"]
+def startBlocking (o : ObjId) (which : Option (List ObjId)) : M Unit := do
+  let e := (← get).env
+  let c := e.chars o
+  if !e.g.step.isCombat || !c.isCreature || c.hasType .battle then return
+  let mine := (e.g.combat.attackers.filter fun a => e.defendingPlayer a.defender == c.controller).map (·.obj)
+  let opts := match which with
+    | some os => mine.filter os.contains
+    | none => mine
+  if let some a ← chooseOne c.controller (.choose o) (opts.map fun a => (.object a, a)) then
+    becomeBlocked [a] (some o)
+
+/-- What a creature could be attacking after its controller chooses again: any opponent, or a planeswalker
+or battle that belongs to one.  Requirements and restrictions on declaring attackers don't matter. -/
+@[cr "508.7a" "508.7b" "508.7c"]
+def Env.otherPrey (e : Env) (p : PlayerId) : List Defender :=
+  (e.g.opponents p).map .player ++ ((e.visible .battlefield).filter fun o =>
+    let c := e.chars o
+    (c.hasType .planeswalker && c.controller != p) ||
+      (c.hasType .battle && (e.g.obj o).chosenPlayer != some p)).map .object
+
+/-- Exchange an Aura with an Aura card in its controller's hand (702.65).  Nothing happens if either half
+can't be done. -/
+@[cr "702.65a" "702.65b"]
+def auraSwap (you : PlayerId) (a : ObjId) : M Unit := do
+  let e := (← get).env
+  let ob := e.g.obj a
+  if !ob.live || ob.zone != .battlefield || ob.owner != you || e.controller a != you then return
+  let some host := ob.attachedTo | return
+  let opts := (e.g.player you).hand.filter fun o => (e.chars o).isAura && e.canAttach o host
+  if let [new] ← choose you (.may a) (opts.map fun o => (.object o, o)) 0 1 then
+    let _ ← moveAll [{ obj := a, dest := .hand }, { obj := new, dest := .battlefield, attachTo := some host }]
+
 /-- Carry out an instruction (608.2c).  Each case sets `it` to the objects it affected and `num` to how
 much it did, which is what "if you do" and "that much" ask about. -/
-@[cr "701.27f" "701.28f" "608.2" "608.2c" "608.2d" "608.2e" "608.2f" "608.2g" "608.2h" "609.3" "118.12" "118.12a" "603.12"
+@[cr "701.27f" "701.28f" "508.7" "702.158d" "608.2" "608.2c" "608.2d" "608.2e" "608.2f" "608.2g" "608.2h" "609.3" "118.12" "118.12a" "603.12"
      "701.2" "701.10" "701.12" "701.14" "701.14a" "701.14b" "701.18" "701.20" "701.23" "701.23a"
      "701.23d" "701.23b" "701.27" "701.34" "701.34a" "701.36" "702.26a" "114.1" "114.2" "726.1" "732.1" "500.7"
      "500.8" "610.3" "610.3b" "101.3" "101.4" "613.7b" "701.15a" "701.15c" "701.30a" "701.30b" "701.30c"
@@ -753,6 +812,8 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
       { obj := o, dest := .battlefield, under, tapped := how.tapped, counters, mods := how.mods
         back := how.back && (e.g.obj o).card.back.isSome, faceDown := how.faceDown
         marks := how.marks, attacking })
+    if let some which := how.blocking then
+      for o in r.filterMap id do startBlocking o (which.map e.refs)
     return { c with it := r.filterMap id, num := os.length }
   | .counterSpell s => do
     let os ← counterObjs (((← get).env.withCtx c).acting s) c.you
@@ -842,6 +903,33 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     if let some t := (e.acting to).head? then
       for a in e.acting what do attach a (.object t)
     return c
+  | .attachAnyway what to => do
+    let e := (← get).env.withCtx c
+    if let some t := (e.acting to).head? then
+      for a in e.acting what do attach a (.object t) true
+    return c
+  | .auraSwap => do auraSwap c.you c.source; return c
+  | .becomeBlocked s => do
+    let os := ((← get).env.withCtx c).acting s
+    becomeBlocked os none
+    return { c with it := os }
+  | .reselectAttack s => do
+    let e := (← get).env.withCtx c
+    for o in e.acting s do
+      if e.g.combat.attackers.any (·.obj == o) then
+        let opts := (e.otherPrey (e.controller o)).map fun d => (Choice.attack o d, d)
+        if let some d ← chooseOne c.you (.choose c.source) opts then
+          let turn (a : Attacker) : Attacker :=
+            if a.obj == o then { a with defender := d, prey := none, gone := false } else a
+          modify fun g => { g with combat.attackers := g.combat.attackers.map turn }
+    return c
+  | .chooseSector => do
+    let s ← chooseOne c.you (.choose c.source)
+      (["alpha sector", "beta sector", "gamma sector"].map fun s => (.label s, s))
+    let e := (← get).env
+    let os := (e.visible .battlefield).filter fun o =>
+      (e.chars o).isCreature && s.any (e.g.obj o).designations.contains
+    return { c with it := os, num := os.length }
   | .unattach s => do
     unattachObjs (((← get).env.withCtx c).acting s)
     return c

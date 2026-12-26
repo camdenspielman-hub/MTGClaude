@@ -53,6 +53,8 @@ structure CastInfo where
   promised : Option PlayerId := none
   /-- something with the right quality was beheld to pay for it (701.4b) -/
   beheld : Bool := false
+  /-- a sorcery could have been cast then (307.5a) -/
+  sorceryTime : Bool := false
   modes : List ModeChoice := []
   x : Nat := 0
   /-- how many times each optional cost was paid, and which casting method was used -/
@@ -312,6 +314,13 @@ structure Attacker where
   blockers : List ObjId := []
   /-- something required it to attack when attackers were declared (506.7) -/
   forced : Bool := false
+  /-- attacking creatures with the same number are in a band (702.22) -/
+  band : Option Nat := none
+  /-- what the attacked permanent was when this creature began to attack it: a planeswalker, a battle, and
+  whose it was -/
+  prey : Option (Bool × Bool × PlayerId) := none
+  /-- the attacked planeswalker or battle has been removed from combat (506.4c) -/
+  gone : Bool := false
   deriving Repr, BEq, Inhabited, DecidableEq
 
 @[cr "506.1" "510.4"]
@@ -368,6 +377,8 @@ inductive Fact where
   | dayNight (night : Bool)
   /-- a creature was declared as a blocker of these attackers -/
   | blocks (blocker : ObjId) (attackers : List ObjId)
+  /-- a creature entered blocking an attacker that was blocked already -/
+  | blockerJoined (attacker blocker : ObjId)
   deriving Repr, BEq, Inhabited, DecidableEq
 
 /-- A triggered ability that has triggered but isn't on the stack yet (603.3). -/
@@ -465,6 +476,8 @@ structure Game where
   monarch : Option PlayerId := none
   /-- damage dealt this turn -/
   damageLog : List DamageRecord := []
+  /-- the steps of this turn that have begun -/
+  history : List Step := []
   /-- what the rules have a name for that was done this turn -/
   deeds : List DeedRecord := []
   /-- abilities whose "do this only once each turn" has been done this turn (603.2h) -/

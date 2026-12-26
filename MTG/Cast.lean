@@ -386,13 +386,14 @@ def spendMana (who : PlayerId) (cost : ManaCost) (pu : Purpose) (anyType : Bool)
 /-! ## Paying other costs -/
 
 /-- Choose between alternatives such as "sacrifice a creature or pay {3}{B}" (601.2b). -/
-@[cr "601.2b" "118.8" "702.24a"]
+@[cr "601.2b" "118.8" "702.21b" "702.24a"]
 def settleCost (who : PlayerId) (c : Ctx) : Cost → M (List Cost)
   | .either a b => do
     let first ← choose who .whichCost [(.mode 0, true), (.mode 1, false)] 1 1
     if first.headD true then settleCost who c a else settleCost who c b
   | .both a b => return (← settleCost who c a) ++ (← settleCost who c b)
   -- choices are made separately each time
+  | .generic n => do return [.mana [.generic (((← get).env.withCtx c).nat n)]]
   | .repeated n a => do
     let mut all : List Cost := []
     for _ in List.range (((← get).env.withCtx c).nat n) do all := all ++ (← settleCost who c a)
@@ -535,7 +536,7 @@ def payOther (who : PlayerId) (c : Ctx) (cost : Cost) : M (List ObjId) := do
       { ob with designations := (s!"exerted by {who}" :: ob.designations).eraseDups }
     return [me]
   | .waterbend _ => return []
-  | .sacrificeToReduce .. | .tapToReduce _ | .repeated .. => illegal "only when casting"
+  | .sacrificeToReduce .. | .tapToReduce _ | .repeated .. | .generic _ => illegal "only when casting"
   | .either .. | .both .. => illegal "unsettled cost"
 
 /-- Pay by tapping creatures (convoke), tapping artifacts (improvise) or exiling cards from the
@@ -814,7 +815,11 @@ def Env.canCast (e : Env) (p : PlayerId) (o : ObjId) (q : Permission) (anyTime :
     (f.line.types.contains .instant || f.line.types.contains .sorcery)
   let patron := !grand || (e.visible .battlefield).any fun x => e.controller x == p &&
     (e.chars x).isLegendary && ((e.chars x).isCreature || (e.chars x).hasType .planeswalker)
-  q.spells && patron && !f.line.types.contains .land && !f.line.types.isEmpty && !banned && !e.splitSecond
+  -- "cast this spell only …"
+  let timely := c.abilities.all fun a => match a.ability with
+    | .static .castOnly cond _ => (e.withCtx ctx).cond cond
+    | _ => true
+  q.spells && patron && timely && !f.line.types.contains .land && !f.line.types.isEmpty && !banned && !e.splitSecond
     && (if q.sorcerySpeed then e.g.sorceryTiming p else anyTime || fast || e.g.sorceryTiming p)
     && (f.manaCost.isSome || !(q.cost matches .normal) || q.faceDown)
     && (let b := c.spellBody
@@ -895,6 +900,7 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
                                      faceDown := q.faceDown, cause := .cast }
   let info : CastInfo := {
     wasCast := true, caster := some who, zone := some fromZone, exileAfter := q.exileAfter
+    sorceryTime := e₀.g.sorceryTiming who
     earlier := ((← get).player who).stats.instantsAndSorceriesCast
     tags := if q.tag == "" then [] else [q.tag] }
   let copyOf := if q.fused then some ((e₀.g.obj card).faceFor q) else (g'.obj s).copyOf

@@ -8,9 +8,9 @@ The document has 3183 numbered rules.  496 of them have nothing to compute and
 447 are about things outside the scope of this project (casual variants, deck
 construction, tournaments, nontraditional cards).  Of the remaining 2240:
 
-- 1881 (84%) are implemented: 1345 are cited by a declaration, 32 of those by a theorem
-- 41 (2%) are implemented with a simplification
-- 318 (14%) are not implemented
+- 2029 (91%) are implemented: 1495 are cited by a declaration, 32 of those by a theorem
+- 28 (1%) are implemented with a simplification
+- 183 (8%) are not implemented
 
 What this measures: a citation or a decision is the author's claim, so the numbers say which rules
 were considered and what was decided, not that every sentence of a rule was verified.  The
@@ -27,121 +27,77 @@ scenarios in `MTG/Test` are the evidence for behavior, and the theorems for what
 
 | Section | cited | impl | partial | gap | out | info | all |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| 1. Game Concepts | 248 | 101 | 3 | 38 | 88 | 28 | 506 |
-| 2. Parts of a Card | 39 | 25 | 6 | 12 | 7 | 31 | 120 |
-| 3. Card Types | 60 | 45 | 1 | 3 | 37 | 18 | 164 |
-| 4. Zones | 21 | 24 | 3 | 9 | 10 | 11 | 78 |
-| 5. Turn Structure | 98 | 19 | 0 | 29 | 4 | 0 | 150 |
-| 6. Spells, Abilities, and Effects | 182 | 58 | 7 | 57 | 6 | 9 | 319 |
-| 7. Additional Rules | 682 | 254 | 19 | 159 | 49 | 380 | 1543 |
-| 8. Multiplayer Rules | 8 | 9 | 0 | 7 | 136 | 11 | 171 |
+| 1. Game Concepts | 264 | 101 | 1 | 24 | 88 | 28 | 506 |
+| 2. Parts of a Card | 40 | 25 | 6 | 11 | 7 | 31 | 120 |
+| 3. Card Types | 62 | 45 | 1 | 1 | 37 | 18 | 164 |
+| 4. Zones | 23 | 24 | 3 | 7 | 10 | 11 | 78 |
+| 5. Turn Structure | 124 | 19 | 0 | 3 | 4 | 0 | 150 |
+| 6. Spells, Abilities, and Effects | 197 | 58 | 5 | 44 | 6 | 9 | 319 |
+| 7. Additional Rules | 769 | 252 | 10 | 83 | 49 | 380 | 1543 |
+| 8. Multiplayer Rules | 9 | 9 | 0 | 6 | 136 | 11 | 171 |
 | 9. Casual Variants | 7 | 1 | 2 | 4 | 110 | 8 | 132 |
-| **All** | 1345 | 536 | 41 | 318 | 447 | 496 | 3183 |
+| **All** | 1495 | 534 | 28 | 183 | 447 | 496 | 3183 |
 
 ## Not implemented
 
 - 101.4a, 101.4d: players choose one after another and see each other's choices, even hidden ones
 - 103.2b, 103.5b, 103.6b: companions, "any time you could mulligan" and cards revealed from the opening hand
-- 104.3f: winning and losing at the same instant can't be expressed
 - 104.4b: a loop of mandatory actions isn't recognized as a draw; the game just goes on
 - 104.6, 728.1, 728.1a, 728.2, 728.3, 728.4, 728.5, 728.5a, 728.6, 728.7: restarting the game
-- 106.6a, 106.8, 106.9, 106.10, 106.12b, 106.13: effects that change how much mana is produced, and mana given by hybrid, Phyrexian or generic symbols
+- 106.6a, 106.12b: effects that change how much mana is produced, and mana given by hybrid, Phyrexian or generic symbols
 - 107.3d, 107.3e: X in the cost of a special action, or in another object's cost
 - 107.18: pawprint modes
 - 108.3b: getting cards from outside the game ("wish" effects)
 - 110.2b: taking control of a permanent spell
 - 111.11: creating a token by naming a card
-- 113.6i: "counters can't be put on this"
 - 113.11: "can't have" an ability
 - 115.7c: "change any targets" of a spell with several
 - 115.9c: "targets only"
 - 116.2c, 116.2d, 116.2e: special actions that end or ignore an effect
 - 116.2g, 702.139a, 702.139b, 702.139c, 702.139d: companion
-- 118.7b, 118.7f, 118.7g: reductions by colored, Phyrexian or snow mana
-- 118.8c, 118.9b: being told to cast something "if able" with a mandatory additional or alternative cost
-- 118.12b: searching as part of a choice to pay
 - 121.7: replacement effects that draw cards
 - 121.8: cards drawn while a spell is being cast stay hidden
-- 122.4, 122.7, 704.5r: "can't have more than N counters" and "when the Nth counter"
 - 201.3, 201.3a, 201.3b, 201.3c, 201.4g: interchangeable names
 - 201.4a: choosing a card name with stated characteristics
 - 206.3, 206.3a, 206.3b, 206.3c: cards originally printed in a certain set
 - 207.5: Cryptic Spires
-- 208.2b: choosing power and toughness as a creature enters
-- 303.4k: Auras turned face up
-- 307.5a: "if a sorcery couldn't have been cast"
 - 309.2d: bringing a dungeon into the game in another way
 - 400.7b, 400.7c, 400.7k: abilities and prevention shields that pass from a permanent spell to the permanent, and finding a madness card later
 - 400.11b: "wish" effects
-- 401.7: putting a card into a library Nth from the top
-- 404.3: the owner doesn't choose the order of cards put into a graveyard together
 - 406.3, 406.3a, 406.3b, 601.3f: face-down cards in exile: the engine has no hidden information
-- 500.10a: extra steps or phases for a player whose turn it isn't
-- 503.2, 506.8, 506.8a, 506.8b, 506.8c, 506.8d, 506.8e, 506.8f, 506.8g: "cast this only after …", "before …" or "during combat" as printed on old spells
-- 506.3e, 506.3f, 506.3g, 506.4e, 509.4, 509.4a, 509.4b: putting creatures onto the battlefield blocking, and battles that are creatures
-- 506.6, 506.7: "attacks a player alone", "had to attack"
-- 508.1e, 702.22a, 702.22b, 702.22c, 702.22d, 702.22e, 702.22f, 702.22g, 702.22h, 702.22i, 702.22j, 702.22k, 702.22m, 802.3b: banding
-- 508.3e: "whenever a player attacks another player"
 - 508.4e: conflicting statements about what a creature attacks
-- 508.7, 508.7a, 508.7b, 508.7c, 508.7d, 508.7e: choosing again what a creature attacks
-- 509.3e: "blocks two or more creatures"
+- 508.7d, 508.7e: choosing again what a creature attacks
 - 601.3c, 601.3d: flash that depends on how the spell will be cast
 - 601.7, 601.7a, 601.7b, 602.3, 602.3a, 602.3b: choices that an opponent makes while a spell is cast or an ability is activated
-- 603.7f, 603.7g: delayed triggers made by replacement effects or by actions of static abilities
-- 603.10b, 603.10c, 603.10d, 603.10e: triggers on phasing out, becoming unattached, losing control or being countered
-- 606.5: several loyalty costs at once
-- 607.2b, 607.2c, 607.2e, 607.2f, 607.2g, 607.2h, 607.2m, 607.2n, 607.2p, 607.2q, 614.14: linked abilities of other kinds: replacement effects that exile, created objects, noted information, anchor words, costs paid on entering
+- 603.7g: delayed triggers made by replacement effects or by actions of static abilities
+- 607.2b, 607.2c, 607.2g, 607.2h, 607.2m, 607.2n, 607.2p, 607.2q, 614.14: linked abilities of other kinds: replacement effects that exile, created objects, noted information, anchor words, costs paid on entering
 - 607.5, 607.5a: linked abilities gained from elsewhere
 - 609.5: ties settled by the text of the spell
-- 609.7, 609.7a, 615.8, 615.9: choosing a source of damage
+- 609.7, 609.7a, 615.9: choosing a source of damage
 - 610.4, 610.4a, 610.4b, 610.4c, 610.4d, 610.5: phasing out "until", and one-shot effects of static abilities
 - 611.2f: effects that change an object in one zone and follow it to another
 - 612.1, 612.2, 612.2a, 612.5, 612.6, 612.7: text-changing effects
-- 614.1e, 614.10b: "as this is turned face up", and an action joined to a skip
-- 614.12c, 614.17d: "can't enter", and entering under someone else's control because of a replacement effect
 - 614.13a, 614.13b: one permanent's entering effects affecting another that enters at the same time
-- 615.5, 615.11, 615.13: additional effects of prevention, and "when damage is prevented this way"
+- 614.17d: "can't enter", and entering under someone else's control because of a replacement effect
+- 615.11, 615.13: additional effects of prevention, and "when damage is prevented this way"
 - 616.1d: a card whose back face enters because of a replacement effect
 - 700.2e, 700.2i: modes chosen by another player, and pawprints
-- 700.8d, 700.10, 700.17: choosing a party, "was activated this turn", triggers on facing a dilemma
-- 701.4b: "if a Dragon was beheld"
-- 701.10f: doubling mana
+- 700.8d: choosing a party, "was activated this turn", triggers on facing a dilemma
 - 701.12d, 701.12e, 701.12f, 701.12g, 701.12h: exchanging zones, numbers or text boxes
 - 701.23f, 701.23g, 701.23h, 701.23i, 701.23j: searching part of a zone, together, twice or outside the game
-- 701.24e, 701.24f, 701.24g: triggers on shuffling, and shuffling while something is put into a library
-- 701.27h, 701.27i: "transformed permanent", "as this transforms"
-- 701.37c: an ability that asks how much X was when it became monstrous
 - 701.38d: several votes for one player
 - 701.40f, 701.58f: effects that forbid turning cards face down
 - 701.55c: replacing a villainous choice
-- 701.62b, 701.65b, 701.66b, 701.67c, 701.68d, 702.189b: triggers on manifesting dread, bending or blighting
-- 701.72c: abilities linked to assimilating
-- 702.6e: equip planeswalker
-- 702.16n, 702.16p: Auras that aren't removed by the protection they give
-- 702.19c, 702.19e: trample over planeswalkers
-- 702.21b: ward with X
 - 702.37f, 702.168e: X in the cost of turning a permanent face up
-- 702.44c: sunburst that sets another number
-- 702.65a, 702.65b: aura swap
-- 702.82b: abilities that ask how many creatures were devoured
-- 702.85b: doing something with the cards exiled by cascade
-- 702.122b, 702.122c, 702.122d, 702.122e, 702.134c, 702.149c, 702.171c: abilities that refer to who crewed, saddled or mentored, or to training
 - 702.124a, 702.124b, 702.124c, 702.124d, 702.124e, 702.124f, 702.124g, 702.124h, 702.124i, 702.124j, 702.124k, 702.124m, 702.124n: two commanders
-- 702.142b, 702.143d, 702.170e, 702.170f, 702.174c, 702.177b, 702.185c: abilities that refer to boasting, foretelling, plotting, exhausting, warping or giving a gift
-- 702.158a, 702.158b, 702.158c, 702.158d, 702.158e, 704.5u: space sculptor
-- 702.184c, 702.196b: effects that change what station counts, and creatures that can't be beamed up
-- 705.3, 706.2a, 706.2b, 706.3c, 706.5, 706.6, 706.8, 706.8a, 706.8b, 706.8c: effects on coin flips and die rolls: fixed results, modifiers, ignoring, storing and rolling again
 - 707.2c, 707.4, 707.9c, 707.9e, 707.9f, 707.9g: copy effects of static abilities, a new choice of what to copy, and exceptions that depend on the copy
 - 707.10d, 707.10e: copying a spell for everything it could target, or with a stated target
 - 707.13, 707.14: cards that name another card to copy
 - 708.2b, 712.12a, 712.13, 713.7, 731.2e, 731.2f, 731.2g: turning permanents face down
-- 708.11: "as this is turned face up"
 - 709.3c: casting a copy of a split card's right half
 - 709.5g: locking a door
 - 724.2, 724.7: controlling a player for one spell or search, or with restrictions
-- 729.1a: cards that refer to life lost from radiation
 - 730.1, 730.1a, 730.1b, 730.2, 730.2a, 730.2b, 730.2c, 730.3, 730.4, 730.4a, 730.4b, 730.5, 730.5a, 730.5b, 730.5c, 730.6: subgames
-- 732.1a: triggers on day becoming night
 - 733.4: a loop of mandatory actions isn't recognized as a draw
 - 800.4f, 800.4g, 800.4h, 800.4i: choices and payments that a player who has left would have made
 - 800.4j, 800.4m: leaving during your own turn, and effects that last until a departed player's next turn
@@ -151,28 +107,17 @@ scenarios in `MTG/Test` are the evidence for behavior, and the theorems for what
 
 ## Implemented with a simplification
 
-- 118.13, 118.13a: hybrid and Phyrexian symbols are settled while paying, not when the spell is announced
 - 121.9: only miracle reveals a card as it's drawn
 - 201.4, 201.4b, 201.4c, 201.4d, 201.4e, 201.4f: any half or face can be named, but only of cards that are in this game
 - 303.4i: an Aura put onto the battlefield chooses its host itself
 - 400.7f: triggers remember the old and the new object, but Auras are looked up from the old one
 - 401.5, 401.6: looking at the top card is allowed (`PlayerQuality.lookAtTop`), but nothing hides the others
-- 603.2h: "do this only once each turn" is treated like "this triggers only once each turn"
-- 603.12a: one reflexive trigger is made each time the instruction is followed
 - 613.7c: counters have no timestamps of their own; keyword counters apply after other effects of layer 6
 - 613.7m, 613.7n: objects that enter together get timestamps in the order they're listed; nobody chooses it
 - 614.15, 616.1a: a replacement effect of the object itself is applied first; instructions with "instead" are conditions
-- 701.24d: a library isn't shuffled if no object would be shuffled into it, unless the instruction is about a whole graveyard
-- 701.27g: only ordinary abilities are stopped from transforming their permanent twice (701.27f), not delayed ones
 - 701.29a: fatesealed cards that stay on top keep their order
 - 701.48a: learning can only discard and draw: there are no Lesson cards outside the game
-- 702.29d: "cycles or discards" triggers for both events
-- 702.76a, 702.173a: the creature that dealt the damage must still be on the battlefield
-- 702.105a: attacking a planeswalker counts as attacking its controller
-- 702.110b: exploit can be answered by "when you do", but there is no trigger on another creature exploiting
 - 702.165d: backup grants the abilities printed on the card, not those it has when the ability is put on the stack
-- 702.170c: only the plot action itself makes a card plotted
-- 702.174a: the opponent who gets a gift is chosen when it's given, not when the spell is cast
 - 713.8e: a melded permanent that leaves counts as one zone change
 - 724.6: nobody can make a controlled player concede, but that player can't concede either until the control ends
 - 731.2d, 731.2h, 731.2i, 731.2j, 731.3e: a merged permanent keeps its order and is separated on leaving, but only its top card counts for being a token, flip or double-faced

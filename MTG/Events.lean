@@ -75,13 +75,18 @@ def Trigger.matches (before after : Env) (t : Trigger) (fact : Fact) : List Even
     if (after.players w).contains p && k ≥ max n 1 then [{ player := some p, amount := k }] else []
   | .attacksAlone f, .attacked p [(o, _)] =>
     if after.sat f o then [{ object := some o, player := some p }] else []
-  | .blocks f, .blocked a bs =>
-    (bs.filter (after.sat f)).map fun b => { object := some b, source := some a }
+  | .blocks f, .blocks b as =>
+    if after.sat f b then [{ object := some b, source := as.head?, others := as }] else []
+  | .blocksA f h, .blocks b as =>
+    if after.sat f b then (as.filter (after.sat h)).map fun a => { object := some b, source := some a }
+    else []
   | .becomesBlocked f, .blocked a bs =>
     if after.sat f a then [{ object := some a, amount := bs.length }] else []
   | .becomesBlockedBy f h, .blocked a bs =>
     if after.sat f a then (bs.filter (after.sat h)).map fun b => { object := some a, source := some b }
     else []
+  | .becomesBlockedBy f h, .blockerJoined a b =>
+    if after.sat f a && after.sat h b then [{ object := some a, source := some b }] else []
   | .attacksUnblocked f, .unblocked a _ => if after.sat f a then [{ object := some a }] else []
   | .dealsDamage src obj pl combat, .damaged s to n c =>
     if !(after.sat src s) || (combat.isSome && combat != some c) then [] else
@@ -444,15 +449,23 @@ def Game.move (g : Game) (v : View) (m : Move) : Game × ObjId :=
 /-- What an Aura, Equipment or Fortification may be attached to (303.4, 301.5, 301.6), including
 protection (702.16c, 702.16d). -/
 @[cr "303.4" "303.4a" "303.4c" "301.5" "301.5c" "301.6" "702.5a" "702.5c" "702.5d" "702.16c"
-     "702.16d" "701.3b"]
-def Env.canAttach (e : Env) (a : ObjId) (t : Target) : Bool :=
+     "702.16d" "702.16n" "702.16p" "701.3b"]
+def Env.canAttach (e : Env) (a : ObjId) (t : Target) (staying : Bool := false) : Bool :=
   let c := e.chars a
   let ea := e.ofObj a
   if c.isCreature && !(c.keywords.any (·.kind == .reconfigure)) then false else
   match t with
   | .object o =>
     let ct := e.chars o
-    let protected_ := ct.keywords.any fun k => k.kind == .protection && (e.ofObj o).sat k.quality a
+    -- "This effect doesn't remove Auras" (1), "… this Aura" (2), "… what's already attached" (3)
+    let spared (i : AbilityInst) : Nat → Bool
+      | 1 => c.isAura
+      | 2 => i.granter == some a
+      | 3 => i.granter.any fun x => (e.g.obj a).timestamp ≤ (e.g.obj x).timestamp
+      | _ => false
+    let protected_ := ct.abilities.any fun i => match i.ability with
+      | .keyword k => k.kind == .protection && (e.ofObj o).sat k.quality a && !(staying && spared i k.n)
+      | _ => false
     let enchants := c.keywords.filter (·.kind == .enchant)
     o != a && (e.g.obj o).live && (e.g.obj o).zone == .battlefield && !protected_ &&
     if c.isAura then
@@ -725,7 +738,7 @@ def Game.separate (g : Game) (parts : List ObjId) (m : Move) : Game × List ObjI
 /-- Perform several zone changes at the same time.  Returns the new objects, followed by the other
 parts of merged and melded permanents (713.8c).  `depth` is how many
 times objects may come back because the exile effect that removed them has ended (610.3). -/
-@[cr "304.4" "307.4" "404.3" "701.24g" "603.10c" "603.10d" "400.4" "400.4a" "111.8" "400.6" "401.4" "603.3" "603.6" "610.3" "610.3a" "610.3b" "610.3c" "704.3" "713.8c" "731.3c"]
+@[cr "304.4" "307.4" "404.3" "506.3f" "701.24g" "603.10c" "603.10d" "400.4" "400.4a" "111.8" "400.6" "401.4" "603.3" "603.6" "610.3" "610.3a" "610.3b" "610.3c" "704.3" "713.8c" "731.3c"]
 def moveAllAux : Nat → List Move → M (List (Option ObjId))
   | depth, ms => do
     let g₀ ← get
@@ -766,6 +779,9 @@ def moveAllAux : Nat → List Move → M (List (Option ObjId))
           set g'
           parts := parts ++ new.map some
         facts := facts ++ [.moved m.obj id ob.zone m.dest]
+        -- a battle never becomes an attacking creature (506.3f)
+        if m.attacking.isSome && ((← get).env.chars id).hasType .battle then
+          modify fun g => { g with combat.attackers := g.combat.attackers.filter (·.obj != id) }
         if m.dest == .graveyard && ob.kind != .token then yard := id :: yard
         if m.dest == .library && !m.shuffle then
           let i := if m.atBottom then 1000000 else (m.nth.getD 1) - 1
@@ -1100,11 +1116,11 @@ def untapObjs (os : List ObjId) : M (List ObjId) := do
 /-- Attach something to an object or player.  Nothing happens if it isn't allowed (701.3b), and it
 gets a new timestamp if it moves (613.7e). -/
 @[cr "701.3" "701.3a" "701.3b" "701.3c" "613.7e" "301.5b"]
-def attach (a : ObjId) (t : Target) : M Unit := do
+def attach (a : ObjId) (t : Target) (anyway : Bool := false) : M Unit := do
   let g ← get
   if !(g.obj a).live || (g.obj a).zone != .battlefield then return
   let e := g.env
-  if e.canAttach a t && (g.obj a).attachedTo != some t then
+  if (anyway || e.canAttach a t) && (g.obj a).attachedTo != some t then
     set { g.modifyObj a (fun o => { o with attachedTo := some t, timestamp := g.clock }) with
       clock := g.clock + 1 }
     if let some old := (g.obj a).attachedTo then

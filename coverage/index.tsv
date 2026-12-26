@@ -76,7 +76,7 @@ rule	class	declarations or note
 104.3c	cited	MTG.Env.sbaLosers
 104.3d	cited	MTG.Env.sbaLosers
 104.3e	cited	MTG.loseGame
-104.3f	gap	winning and losing at the same instant can't be expressed
+104.3f	cited	MTG.winAndLose
 104.3g	out	teams, emperors and limited range of influence
 104.3h	out	teams, emperors and limited range of influence
 104.3i	out	teams, emperors and limited range of influence
@@ -114,14 +114,14 @@ rule	class	declarations or note
 106.6	cited	MTG.ManaRider MTG.ManaUnit MTG.Env.mayUse MTG.spendMana MTG.colored_needs_color
 106.6a	gap	effects that change how much mana is produced, and mana given by hybrid, Phyrexian or generic symbols
 106.7	cited	MTG.addMana
-106.8	gap	effects that change how much mana is produced, and mana given by hybrid, Phyrexian or generic symbols
-106.9	gap	effects that change how much mana is produced, and mana given by hybrid, Phyrexian or generic symbols
-106.10	gap	effects that change how much mana is produced, and mana given by hybrid, Phyrexian or generic symbols
+106.8	cited	MTG.manaOfSymbol
+106.9	cited	MTG.manaOfSymbol
+106.10	cited	MTG.manaOfSymbol
 106.11	cited	MTG.activateMana
 106.12	cited	MTG.activateMana
 106.12a	cited	MTG.Trigger.matches
 106.12b	gap	effects that change how much mana is produced, and mana given by hybrid, Phyrexian or generic symbols
-106.13	gap	effects that change how much mana is produced, and mana given by hybrid, Phyrexian or generic symbols
+106.13	cited	MTG.execWith
 107.1	impl	amounts are integers and unknown values are 0 (`getD 0`)
 107.1a	cited	MTG.Env.amount
 107.1b	cited	MTG.Env.amount MTG.Env.nat
@@ -279,7 +279,7 @@ rule	class	declarations or note
 113.6f	impl	each ability lists the zones it functions in
 113.6g	impl	each ability lists the zones it functions in
 113.6h	impl	each ability lists the zones it functions in
-113.6i	gap	"counters can't be put on this"
+113.6i	cited	MTG.replaceEntering
 113.6j	impl	each ability lists the zones it functions in
 113.6k	impl	each ability lists the zones it functions in
 113.6m	impl	each ability lists the zones it functions in
@@ -374,29 +374,29 @@ rule	class	declarations or note
 118.6a	cited	MTG.Env.canCast
 118.7	cited	MTG.CostChange MTG.ManaCost.reduce MTG.Env.costChanges
 118.7a	cited	MTG.ManaCost.reduce
-118.7b	gap	reductions by colored, Phyrexian or snow mana
+118.7b	cited	MTG.ManaCost.reduceBy
 118.7c	cited	MTG.ManaCost.reduce MTG.reduce_keeps_colors
 118.7d	cited	MTG.ManaCost.reduceBy
 118.7e	cited	MTG.ManaCost.reduceBy
-118.7f	gap	reductions by colored, Phyrexian or snow mana
-118.7g	gap	reductions by colored, Phyrexian or snow mana
+118.7f	cited	MTG.ManaCost.reduceBy
+118.7g	cited	MTG.ManaCost.reduceBy
 118.8	cited	MTG.Cost MTG.settleCost MTG.Env.costChanges
 118.8a	cited	MTG.Env.costChanges
 118.8b	cited	MTG.Env.costChanges
-118.8c	gap	being told to cast something "if able" with a mandatory additional or alternative cost
+118.8c	cited	MTG.execWith
 118.8d	impl	the mana cost and what is paid are kept apart; a `Permission` has one alternative cost
 118.9	cited	MTG.Permission MTG.Env.ownWays MTG.Env.permissions MTG.Env.costChanges
 118.9a	cited	MTG.Env.ownWays
-118.9b	gap	being told to cast something "if able" with a mandatory additional or alternative cost
+118.9b	cited	MTG.PlayCost
 118.9c	impl	the mana cost and what is paid are kept apart; a `Permission` has one alternative cost
 118.9d	cited	MTG.Env.ownWays
 118.10	impl	`payAll` pays each cost once and records what really happened
 118.11	impl	`payAll` pays each cost once and records what really happened
 118.12	cited	MTG.payOther MTG.execWith
 118.12a	cited	MTG.execWith
-118.12b	gap	searching as part of a choice to pay
-118.13	partial	hybrid and Phyrexian symbols are settled while paying, not when the spell is announced
-118.13a	partial	hybrid and Phyrexian symbols are settled while paying, not when the spell is announced
+118.12b	cited	MTG.execWith
+118.13	cited	MTG.proposeCosts
+118.13a	cited	MTG.proposeCosts
 118.13b	impl	symbols are settled while paying
 118.13c	impl	symbols are settled while paying
 118.14	cited	MTG.Permission
@@ -472,11 +472,11 @@ rule	class	declarations or note
 122.1j	cited	MTG.CounterKind MTG.applyCounters
 122.2	impl	counters belong to the object, and a zone change makes a new one
 122.3	cited	MTG.checkSBA
-122.4	gap	"can't have more than N counters" and "when the Nth counter"
+122.4	cited	MTG.checkSBA
 122.5	cited	MTG.removeCounters
 122.6	cited	MTG.replaceEntering MTG.putCounters
 122.6a	cited	MTG.replaceEntering MTG.putCounters
-122.7	gap	"can't have more than N counters" and "when the Nth counter"
+122.7	cited	MTG.Trigger.matches
 122.8	cited	MTG.putCounters
 122.9	impl	last known counters are kept with the old object
 123.1	out	stickers
@@ -605,7 +605,7 @@ rule	class	declarations or note
 208.1	cited	MTG.Env.readStat
 208.2	impl	`Static.defines`
 208.2a	impl	`Static.defines`
-208.2b	gap	choosing power and toughness as a creature enters
+208.2b	cited	MTG.replaceEntering
 208.3	cited	MTG.runLayers
 208.3a	cited	MTG.runLayers
 208.4	impl	`Stat.basePower`, `Stat.baseToughness`
@@ -668,7 +668,7 @@ rule	class	declarations or note
 303.4h	impl	`attach` does nothing if it would be illegal (`Env.canAttach`)
 303.4i	partial	an Aura put onto the battlefield chooses its host itself
 303.4j	impl	`attach` does nothing if it would be illegal (`Env.canAttach`)
-303.4k	gap	Auras turned face up
+303.4k	cited	MTG.turnedOver
 303.4m	impl	`Ref.attached`
 303.5	info	subtypes and appearance
 303.6	info	subtypes and appearance
@@ -708,7 +708,7 @@ rule	class	declarations or note
 307.3	info	subtypes and appearance
 307.4	cited	MTG.moveAllAux
 307.5	cited	MTG.Game.sorceryTiming
-307.5a	gap	"if a sorcery couldn't have been cast"
+307.5a	cited	MTG.Env.cond
 308.1	impl	an object satisfies a filter for any of its types
 308.2	cited	MTG.Subtype MTG.Subtype.fits
 308.3	info	subtypes and appearance
@@ -824,7 +824,7 @@ rule	class	declarations or note
 401.4	cited	MTG.moveAllAux
 401.5	partial	looking at the top card is allowed (`PlayerQuality.lookAtTop`), but nothing hides the others
 401.6	partial	looking at the top card is allowed (`PlayerQuality.lookAtTop`), but nothing hides the others
-401.7	gap	putting a card into a library Nth from the top
+401.7	cited	MTG.Game.placeInLibrary
 402.1	cited	MTG.Player
 402.2	cited	MTG.PlayerQuality MTG.cleanupStep
 402.3	info	what players may look at, and how piles are kept
@@ -835,7 +835,7 @@ rule	class	declarations or note
 403.5	info	what players may look at, and how piles are kept
 404.1	info	what players may look at, and how piles are kept
 404.2	info	what players may look at, and how piles are kept
-404.3	gap	the owner doesn't choose the order of cards put into a graveyard together
+404.3	cited	MTG.moveAllAux
 405.1	cited	MTG.StackText
 405.2	cited	MTG.castSpell
 405.3	cited	MTG.putPending
@@ -879,7 +879,7 @@ rule	class	declarations or note
 500.8	cited	MTG.execWith
 500.9	cited	MTG.finishStep
 500.10	cited	MTG.finishStep
-500.10a	gap	extra steps or phases for a player whose turn it isn't
+500.10a	cited	MTG.execWith
 500.11	cited	MTG.finishStep
 500.12	impl	`Game.tick` goes straight from one step to the next
 501.1	cited	MTG.Step MTG.turnSteps
@@ -890,7 +890,7 @@ rule	class	declarations or note
 502.4	cited	MTG.untapStep
 503.1	cited	MTG.beginStep
 503.1a	cited	MTG.beginStep
-503.2	gap	"cast this only after …", "before …" or "during combat" as printed on old spells
+503.2	cited	MTG.Env.cond
 504.1	cited	MTG.beginStep
 504.2	cited	MTG.beginStep
 505.1	cited	MTG.Step MTG.turnSteps
@@ -912,26 +912,26 @@ rule	class	declarations or note
 506.3b	cited	MTG.attackPlace
 506.3c	cited	MTG.attackPlace
 506.3d	impl	a creature that starts attacking later has no blockers
-506.3e	gap	putting creatures onto the battlefield blocking, and battles that are creatures
-506.3f	gap	putting creatures onto the battlefield blocking, and battles that are creatures
-506.3g	gap	putting creatures onto the battlefield blocking, and battles that are creatures
-506.4	cited	MTG.Attacker MTG.Game.move MTG.removeFromCombat MTG.noteChanges
+506.3e	cited	MTG.startBlocking
+506.3f	cited	MTG.moveAllAux MTG.startBlocking
+506.3g	cited	MTG.startBlocking
+506.4	cited	MTG.Attacker MTG.Game.move MTG.removeFromCombat MTG.phaseOutObjs MTG.Env.stillPrey MTG.noteChanges
 506.4a	cited	MTG.removeFromCombat
 506.4b	impl	being tapped later changes nothing about an attack
 506.4c	cited	MTG.Env.defenderTarget
 506.4d	cited	MTG.attackPlace
-506.4e	gap	putting creatures onto the battlefield blocking, and battles that are creatures
+506.4e	cited	MTG.Env.stillPrey
 506.5	impl	`Trigger.attacksAlone` looks at the declaration
-506.6	gap	"attacks a player alone", "had to attack"
-506.7	gap	"attacks a player alone", "had to attack"
-506.8	gap	"cast this only after …", "before …" or "during combat" as printed on old spells
-506.8a	gap	"cast this only after …", "before …" or "during combat" as printed on old spells
-506.8b	gap	"cast this only after …", "before …" or "during combat" as printed on old spells
-506.8c	gap	"cast this only after …", "before …" or "during combat" as printed on old spells
-506.8d	gap	"cast this only after …", "before …" or "during combat" as printed on old spells
-506.8e	gap	"cast this only after …", "before …" or "during combat" as printed on old spells
-506.8f	gap	"cast this only after …", "before …" or "during combat" as printed on old spells
-506.8g	gap	"cast this only after …", "before …" or "during combat" as printed on old spells
+506.6	cited	MTG.Env.sat MTG.Trigger.matches
+506.7	cited	MTG.Env.sat MTG.Env.hasToAttack
+506.8	cited	MTG.Env.cond
+506.8a	cited	MTG.Env.cond
+506.8b	cited	MTG.Env.cond
+506.8c	cited	MTG.Env.cond
+506.8d	cited	MTG.Env.cond
+506.8e	cited	MTG.Env.cond
+506.8f	cited	MTG.Env.cond
+506.8g	cited	MTG.Env.cond
 507.1	cited	MTG.beginStep
 507.2	cited	MTG.beginStep
 508.1	cited	MTG.askAttack MTG.declareAttackers
@@ -939,7 +939,7 @@ rule	class	declarations or note
 508.1b	cited	MTG.Defender MTG.Env.defenders
 508.1c	cited	MTG.Quality MTG.Env.canAttack MTG.Env.attackLegal
 508.1d	cited	MTG.Quality MTG.Env.attackLegal
-508.1e	gap	banding
+508.1e	cited	MTG.declareBands
 508.1f	cited	MTG.declareAttackers
 508.1g	cited	MTG.declareAttackers
 508.1h	cited	MTG.Env.taxes MTG.declareAttackers
@@ -955,7 +955,7 @@ rule	class	declarations or note
 508.3b	cited	MTG.Trigger.matches
 508.3c	cited	MTG.Trigger.matches
 508.3d	cited	MTG.Trigger.matches
-508.3e	gap	"whenever a player attacks another player"
+508.3e	cited	MTG.Trigger.matches
 508.3f	impl	`Trigger.attacksUnblocked`
 508.4	cited	MTG.attackPlace
 508.4a	cited	MTG.attackPlace
@@ -966,10 +966,10 @@ rule	class	declarations or note
 508.5	cited	MTG.Env.defendingPlayer
 508.5a	cited	MTG.Env.defendingPlayer
 508.6	cited	MTG.declareAttackers
-508.7	gap	choosing again what a creature attacks
-508.7a	gap	choosing again what a creature attacks
-508.7b	gap	choosing again what a creature attacks
-508.7c	gap	choosing again what a creature attacks
+508.7	cited	MTG.execWith
+508.7a	cited	MTG.Env.otherPrey
+508.7b	cited	MTG.Env.otherPrey
+508.7c	cited	MTG.Env.otherPrey
 508.7d	gap	choosing again what a creature attacks
 508.7e	gap	choosing again what a creature attacks
 508.8	cited	MTG.beginStep
@@ -981,7 +981,7 @@ rule	class	declarations or note
 509.1e	cited	MTG.declareBlockers
 509.1f	cited	MTG.declareBlockers
 509.1g	cited	MTG.Attacker MTG.declareBlockers
-509.1h	cited	MTG.Attacker MTG.declareBlockers
+509.1h	cited	MTG.Attacker MTG.becomeBlocked MTG.declareBlockers
 509.1i	cited	MTG.declareBlockers
 509.2	cited	MTG.beginStep
 509.2a	cited	MTG.declareBlockers
@@ -990,12 +990,12 @@ rule	class	declarations or note
 509.3b	cited	MTG.Trigger.matches
 509.3c	cited	MTG.Trigger.matches
 509.3d	cited	MTG.Trigger.matches
-509.3e	gap	"blocks two or more creatures"
+509.3e	cited	MTG.Trigger.matches
 509.3f	impl	`Trigger.blocks` counts each blocking creature
 509.3g	impl	`Trigger.attacksUnblocked`
-509.4	gap	putting creatures onto the battlefield blocking, and battles that are creatures
-509.4a	gap	putting creatures onto the battlefield blocking, and battles that are creatures
-509.4b	gap	putting creatures onto the battlefield blocking, and battles that are creatures
+509.4	cited	MTG.startBlocking
+509.4a	cited	MTG.startBlocking
+509.4b	cited	MTG.startBlocking
 510.1	cited	MTG.combatDamage
 510.1a	cited	MTG.assignAttacker MTG.assignBlocker
 510.1b	cited	MTG.Env.defenderTarget MTG.assignAttacker
@@ -1021,7 +1021,7 @@ rule	class	declarations or note
 601.1a	info	older wordings
 601.2	cited	MTG.M.attempt MTG.castSpell MTG.takePriority
 601.2a	cited	MTG.castSpell
-601.2b	cited	MTG.ModeChoice MTG.CastInfo MTG.chooseModes MTG.settleSymbols MTG.settleCost MTG.castSpell
+601.2b	cited	MTG.ModeChoice MTG.CastInfo MTG.chooseModes MTG.settleSymbols MTG.settleCost MTG.proposeCosts MTG.castSpell
 601.2c	cited	MTG.TargetSpec MTG.ModeChoice MTG.Env.canTarget MTG.Env.compatible MTG.chooseTargets MTG.chooseModeTargets MTG.Env.modeFeasible MTG.castSpell
 601.2d	cited	MTG.TargetSpec MTG.ModeChoice MTG.divideAmong MTG.chooseModeTargets MTG.castSpell
 601.2e	cited	MTG.castSpell
@@ -1074,7 +1074,7 @@ rule	class	declarations or note
 603.2e	cited	MTG.Trigger.matches
 603.2f	cited	MTG.Env.triggers
 603.2g	cited	MTG.Trigger.matches
-603.2h	partial	"do this only once each turn" is treated like "this triggers only once each turn"
+603.2h	cited	MTG.notice MTG.execWith
 603.3	cited	MTG.Pending MTG.notice MTG.moveAllAux MTG.putTriggered MTG.putPending
 603.3a	cited	MTG.putTriggered
 603.3b	cited	MTG.putPending MTG.settle
@@ -1094,22 +1094,22 @@ rule	class	declarations or note
 603.7c	cited	MTG.Ctx.settle
 603.7d	cited	MTG.Ctx.settle
 603.7e	cited	MTG.Ctx.settle
-603.7f	gap	delayed triggers made by replacement effects or by actions of static abilities
+603.7f	cited	MTG.Waiting.follow
 603.7g	gap	delayed triggers made by replacement effects or by actions of static abilities
 603.7h	impl	delayed triggers keep the context of whatever created them
 603.8	cited	MTG.Trigger MTG.noticeStates
 603.9	impl	`Trigger.losesGame` looks back in time
 603.10	cited	MTG.Env.chars MTG.Trigger.looksBack MTG.notice MTG.Game.move_leaves_trace
 603.10a	cited	MTG.Trigger.looksBack
-603.10b	gap	triggers on phasing out, becoming unattached, losing control or being countered
-603.10c	gap	triggers on phasing out, becoming unattached, losing control or being countered
-603.10d	gap	triggers on phasing out, becoming unattached, losing control or being countered
-603.10e	gap	triggers on phasing out, becoming unattached, losing control or being countered
+603.10b	cited	MTG.Deed.looksBack MTG.phaseOutObjs
+603.10c	cited	MTG.Deed.looksBack MTG.moveAllAux MTG.unattachObjs
+603.10d	cited	MTG.Deed.looksBack MTG.moveAllAux MTG.noteChanges
+603.10e	cited	MTG.Deed.looksBack MTG.counterObjs
 603.10f	impl	`Trigger.losesGame` looks back in time
 603.10g	out	Planechase
 603.11	cited	MTG.drawOne
 603.12	cited	MTG.execWith
-603.12a	partial	one reflexive trigger is made each time the instruction is followed
+603.12a	cited	MTG.execWith
 604.1	cited	MTG.Static MTG.Game.statics
 604.2	cited	MTG.Static MTG.Game.statics
 604.3	cited	MTG.Game.statics MTG.Game.staticEffects
@@ -1135,7 +1135,7 @@ rule	class	declarations or note
 606.2	cited	MTG.Cards.loyalty
 606.3	cited	MTG.Env.canActivate MTG.activateAbility
 606.4	cited	MTG.Cost MTG.Env.canActivate MTG.payOther MTG.activateAbility
-606.5	gap	several loyalty costs at once
+606.5	cited	MTG.Env.loyaltyExtra MTG.combineLoyalty
 606.6	cited	MTG.payOther
 607.1	cited	MTG.Ref MTG.Env.refs
 607.1a	impl	linked abilities share the lists of their object (`Obj.linked`, `chosenColor`, `CastInfo.tags`)
@@ -1147,8 +1147,8 @@ rule	class	declarations or note
 607.2b	gap	linked abilities of other kinds: replacement effects that exile, created objects, noted information, anchor words, costs paid on entering
 607.2c	gap	linked abilities of other kinds: replacement effects that exile, created objects, noted information, anchor words, costs paid on entering
 607.2d	impl	linked abilities share the lists of their object (`Obj.linked`, `chosenColor`, `CastInfo.tags`)
-607.2e	gap	linked abilities of other kinds: replacement effects that exile, created objects, noted information, anchor words, costs paid on entering
-607.2f	gap	linked abilities of other kinds: replacement effects that exile, created objects, noted information, anchor words, costs paid on entering
+607.2e	cited	MTG.Env.amount
+607.2f	cited	MTG.chooseAs
 607.2g	gap	linked abilities of other kinds: replacement effects that exile, created objects, noted information, anchor words, costs paid on entering
 607.2h	gap	linked abilities of other kinds: replacement effects that exile, created objects, noted information, anchor words, costs paid on entering
 607.2i	impl	linked abilities share the lists of their object (`Obj.linked`, `chosenColor`, `CastInfo.tags`)
@@ -1172,7 +1172,7 @@ rule	class	declarations or note
 608.2f	cited	MTG.Env.players MTG.execWith
 608.2g	cited	MTG.execWith
 608.2h	cited	MTG.Env.chars MTG.Env.amount MTG.Env.cond MTG.Mod.freeze MTG.execWith
-608.2i	cited	MTG.TurnStat
+608.2i	cited	MTG.TurnStat MTG.DamageRecord
 608.2j	impl	resolution reads what it needs when it needs it, and triggers wait until it's over
 608.2k	cited	MTG.Ref MTG.EventInfo MTG.Env.refs
 608.2m	cited	MTG.resolveTop
@@ -1279,9 +1279,9 @@ rule	class	declarations or note
 614.1	cited	MTG.Replacement MTG.LastingKind MTG.Env.waiting
 614.1a	cited	MTG.Change.apply MTG.countersAfterChanges MTG.gainLife MTG.createTokens
 614.1b	impl	`PlayerQuality.skips`
-614.1c	cited	MTG.AsEnters MTG.replaceEntering
+614.1c	cited	MTG.AsEnters MTG.chooseAs MTG.replaceEntering
 614.1d	cited	MTG.replaceEntering
-614.1e	gap	"as this is turned face up", and an action joined to a skip
+614.1e	cited	MTG.chooseAs MTG.turnedOver
 614.2	cited	MTG.Env.waiting
 614.3	impl	`Env.waiting` collects the effects that apply to an event that is really about to happen
 614.4	cited	MTG.Env.waiting
@@ -1293,14 +1293,14 @@ rule	class	declarations or note
 614.9	cited	MTG.DamageChange MTG.Waiting.damageChange
 614.10	cited	MTG.execWith MTG.beginStep MTG.Game.whoIsNext MTG.Game.whoIsNext_skips
 614.10a	cited	MTG.execWith MTG.beginStep MTG.Game.whoIsNext
-614.10b	gap	"as this is turned face up", and an action joined to a skip
+614.10b	cited	MTG.beginStep MTG.finishStep
 614.11	cited	MTG.drawOne
 614.11a	impl	each draw is replaced by itself
 614.11b	impl	each draw is replaced by itself
 614.12	cited	MTG.Move MTG.replaceEntering
-614.12a	cited	MTG.AsEnters MTG.replaceEntering
+614.12a	cited	MTG.AsEnters MTG.chooseAs MTG.replaceEntering
 614.12b	cited	MTG.replaceEntering
-614.12c	gap	"can't enter", and entering under someone else's control because of a replacement effect
+614.12c	cited	MTG.chooseAs
 614.13	cited	MTG.replaceEntering
 614.13a	gap	one permanent's entering effects affecting another that enters at the same time
 614.13b	gap	one permanent's entering effects affecting another that enters at the same time
@@ -1317,10 +1317,10 @@ rule	class	declarations or note
 615.2	impl	`Replacement.damage` describes the source with a filter
 615.3	cited	MTG.Env.waiting
 615.4	impl	`Env.waiting` collects the effects that apply to an event that is really about to happen
-615.5	gap	additional effects of prevention, and "when damage is prevented this way"
+615.5	cited	MTG.Waiting.follow
 615.6	cited	MTG.Waiting.damageChange
-615.7	cited	MTG.DamageChange MTG.replaceDamage
-615.8	gap	choosing a source of damage
+615.7	cited	MTG.DamageChange MTG.Replacement.wear MTG.replaceDamage
+615.8	cited	MTG.Replacement.wear
 615.9	gap	choosing a source of damage
 615.10	cited	MTG.DamageChange MTG.replaceDamage
 615.11	gap	additional effects of prevention, and "when damage is prevented this way"
@@ -1363,7 +1363,7 @@ rule	class	declarations or note
 700.8c	impl	`Amount.party`
 700.8d	gap	choosing a party, "was activated this turn", triggers on facing a dilemma
 700.9	cited	MTG.Env.sat
-700.10	gap	choosing a party, "was activated this turn", triggers on facing a dilemma
+700.10	cited	MTG.Deed MTG.Env.sat MTG.activateAbility
 700.11	impl	`TurnStat.descended`
 700.12	cited	MTG.Filter.outlaw
 700.12a	cited	MTG.Filter.outlaw
@@ -1371,7 +1371,7 @@ rule	class	declarations or note
 700.14	cited	MTG.Trigger.matches
 700.15	info	how terms are used
 700.16	cited	MTG.Filter.worthy
-700.17	gap	choosing a party, "was activated this turn", triggers on facing a dilemma
+700.17	cited	MTG.Deed MTG.Env.amount MTG.Body.dilemma
 701.1	info	how terms are used
 701.2	cited	MTG.execWith
 701.2a	impl	activating, casting and playing are the actions of `Env.actions`
@@ -1382,7 +1382,7 @@ rule	class	declarations or note
 701.3d	impl	`Effect.unattach`
 701.4	info	title
 701.4a	impl	`Cost.behold`
-701.4b	gap	"if a Dragon was beheld"
+701.4b	cited	MTG.castSpell
 701.5	info	title
 701.5a	impl	activating, casting and playing are the actions of `Env.actions`
 701.5b	impl	activating, casting and playing are the actions of `Env.actions`
@@ -1407,7 +1407,7 @@ rule	class	declarations or note
 701.10c	impl	doubling is written with `Amount` arithmetic, `gainLife` and `doubleCounters`
 701.10d	impl	doubling is written with `Amount` arithmetic, `gainLife` and `doubleCounters`
 701.10e	impl	doubling is written with `Amount` arithmetic, `gainLife` and `doubleCounters`
-701.10f	gap	doubling mana
+701.10f	cited	MTG.execWith
 701.10g	cited	MTG.DamageChange MTG.Change.apply
 701.11	info	title
 701.11a	impl	doubling is written with `Amount` arithmetic, `gainLife` and `doubleCounters`
@@ -1479,10 +1479,10 @@ rule	class	declarations or note
 701.24a	cited	MTG.Query MTG.M.randomOrder MTG.shuffleLibrary
 701.24b	impl	the found card is put on top after shuffling (`Effect.searchToTop`)
 701.24c	cited	MTG.shuffleLibrary
-701.24d	partial	a library isn't shuffled if no object would be shuffled into it, unless the instruction is about a whole graveyard
-701.24e	gap	triggers on shuffling, and shuffling while something is put into a library
-701.24f	gap	triggers on shuffling, and shuffling while something is put into a library
-701.24g	gap	triggers on shuffling, and shuffling while something is put into a library
+701.24d	cited	MTG.execWith
+701.24e	cited	MTG.Deed MTG.shuffleLibrary
+701.24f	cited	MTG.shuffleLibrary
+701.24g	cited	MTG.moveAllAux
 701.25	cited	MTG.scryOrSurveil
 701.25a	cited	MTG.scryOrSurveil
 701.25b	cited	MTG.scryOrSurveil
@@ -1498,9 +1498,9 @@ rule	class	declarations or note
 701.27d	cited	MTG.transformObjs
 701.27e	impl	`transformObjs` ignores what can't transform
 701.27f	cited	MTG.execWith
-701.27g	partial	only ordinary abilities are stopped from transforming their permanent twice (701.27f), not delayed ones
-701.27h	gap	"transformed permanent", "as this transforms"
-701.27i	gap	"transformed permanent", "as this transforms"
+701.27g	cited	MTG.resolveTop
+701.27h	cited	MTG.Env.sat
+701.27i	cited	MTG.turnedOver
 701.27j	impl	`EnterHow.back`
 701.28	info	title
 701.28a	cited	MTG.transformObjs MTG.Act.convert
@@ -1541,7 +1541,7 @@ rule	class	declarations or note
 701.37	info	title
 701.37a	cited	MTG.Act.monstrosity
 701.37b	cited	MTG.Act.monstrosity
-701.37c	gap	an ability that asks how much X was when it became monstrous
+701.37c	cited	MTG.Env.amount MTG.Act.monstrosity
 701.38	info	title
 701.38a	cited	MTG.execWith
 701.38b	cited	MTG.execWith
@@ -1645,7 +1645,7 @@ rule	class	declarations or note
 701.61a	cited	MTG.Act.forage
 701.62	info	title
 701.62a	cited	MTG.Act.manifestDread
-701.62b	gap	triggers on manifesting dread, bending or blighting
+701.62b	cited	MTG.Deed MTG.Act.manifestDread
 701.63	info	title
 701.63a	cited	MTG.Act.endure
 701.63b	cited	MTG.Act.endure
@@ -1654,19 +1654,19 @@ rule	class	declarations or note
 701.64b	cited	MTG.Act.harness
 701.65	info	title
 701.65a	cited	MTG.Act.airbend
-701.65b	gap	triggers on manifesting dread, bending or blighting
+701.65b	cited	MTG.Deed MTG.Act.airbend
 701.66	info	title
 701.66a	cited	MTG.Act.earthbendTarget MTG.Act.earthbend
-701.66b	gap	triggers on manifesting dread, bending or blighting
+701.66b	cited	MTG.Deed MTG.Act.earthbend
 701.67	info	title
 701.67a	cited	MTG.payAll
 701.67b	cited	MTG.payAll
-701.67c	gap	triggers on manifesting dread, bending or blighting
+701.67c	cited	MTG.Deed MTG.payAll
 701.68	info	title
 701.68a	cited	MTG.payOther MTG.Act.blight
 701.68b	cited	MTG.payOther MTG.Act.blightCost
 701.68c	cited	MTG.payOther
-701.68d	gap	triggers on manifesting dread, bending or blighting
+701.68d	cited	MTG.Deed MTG.Act.blight
 701.69	info	title
 701.69a	cited	MTG.execWith
 701.70	info	title
@@ -1676,7 +1676,7 @@ rule	class	declarations or note
 701.72	info	title
 701.72a	cited	MTG.Act.assimilate
 701.72b	cited	MTG.Act.assimilateCard
-701.72c	gap	abilities linked to assimilating
+701.72c	cited	MTG.Deed MTG.Act.assimilate
 702.1	cited	MTG.KeywordKind MTG.Keyword MTG.Chars.allAbilities
 702.1a	cited	MTG.Keyword
 702.1b	impl	a keyword granted by an effect is a whole `Keyword`, with its number, cost and quality
@@ -1709,7 +1709,7 @@ rule	class	declarations or note
 702.6b	info	"X is a static ability", older cards and cross-references
 702.6c	cited	MTG.Keyword.expand
 702.6d	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
-702.6e	gap	equip planeswalker
+702.6e	cited	MTG.Keyword.expand
 702.7	info	title
 702.7a	info	"X is a static ability", older cards and cross-references
 702.7b	cited	MTG.combatDamage MTG.Env.needsFirstStrikeStep
@@ -1770,8 +1770,8 @@ rule	class	declarations or note
 702.16j	cited	MTG.Env.protectedFrom
 702.16k	impl	hexproof and protection are checked one quality at a time
 702.16m	impl	having a keyword twice is no different when only its presence is checked (`Chars.hasKeyword`)
-702.16n	gap	Auras that aren't removed by the protection they give
-702.16p	gap	Auras that aren't removed by the protection they give
+702.16n	cited	MTG.Env.canAttach
+702.16p	cited	MTG.Env.canAttach
 702.17	info	title
 702.17a	info	"X is a static ability", older cards and cross-references
 702.17b	cited	MTG.Env.canBlock
@@ -1782,9 +1782,9 @@ rule	class	declarations or note
 702.19	info	title
 702.19a	info	"X is a static ability", older cards and cross-references
 702.19b	cited	MTG.assignAttacker
-702.19c	gap	trample over planeswalkers
+702.19c	cited	MTG.assignAttacker
 702.19d	cited	MTG.assignAttacker
-702.19e	gap	trample over planeswalkers
+702.19e	cited	MTG.assignAttacker
 702.19f	cited	MTG.assignAttacker
 702.19g	impl	having a keyword twice is no different when only its presence is checked (`Chars.hasKeyword`)
 702.20	info	title
@@ -1793,20 +1793,20 @@ rule	class	declarations or note
 702.20c	impl	having a keyword twice is no different when only its presence is checked (`Chars.hasKeyword`)
 702.21	info	title
 702.21a	cited	MTG.Keyword.expand
-702.21b	gap	ward with X
+702.21b	cited	MTG.settleCost
 702.22	info	title
-702.22a	gap	banding
-702.22b	gap	banding
-702.22c	gap	banding
-702.22d	gap	banding
-702.22e	gap	banding
-702.22f	gap	banding
-702.22g	gap	banding
-702.22h	gap	banding
-702.22i	gap	banding
-702.22j	gap	banding
-702.22k	gap	banding
-702.22m	gap	banding
+702.22a	cited	MTG.Env.hasBanding
+702.22b	cited	MTG.Env.hasBanding
+702.22c	cited	MTG.Env.bandLegal MTG.declareBands
+702.22d	cited	MTG.declareBands
+702.22e	cited	MTG.declareBands
+702.22f	cited	MTG.declareBands
+702.22g	cited	MTG.declareBands
+702.22h	cited	MTG.becomeBlocked
+702.22i	cited	MTG.becomeBlocked
+702.22j	cited	MTG.Env.bandedTogether MTG.assignAttacker
+702.22k	cited	MTG.Env.bandedTogether MTG.assignBlocker
+702.22m	cited	MTG.Env.hasBanding
 702.23	info	title
 702.23a	cited	MTG.Keyword.expand
 702.23b	impl	the bonus is computed as the ability resolves
@@ -1820,7 +1820,7 @@ rule	class	declarations or note
 702.26	info	title
 702.26a	cited	MTG.execWith MTG.untapStep
 702.26b	cited	MTG.Env.visible
-702.26c	cited	MTG.Game.phaseOut MTG.Game.phaseIn MTG.untapStep
+702.26c	cited	MTG.Game.phaseOut MTG.Game.phaseIn MTG.phaseOutObjs MTG.untapStep
 702.26d	cited	MTG.Env.visible
 702.26e	impl	effects keep naming a phased-out permanent, but nothing sees it (`Env.visible`)
 702.26f	impl	effects keep naming a phased-out permanent, but nothing sees it (`Env.visible`)
@@ -1842,7 +1842,7 @@ rule	class	declarations or note
 702.29a	cited	MTG.Keyword.expand MTG.activateAbility
 702.29b	impl	these abilities say in which zone they function, and exist in the others too
 702.29c	cited	MTG.activateAbility
-702.29d	partial	"cycles or discards" triggers for both events
+702.29d	cited	MTG.Trigger.cyclesOrDiscards
 702.29e	cited	MTG.Keyword.expand
 702.29f	impl	typecycling is cycling with a search
 702.30	info	title
@@ -1902,7 +1902,7 @@ rule	class	declarations or note
 702.44	info	title
 702.44a	cited	MTG.Keyword.expand
 702.44b	impl	`CastInfo.manaSpent`
-702.44c	gap	sunburst that sets another number
+702.44c	cited	MTG.Keyword.expand
 702.44d	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.45	info	title
 702.45a	cited	MTG.Keyword.expand
@@ -1979,8 +1979,8 @@ rule	class	declarations or note
 702.64b	impl	one `Replacement.damage` for each instance and source
 702.64c	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.65	info	title
-702.65a	gap	aura swap
-702.65b	gap	aura swap
+702.65a	cited	MTG.Keyword.expand MTG.auraSwap
+702.65b	cited	MTG.auraSwap
 702.66	info	title
 702.66a	cited	MTG.payWithHelp
 702.66b	cited	MTG.payWithHelp
@@ -2012,7 +2012,7 @@ rule	class	declarations or note
 702.75a	cited	MTG.Keyword.expand
 702.75b	info	"X is a static ability", older cards and cross-references
 702.76	info	title
-702.76a	partial	the creature that dealt the damage must still be on the battlefield
+702.76a	cited	MTG.DamageRecord MTG.Env.cond MTG.Keyword.expand
 702.77	info	title
 702.77a	cited	MTG.Keyword.expand
 702.77b	impl	these abilities say in which zone they function, and exist in the others too
@@ -2030,7 +2030,7 @@ rule	class	declarations or note
 702.81a	cited	MTG.Keyword.expand
 702.82	info	title
 702.82a	cited	MTG.replaceEntering
-702.82b	gap	abilities that ask how many creatures were devoured
+702.82b	cited	MTG.replaceEntering
 702.82c	cited	MTG.replaceEntering
 702.83	info	title
 702.83a	cited	MTG.Keyword.expand
@@ -2039,7 +2039,7 @@ rule	class	declarations or note
 702.84a	cited	MTG.Keyword.expand
 702.85	info	title
 702.85a	cited	MTG.execWith
-702.85b	gap	doing something with the cards exiled by cascade
+702.85b	cited	MTG.execWith
 702.85c	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.86	info	title
 702.86a	cited	MTG.Keyword.expand
@@ -2115,7 +2115,7 @@ rule	class	declarations or note
 702.104a	cited	MTG.replaceEntering
 702.104b	impl	the tribute that was paid is a designation
 702.105	info	title
-702.105a	partial	attacking a planeswalker counts as attacking its controller
+702.105a	cited	MTG.Keyword.expand
 702.105b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.106	info	title
 702.106a	out	conspiracies and Attractions
@@ -2133,7 +2133,7 @@ rule	class	declarations or note
 702.109a	cited	MTG.Keyword.expand MTG.endOfTurnFates
 702.110	info	title
 702.110a	cited	MTG.Keyword.expand
-702.110b	partial	exploit can be answered by "when you do", but there is no trigger on another creature exploiting
+702.110b	cited	MTG.Deed MTG.Keyword.expand
 702.111	info	title
 702.111a	info	"X is a static ability", older cards and cross-references
 702.111b	cited	MTG.Env.minBlockers MTG.Env.blocksLegal
@@ -2170,10 +2170,10 @@ rule	class	declarations or note
 702.121b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.122	info	title
 702.122a	cited	MTG.Keyword.expand
-702.122b	gap	abilities that refer to who crewed, saddled or mentored, or to training
-702.122c	gap	abilities that refer to who crewed, saddled or mentored, or to training
-702.122d	gap	abilities that refer to who crewed, saddled or mentored, or to training
-702.122e	gap	abilities that refer to who crewed, saddled or mentored, or to training
+702.122b	cited	MTG.Deed MTG.activateAbility
+702.122c	cited	MTG.Deed MTG.Env.sat MTG.activateAbility
+702.122d	cited	MTG.Quality MTG.Keyword.expand
+702.122e	cited	MTG.Deed MTG.Keyword.expand MTG.Trigger.matches
 702.123	info	title
 702.123a	cited	MTG.Keyword.expand
 702.123b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
@@ -2221,7 +2221,7 @@ rule	class	declarations or note
 702.134	info	title
 702.134a	cited	MTG.Keyword.expand
 702.134b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
-702.134c	gap	abilities that refer to who crewed, saddled or mentored, or to training
+702.134c	cited	MTG.Deed MTG.Keyword.expand MTG.Trigger.matches
 702.135	info	title
 702.135a	cited	MTG.Keyword.expand
 702.135b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
@@ -2251,12 +2251,12 @@ rule	class	declarations or note
 702.141a	cited	MTG.Keyword.expand
 702.142	info	title
 702.142a	cited	MTG.Ability.boast
-702.142b	gap	abilities that refer to boasting, foretelling, plotting, exhausting, warping or giving a gift
+702.142b	cited	MTG.Deed MTG.Trigger.matches MTG.activateAbility
 702.143	info	title
 702.143a	cited	MTG.Env.asides MTG.perform
 702.143b	cited	MTG.perform
 702.143c	cited	MTG.Keyword.expand
-702.143d	gap	abilities that refer to boasting, foretelling, plotting, exhausting, warping or giving a gift
+702.143d	cited	MTG.Act.becomeForetold
 702.143e	info	how face-down cards are kept and shown
 702.143f	info	how face-down cards are kept and shown
 702.144	info	title
@@ -2280,7 +2280,7 @@ rule	class	declarations or note
 702.149	info	title
 702.149a	cited	MTG.Keyword.expand
 702.149b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
-702.149c	gap	abilities that refer to who crewed, saddled or mentored, or to training
+702.149c	cited	MTG.Deed MTG.Keyword.expand MTG.Trigger.matches
 702.150	info	title
 702.150a	cited	MTG.replaceEntering
 702.151	info	title
@@ -2307,11 +2307,11 @@ rule	class	declarations or note
 702.157a	cited	MTG.Keyword.expand
 702.157b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.158	info	title
-702.158a	gap	space sculptor
-702.158b	gap	space sculptor
-702.158c	gap	space sculptor
-702.158d	gap	space sculptor
-702.158e	gap	space sculptor
+702.158a	cited	MTG.checkSBA
+702.158b	cited	MTG.sectors
+702.158c	cited	MTG.checkSBA
+702.158d	cited	MTG.execWith
+702.158e	cited	MTG.Env.sat
 702.159	info	title
 702.159a	out	conspiracies and Attractions
 702.159b	out	conspiracies and Attractions
@@ -2356,23 +2356,23 @@ rule	class	declarations or note
 702.170	info	title
 702.170a	cited	MTG.Env.asides MTG.perform
 702.170b	cited	MTG.perform
-702.170c	partial	only the plot action itself makes a card plotted
+702.170c	cited	MTG.Act.becomePlotted
 702.170d	cited	MTG.Keyword.expand
-702.170e	gap	abilities that refer to boasting, foretelling, plotting, exhausting, warping or giving a gift
-702.170f	gap	abilities that refer to boasting, foretelling, plotting, exhausting, warping or giving a gift
+702.170e	cited	MTG.Deed MTG.perform
+702.170f	cited	MTG.Env.asides
 702.171	info	title
 702.171a	cited	MTG.Keyword.expand
 702.171b	impl	`Obj.designations`
-702.171c	gap	abilities that refer to who crewed, saddled or mentored, or to training
+702.171c	cited	MTG.Deed MTG.activateAbility
 702.172	info	title
 702.172a	info	"X is a static ability", older cards and cross-references
 702.172b	info	"X is a static ability", older cards and cross-references
 702.173	info	title
-702.173a	partial	the creature that dealt the damage must still be on the battlefield
+702.173a	cited	MTG.DamageRecord MTG.Env.cond MTG.Keyword.expand
 702.174	info	title
-702.174a	partial	the opponent who gets a gift is chosen when it's given, not when the spell is cast
+702.174a	cited	MTG.castSpell MTG.Ability.mayGift
 702.174b	cited	MTG.Ability.gift MTG.Ability.giftSpell
-702.174c	gap	abilities that refer to boasting, foretelling, plotting, exhausting, warping or giving a gift
+702.174c	cited	MTG.Deed MTG.Ability.giftSpell
 702.174d	cited	MTG.Ability.giftFood
 702.174e	cited	MTG.Ability.giftCard
 702.174f	cited	MTG.Ability.giftFish
@@ -2389,7 +2389,7 @@ rule	class	declarations or note
 702.176a	cited	MTG.Keyword.expand
 702.177	info	title
 702.177a	cited	MTG.Ability.exhaust
-702.177b	gap	abilities that refer to boasting, foretelling, plotting, exhausting, warping or giving a gift
+702.177b	cited	MTG.Deed MTG.Env.amount MTG.activateAbility
 702.178	info	title
 702.178a	cited	MTG.Ability.maxSpeed
 702.178b	impl	granted abilities keep the zones they function in
@@ -2412,11 +2412,11 @@ rule	class	declarations or note
 702.184	info	title
 702.184a	cited	MTG.Keyword.expand
 702.184b	info	"X is a static ability", older cards and cross-references
-702.184c	gap	effects that change what station counts, and creatures that can't be beamed up
+702.184c	cited	MTG.Quality MTG.Env.amount MTG.Keyword.expand
 702.185	info	title
 702.185a	cited	MTG.Keyword.expand MTG.endOfTurnFates
 702.185b	cited	MTG.endOfTurnFates
-702.185c	gap	abilities that refer to boasting, foretelling, plotting, exhausting, warping or giving a gift
+702.185c	cited	MTG.Deed MTG.Env.amount MTG.castSpell
 702.186	info	title
 702.186a	info	"X is a static ability", older cards and cross-references
 702.186b	cited	MTG.Ability.whenHarnessed
@@ -2428,7 +2428,7 @@ rule	class	declarations or note
 702.188a	cited	MTG.Keyword.expand
 702.189	info	title
 702.189a	cited	MTG.Keyword.expand
-702.189b	gap	triggers on manifesting dread, bending or blighting
+702.189b	cited	MTG.Deed MTG.Keyword.expand
 702.190	info	title
 702.190a	cited	MTG.Keyword.expand
 702.190b	cited	MTG.attackPlace MTG.resolveTop
@@ -2450,7 +2450,7 @@ rule	class	declarations or note
 702.195c	impl	a player's designations are permanent and are seen by the next computation
 702.196	info	title
 702.196a	cited	MTG.Keyword.expand
-702.196b	gap	effects that change what station counts, and creatures that can't be beamed up
+702.196b	cited	MTG.Quality MTG.Keyword.expand
 703.1	info	how turn-based and state-based actions work
 703.1a	info	how turn-based and state-based actions work
 703.2	info	how turn-based and state-based actions work
@@ -2492,10 +2492,10 @@ rule	class	declarations or note
 704.5n	cited	MTG.Env.sbaUnattach
 704.5p	cited	MTG.Env.sbaUnattach
 704.5q	cited	MTG.checkSBA
-704.5r	gap	"can't have more than N counters" and "when the Nth counter"
+704.5r	cited	MTG.checkSBA
 704.5s	cited	MTG.Game.hasUnfinishedTrigger MTG.checkSBA
 704.5t	cited	MTG.completeDungeon
-704.5u	gap	space sculptor
+704.5u	cited	MTG.checkSBA
 704.5v	cited	MTG.Game.hasUnfinishedTrigger MTG.Env.sbaGraveyard
 704.5w	cited	MTG.Env.sbaGraveyard
 704.5x	cited	MTG.checkSBA
@@ -2511,27 +2511,27 @@ rule	class	declarations or note
 704.6f	out	casual variants and Attractions
 704.7	cited	MTG.checkSBA
 704.8	cited	MTG.checkSBA
-705.1	cited	MTG.Query MTG.execWith
-705.2	cited	MTG.execWith
-705.3	gap	effects on coin flips and die rolls: fixed results, modifiers, ignoring, storing and rolling again
-706.1	cited	MTG.Query MTG.execWith
-706.1a	cited	MTG.execWith
+705.1	cited	MTG.Query MTG.flipCoin MTG.execWith
+705.2	cited	MTG.flipCoin MTG.execWith
+705.3	cited	MTG.flipCoin
+706.1	cited	MTG.Query MTG.rollDice MTG.execWith
+706.1a	cited	MTG.rollDice MTG.execWith
 706.1b	info	dice and result tables
-706.2	impl	`Effect.rollDie` gives the number to an effect, which may be a table of conditions
-706.2a	gap	effects on coin flips and die rolls: fixed results, modifiers, ignoring, storing and rolling again
-706.2b	gap	effects on coin flips and die rolls: fixed results, modifiers, ignoring, storing and rolling again
+706.2	cited	MTG.dieResult
+706.2a	cited	MTG.dieResult
+706.2b	cited	MTG.dieResult
 706.3	impl	`Effect.rollDie` gives the number to an effect, which may be a table of conditions
 706.3a	cited	MTG.execWith
 706.3b	info	dice and result tables
-706.3c	gap	effects on coin flips and die rolls: fixed results, modifiers, ignoring, storing and rolling again
-706.4	impl	`Effect.rollDie` gives the number to an effect, which may be a table of conditions
-706.5	gap	effects on coin flips and die rolls: fixed results, modifiers, ignoring, storing and rolling again
-706.6	gap	effects on coin flips and die rolls: fixed results, modifiers, ignoring, storing and rolling again
+706.3c	cited	MTG.execWith
+706.4	cited	MTG.dieResult
+706.5	cited	MTG.Env.cond
+706.6	cited	MTG.rollDice
 706.7	out	casual variants and Attractions
-706.8	gap	effects on coin flips and die rolls: fixed results, modifiers, ignoring, storing and rolling again
-706.8a	gap	effects on coin flips and die rolls: fixed results, modifiers, ignoring, storing and rolling again
-706.8b	gap	effects on coin flips and die rolls: fixed results, modifiers, ignoring, storing and rolling again
-706.8c	gap	effects on coin flips and die rolls: fixed results, modifiers, ignoring, storing and rolling again
+706.8	cited	MTG.execWith
+706.8a	cited	MTG.execWith
+706.8b	cited	MTG.execWith
+706.8c	cited	MTG.Env.amount
 707.1	info	dice and result tables
 707.2	cited	MTG.Obj.copiable MTG.Obj.toCopy MTG.copyOnStack
 707.2a	impl	a copy takes `Obj.toCopy` when it's made: the printed values, or those of an earlier copy effect
@@ -2577,7 +2577,7 @@ rule	class	declarations or note
 708.8	cited	MTG.perform
 708.9	info	keeping face-down cards apart, and showing them
 708.10	impl	`EnterHow.faceDown`; being face down comes after copy effects
-708.11	gap	"as this is turned face up"
+708.11	cited	MTG.turnedOver
 708.12	info	keeping face-down cards apart, and showing them
 709.1	cited	MTG.Layout
 709.2	impl	a split card is one object with two faces
@@ -2823,8 +2823,8 @@ rule	class	declarations or note
 728.5a	gap	restarting the game
 728.6	gap	restarting the game
 728.7	gap	restarting the game
-729.1	cited	MTG.beginStep
-729.1a	gap	cards that refer to life lost from radiation
+729.1	cited	MTG.execWith MTG.beginStep
+729.1a	cited	MTG.execWith
 730.1	gap	subgames
 730.1a	gap	subgames
 730.1b	gap	subgames
@@ -2859,8 +2859,8 @@ rule	class	declarations or note
 731.3c	cited	MTG.moveAllAux
 731.3d	cited	MTG.Game.separate
 731.3e	partial	a merged permanent keeps its order and is separated on leaving, but only its top card counts for being a token, flip or double-faced
-732.1	cited	MTG.execWith
-732.1a	gap	triggers on day becoming night
+732.1	cited	MTG.setNight MTG.execWith
+732.1a	cited	MTG.Trigger.matches MTG.setNight
 732.2	cited	MTG.untapStep
 732.2a	cited	MTG.untapStep
 732.2b	cited	MTG.untapStep
@@ -2933,7 +2933,7 @@ rule	class	declarations or note
 802.2a	cited	MTG.Env.defenders
 802.3	impl	every opponent can be attacked, and blocks for themselves (`Env.defenders`, `declareBlockers`)
 802.3a	impl	every opponent can be attacked, and blocks for themselves (`Env.defenders`, `declareBlockers`)
-802.3b	gap	banding
+802.3b	cited	MTG.declareBands
 802.4	cited	MTG.declareBlockers
 802.4a	cited	MTG.declareBlockers
 802.4b	impl	every opponent can be attacked, and blocks for themselves (`Env.defenders`, `declareBlockers`)

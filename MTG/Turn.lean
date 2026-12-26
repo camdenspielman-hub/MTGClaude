@@ -42,7 +42,7 @@ def Env.sbaGraveyard (e : Env) : List ObjId :=
     -- a creature that's also an Aura comes off first and is put into the graveyard after that (303.4d)
     (c.isAura && !ob.cast.tags.contains "bestowed" && match ob.attachedTo with
       | none => true
-      | some t => !c.isCreature && !e.canAttach o t) ||
+      | some t => !c.isCreature && !e.canAttach o t (staying := true)) ||
     (c.hasSubtype (.enchantment .role) && field.any fun o' =>
       (e.chars o').hasSubtype (.enchantment .role) && e.controller o' == c.controller
         && (e.g.obj o').attachedTo == ob.attachedTo && (e.g.obj o').timestamp > ob.timestamp)
@@ -74,12 +74,16 @@ def Env.sbaUnattach (e : Env) : List ObjId :=
     | none => false
     | some t =>
       let c := e.chars o
-      !(c.isAura && !c.isCreature) && !e.canAttach o t
+      !(c.isAura && !c.isCreature) && !e.canAttach o t (staying := true)
+
+/-- The sector designations (702.158b). -/
+@[cr "702.158b"]
+def sectors : List String := ["alpha sector", "beta sector", "gamma sector"]
 
 /-- Check state-based actions once and perform all that apply, simultaneously (704.3).  Returns whether
 any were performed. -/
 @[cr "704.1" "704.2" "704.3" "704.4" "704.5" "704.5d" "704.5e" "704.5j" "704.5q" "704.5s" "704.5x"
-     "704.5y" "704.5aa" "704.6d" "704.8" "704.7" "111.7" "122.3" "702.131b" "702.179a" "715.4"
+     "704.5y" "704.5r" "704.5u" "702.158a" "702.158c" "122.4" "704.5aa" "704.6d" "704.8" "704.7" "111.7" "122.3" "702.131b" "702.179a" "715.4"
      "310.11" "903.9a" "702.103f" "702.195a" "702.195b"]
 def checkSBA : M Bool := do
   let e := (← get).env
@@ -153,6 +157,18 @@ def checkSBA : M Bool := do
         if let some p ← chooseOne ctrl .asEnters (opts.map fun p => (.player p, p)) then
           modify fun g => g.modifyObj o fun ob => { ob with chosenPlayer := some p }
           other := true
+  -- creatures get a sector designation while there is a space sculptor (704.5u)
+  let sculptors := field.filter fun o => (e.chars o).hasKeyword .spaceSculptor
+  let bare := field.filter fun o => (e.chars o).isCreature &&
+    !sectors.any (g.obj o).designations.contains
+  if !sculptors.isEmpty && !bare.isEmpty then
+    let sculpts (p : PlayerId) := sculptors.any fun o => e.controller o == p
+    for p in g.apnap.filter (!sculpts ·) ++ g.apnap.filter sculpts do
+      for o in bare do
+        if e.controller o == p then
+          if let some s ← chooseOne p (.choose o) (sectors.map fun s => (.label s, s)) then
+            modify fun g => g.modifyObj o fun ob => { ob with designations := s :: ob.designations }
+    other := true
   -- commanders may return to the command zone
   for o in g.zone .graveyard ++ g.exile do
     let ob := (← get).obj o
@@ -209,6 +225,18 @@ def noticeStates : M Unit := do
 
 /-! ## Bookkeeping between events -/
 
+/-- Is a permanent still being attacked, given what it was when that began?  One that was both a planeswalker
+and a battle may lose one of these types (506.4e). -/
+@[cr "506.4" "506.4e"]
+def Env.stillPrey (e : Env) (d : ObjId) : Bool × Bool × PlayerId → Bool
+  | (walker, battle, p) =>
+    let ob := e.g.obj d
+    let isWalker := (e.chars d).hasType .planeswalker
+    let isBattle := (e.chars d).hasType .battle
+    ob.live && ob.zone == .battlefield && !ob.phasedOut && e.controller d == p &&
+      if walker && battle then isBattle || isWalker && ob.chosenPlayer == some (e.controller d)
+      else if walker then isWalker else isBattle
+
 /-- Notice changes of control: a creature that changes controllers is summoning sick again and leaves
 combat.  Effects that last only while their source remains end here too. -/
 @[cr "702.95e" "603.10d" "723.3" "723.3a" "723.3c" "302.6" "506.4" "611.2b" "702.145b" "702.145c" "702.145d" "702.145e" "702.145f" "702.145g"]
@@ -228,6 +256,20 @@ def noteChanges : M Unit := do
   for a in e.g.combat.attackers do
     if !(e.chars a.obj).isCreature then removeFromCombat a.obj
     for b in a.blockers do if !(e.chars b).isCreature then removeFromCombat b
+    -- an attacked planeswalker or battle that has changed is removed from combat too
+    if let .object d := a.defender then
+      let kinds := ((e.chars d).hasType .planeswalker, (e.chars d).hasType .battle, e.controller d)
+      let gone := a.prey.any (!e.stillPrey d ·)
+      if a.prey.isNone || gone then
+        modify fun g => { g with combat.attackers := g.combat.attackers.map fun x =>
+          if x.obj == a.obj then { x with prey := some (x.prey.getD kinds), gone := x.gone || gone } else x }
+  -- sector designations go away with the last space sculptor (702.158b)
+  if e.g.battlefield.any fun o => sectors.any (e.g.obj o).designations.contains then
+    let sculpts (o : ObjId) := (e.chars o).hasKeyword .spaceSculptor
+    if !(e.visible .battlefield).any sculpts &&
+        !e.g.stack.any fun s => (e.g.obj s).text.any (sculpts ·.ctx.source) then
+      for o in e.g.battlefield do modify fun g => g.modifyObj o fun ob =>
+        { ob with designations := ob.designations.filter (!sectors.contains ·) }
   modify fun g => { g with lasting := g.lasting.filter fun l =>
     l.duration != .whileSourceRemains || (g.obj l.ctx.source).live }
   -- creatures stop being paired if either isn't a creature you control any more (702.95e)
@@ -332,6 +374,7 @@ def beginStep : M Unit := do
     let g := g.modifyPlayer p fun q => { q with skips := q.skips.erase g.step }
     set { g with stage := .stepEnds, upcoming := later }
     return
+  modify fun g => { g with history := g.history ++ [g.step] }
   let go : M Unit := modify fun g => if g.outcome.isSome then g else { g with stage := .settle p }
   let announce (s : Step) : M Unit := do notice (← get).env [.began s]
   match g.step with
@@ -377,7 +420,7 @@ def beginStep : M Unit := do
   | .declareBlockers => declareBlockers; go
   | .combatDamage =>
     if g.combat.struckFirst.isEmpty && g.env.needsFirstStrikeStep then
-      set { g with step := .firstStrikeDamage, upcoming := .combatDamage :: g.upcoming }
+      modify fun g => { g with step := .firstStrikeDamage, upcoming := .combatDamage :: g.upcoming }
     combatDamage
     manaAct.follow
     go
@@ -423,7 +466,7 @@ def nextTurn (g : Game) : Game :=
     lastTurnSpells := spells, control
     active := p, turn := g.turn + 1, step := .untap, upcoming := turnSteps
     stage := .stepBegins, combat := {}, damageLog := [], creaturesDied := 0, permanentsDied := 0
-    uses := [], deeds := [], acted := []
+    uses := [], deeds := [], acted := [], history := []
     resolutions := [], typesPlayed := [], endingTurn := false
     players := g.players.map fun q => { q with stats := {} }
     objs := g.objs.map fun ob =>
