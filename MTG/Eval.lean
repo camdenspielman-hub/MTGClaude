@@ -129,6 +129,8 @@ def refs (e : Env) : Ref → List ObjId
   | .linked => (e.g.obj e.c.source).linked.filter fun o => (e.g.obj o).live
   | .paid => e.c.cast.paid
   | .partner => (e.g.obj e.c.source).pairedWith.toList
+  | .devoured => (e.g.obj e.c.source).devoured
+  | .eventOthers => e.c.event.others
 
 /-- The players a noun phrase refers to, in turn order starting with the active player. -/
 @[cr "102.2" "109.5" "608.2f"]
@@ -151,6 +153,7 @@ def players (e : Env) : Who → List PlayerId
       | .player p => p
       | .object o => e.controller o).eraseDups
   | .chosen => (e.g.obj e.c.source).chosenPlayer.toList
+  | .promised => e.c.cast.promised.toList
 
 def player? (e : Env) (w : Who) : Option PlayerId := (e.players w).head?
 
@@ -178,9 +181,9 @@ def readTurnStat (s : TurnStats) : TurnStat → Nat
   | .attackers => s.attackers
   | .descended => s.descended
   | .damageTaken => s.damageTaken
-  | .dilemmas => s.dilemmas
   | .crimes => s.crimes
   | .manaOnSpells => s.manaOnSpells
+  | .lostToRadiation => s.lostToRadiation
 
 /-- Objects in a zone that effects can see; phased-out permanents are treated as though they don't
 exist (702.26d). -/
@@ -198,7 +201,7 @@ def basicLandTypes : List Subtype := [.land .plains, .land .island, .land .swamp
 mutual
 
 /-- The value of an amount (107.1, 107.3). Division rounds as the text says. -/
-@[cr "107.1a" "107.1b" "107.3" "608.2h" "700.5" "700.6"]
+@[cr "107.1a" "107.1b" "107.3" "700.17" "702.177b" "702.185c" "607.2e" "701.37c" "706.8c" "702.184c" "608.2h" "700.5" "700.6"]
 def amount (e : Env) : Amount → Int
   | .lit n => n
   | .x => e.c.cast.x
@@ -246,6 +249,15 @@ def amount (e : Env) : Amount → Int
     let lands := (e.visible .battlefield).filter fun o =>
       (e.chars o).isLand && ps.contains (e.controller o)
     (basicLandTypes.filter fun t => lands.any fun o => (e.chars o).hasSubtype t).length
+  | .deeds d w => (e.g.deeds.filter fun r => r.deed == d && (e.players w).contains r.who).length
+  | .notedNumber r => ((e.refs r).filterMap fun o => (e.g.obj o).noted).headD 0
+  | .storedRolls r matching =>
+    let rolls := ((e.refs r).flatMap fun o => (e.g.obj o).stored).map (·.2)
+    if matching then ((rolls.map fun n => rolls.count n).foldl max 0 : Nat) else rolls.sum
+  | .stationPower r => ((e.refs r).map fun o =>
+      let c := e.chars o
+      let other := c.qualities.findSome? fun | (.stationsWith s, _) => some s | _ => none
+      max 0 ((e.readStat (other.getD .power) o).getD 0)).sum
   | .add a b => e.amount a + e.amount b
   | .sub a b => e.amount a - e.amount b
   | .mul a b => e.amount a * e.amount b
@@ -253,7 +265,7 @@ def amount (e : Env) : Amount → Int
   | .ite c a b => if e.cond c then e.amount a else e.amount b
 
 /-- Whether a condition holds. -/
-@[cr "603.4" "608.2h" "702.33d" "700.4"]
+@[cr "603.4" "608.2h" "702.33d" "706.5" "702.76a" "702.173a" "700.4"]
 def cond (e : Env) : Cond → Bool
   | .always => true
   | .not c => !e.cond c
@@ -276,9 +288,25 @@ def cond (e : Env) : Cond → Bool
   | .day => e.g.night == some false
   | .night => e.g.night == some true
   | .targetLegal i => !(e.c.targets.getD i []).isEmpty
+  | .beheld => e.c.cast.beheld
+  | .rolledDoubles => e.c.rolls.length ≥ 2 && e.c.rolls.all fun r => some r.2 == e.c.rolls.head?.map (·.2)
+  | .chosenWord w => (e.g.obj e.c.source).chosenWord == some w
+  | .attackingPlayer => e.g.combat.attackers.any fun a =>
+      a.obj == e.c.source && (a.defender matches .player _)
+  | .prowling =>
+    let mine := e.chars e.c.source
+    e.g.damageLog.any fun d => d.combat && (d.to matches .player _) && d.controller == e.c.you &&
+      ((d.everyCreatureType && mine.subtypes.any fun | .creature _ => true | _ => false) ||
+        mine.everyCreatureType && d.subtypes.any (fun | .creature _ => true | _ => false) ||
+        mine.subtypes.any fun
+          | .creature t => d.subtypes.contains (.creature t)
+          | _ => false)
+  | .freerunning => e.g.damageLog.any fun d => d.combat && (d.to matches .player _) &&
+      d.controller == e.c.you && (d.commander || d.everyCreatureType ||
+        d.subtypes.contains (.creature .assassin))
 
 /-- Whether an object fits a description. -/
-@[cr "109.2" "115.9b" "700.6" "700.9" "701.60b" "201.2b" "201.2c"]
+@[cr "109.2" "115.9b" "701.27h" "506.6" "506.7" "700.10" "702.122c" "700.6" "700.9" "701.60b" "201.2b" "201.2c"]
 def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
   match f with
   | .any => true
@@ -343,15 +371,15 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
     | .player _ => false
   | .withTargets n => (e.targetsOf o).length == n
   | .arrivedThisTurn => (e.g.obj o).arrivedTurn == e.g.turn
-  | .damagedThisTurnBy r => e.g.damageLog.any fun (s, t, _, _) =>
-      t == .object o && (e.refs r).contains s
-  | .controllerCombatDamagedBy r => e.g.damageLog.any fun (s, t, _, combat) =>
-      combat && t == .player (e.controller o) && (e.refs r).contains s
+  | .damagedThisTurnBy r => e.g.damageLog.any fun d =>
+      d.to == .object o && (e.refs r).contains d.src
+  | .controllerCombatDamagedBy r => e.g.damageLog.any fun d =>
+      d.combat && d.to == .player (e.controller o) && (e.refs r).contains d.src
   | .exiledWith r => match (e.g.obj o).exiledBy with
     | some s => (e.refs r).contains s
     | none => false
-  | .hitPlayerThisTurn => e.g.damageLog.any fun (s, t, _, combat) =>
-      combat && s == o && (t matches .player _)
+  | .hitPlayerThisTurn => e.g.damageLog.any fun d =>
+      d.combat && d.src == o && (d.to matches .player _)
   | .commander => (e.g.obj o).isCommander
   | .designated t => (e.g.obj o).designations.contains t
   | .historic => (e.chars o).hasType .artifact || (e.chars o).isLegendary
@@ -363,6 +391,18 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
   | .wasCastBy w => match (e.g.obj o).cast.caster with
     | some p => (e.g.obj o).cast.wasCast && (e.players w).contains p
     | none => false
+  | .did d to => e.g.deeds.any fun r => r.deed == d && r.what == some o &&
+      match to with
+      | none => true
+      | some t => r.to.any (e.refs t).contains
+  | .ableTo d => !(e.chars o).quality (.cant d)
+  | .attackingAlone => e.g.combat.attackers.any fun a => a.obj == o && (a.defender matches .player _) &&
+      e.g.combat.attackers.all fun b => b.obj == o || b.defender != a.defender
+  | .hadToAttack => e.g.combat.attackers.any fun a => a.obj == o && a.forced
+  | .linkedTo r => (e.g.obj o).linkedTo.any (e.refs r).contains
+  | .transformed => let ob := e.g.obj o
+    ob.zone == .battlefield && ob.back && ob.card.layout == .transforming && !ob.faceDown &&
+      ob.components.isEmpty && ob.copyOf.isNone
 
 /-- The objects a selection picks out. -/
 def select (e : Env) : Sel → List ObjId

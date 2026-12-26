@@ -147,19 +147,14 @@ def chooseModes (src about : ObjId) (key : AbilityKey) (b : Body) (c : Ctx) : M 
 
 /-! ## Mana abilities -/
 
-/-- Does an effect contain a primitive instruction satisfying `p`? -/
-def Effect.has (p : Effect → Bool) : Effect → Bool
-  | .seq a b | .ite _ a b | .choose _ _ a _ b => a.has p || b.has p
-  | .mayDo _ a b c => a.has p || b.has p || c.has p
-  | .mayPay _ _ a b => a.has p || b.has p
-  | .eachPlayer _ a | .eachObject _ a | .times _ a | .as _ a | .clash a | .rollDie _ a => a.has p
-  | .flipCoin a b | .vote _ a _ b => a.has p || b.has p
-  | e => p e
-
 def Effect.touchesLibrary : Effect → Bool
   | .draw .. | .mill .. | .scry .. | .surveil .. | .dig .. | .digKeepTop .. | .revealUntil ..
   | .piles .. | .search .. | .searchToTop .. | .shuffle .. | .shuffleGraveyardIntoLibrary ..
   | .exileTop .. | .toLibrary .. | .exileUntilCheaper .. | .clash .. => true
+  | _ => false
+
+def Effect.givesMana : Effect → Bool
+  | .addMana .. | .doubleMana _ | .drainMana _ => true
   | _ => false
 
 def Cost.touchesLibrary : Cost → Bool
@@ -176,14 +171,14 @@ mana, and doesn't move cards to or from a library. -/
 @[cr "605.1" "605.1a" "605.2"]
 def Activated.isMana (a : Activated) : Bool :=
   !a.cost.any (·.isLoyalty) && !a.cost.any (·.touchesLibrary) &&
-  a.body.modes.any (fun m => m.effect.has fun | .addMana .. => true | _ => false) &&
+  a.body.modes.any (·.effect.has Effect.givesMana) &&
   a.body.modes.all fun m => m.targets.isEmpty && !m.effect.has Effect.touchesLibrary
 
 /-- A triggered ability that triggers from a mana ability, has no target and could add mana. -/
 @[cr "605.1b"]
 def Body.couldBeMana (b : Body) : Bool :=
   b.modes.all (·.targets.isEmpty) && b.modes.any fun m =>
-    m.effect.has fun | .addMana .. => true | _ => false
+    m.effect.has Effect.givesMana
 
 /-! ## Timing -/
 
@@ -202,6 +197,24 @@ def Env.canUseTapSymbol (e : Env) (o : ObjId) : Bool :=
 /-- Is a spell with split second on the stack? -/
 @[cr "702.61a" "702.61b"]
 def Env.splitSecond (e : Env) : Bool := e.g.stack.any fun s => (e.chars s).hasKeyword .splitSecond
+
+/-- How many more loyalty counters `p` has to remove to activate loyalty abilities of `o`, because of
+other effects. -/
+@[cr "606.5"]
+def Env.loyaltyExtra (e : Env) (p : PlayerId) (o : ObjId) : Int :=
+  (e.g.statics e.v).foldl (init := 0) fun n (_, c, s) => match s with
+    | .loyaltyCost f k => if c.you == p && (e.withCtx c).sat f o then n - k else n
+    | _ => n
+
+/-- Combine the costs that add or remove loyalty counters into one (606.5). -/
+@[cr "606.5"]
+def combineLoyalty (costs : List Cost) (x : Nat) (extra : Int) : List Cost :=
+  if !costs.any (·.isLoyalty) then costs else
+  let n := costs.foldl (init := extra) fun n c => match c with
+    | .loyalty k => n + k
+    | .loyaltyMinusX => n - x
+    | _ => n
+  .loyalty n :: costs.filter (!·.isLoyalty)
 
 /-- May this player begin to activate this ability now? -/
 @[cr "602.1" "602.2" "602.5" "602.5a" "602.5b" "602.5c" "602.5d" "602.5e" "606.3" "606.4" "113.6"
@@ -230,7 +243,8 @@ def Env.canActivate (e : Env) (p : PlayerId) (i : AbilityInst) (a : Activated)
   (!a.cost.contains .tap || !ob.tapped && e.canUseTapSymbol o) &&
   (!a.cost.contains .untap || ob.tapped && e.canUseTapSymbol o) &&
   a.cost.all (fun
-    | .loyalty n => n ≥ 0 || (ob.counter .loyalty : Int) ≥ -n
+    | .loyalty n => let n := n + e.loyaltyExtra p o
+        n ≥ 0 || (ob.counter .loyalty : Int) ≥ -n
     | .removeCounters k n => ob.counter k ≥ n
     | .sacrifice n f => ((e.visible .battlefield).filter fun x =>
         e.controller x == p && ea.sat f x).length ≥ n
@@ -321,8 +335,13 @@ def settleSymbols (who : PlayerId) (x : Nat) : ManaCost → M (ManaCost × Nat)
     let (rest, l') ← settleSymbols who x ss
     return (s' :: rest, l + l')
 
-/-- How a mana ability is activated; supplied by `MTG.Resolve`, where effects can be carried out. -/
-abbrev ManaActivator := PlayerId → AbilityKey → M Unit
+/-- How a mana ability is activated, and how instructions that follow from a replacement effect are carried
+out; supplied by `MTG.Resolve`, where effects can be carried out. -/
+structure ManaActivator where
+  run : PlayerId → AbilityKey → M Unit
+  follow : M Unit := pure ()
+
+instance : CoeFun ManaActivator fun _ => PlayerId → AbilityKey → M Unit := ⟨ManaActivator.run⟩
 
 /-- The chance to activate mana abilities while paying (601.2g, 605.3a). -/
 @[cr "601.2g" "605.3a" "118.3c"]
@@ -502,6 +521,12 @@ def payOther (who : PlayerId) (c : Ctx) (cost : Cost) : M (List ObjId) := do
     let os ← pickFrom (mine.filter (e.sat f)) 1 "put counters on"
     putCounters who os k n
     return os
+  | .blight n =>
+    let os ← pickFrom (mine.filter fun o => (e.chars o).isCreature) 1 "blight"
+    let before := (← get).env
+    putCounters who os .m1m1 n
+    notice before [.did .blight who (some me) os.head? n []]
+    return os
   | .behold f =>
     pickFrom (mine ++ ((e.g.player who).hand.filter (· != me)) |>.filter (e.sat f)) 1 "behold"
   | .exertSelf =>
@@ -572,18 +597,40 @@ def ManaCost.reduce (m : ManaCost) (n : Nat) : ManaCost :=
   if g ≤ n then rest else .generic (g - n) :: rest
 
 /-- Reduce a cost by an amount of mana given as symbols: each colored or colorless symbol removes one of
-its own kind if there is one, otherwise one generic (118.7). -/
-@[cr "118.7d" "118.7e" "702.48c" "702.193b"]
+its own kind if there is one, otherwise one generic (118.7).  A Phyrexian symbol counts as its color and
+a snow symbol as one generic. -/
+@[cr "118.7b" "118.7d" "118.7e" "118.7f" "118.7g" "702.48c" "702.193b"]
 def ManaCost.reduceBy (m : ManaCost) (by_ : ManaCost) : ManaCost :=
   by_.foldl (init := m) fun m s => match s with
     | .generic n => m.reduce n
     | .x => m
+    | .snow => m.reduce 1
+    | .phyrexian c => if m.contains (.colored c) then m.erase (.colored c) else m.reduce 1
     | s => if m.contains s then m.erase s else m.reduce 1
 
-/-- Pay a total cost: mana first, then everything else, with costs that move this object last. -/
-@[cr "118.1" "118.3" "118.5" "601.2g" "601.2h" "602.2b" "701.67a" "701.67b"]
+/-- As a spell or ability is proposed, its controller announces which alternatives they will pay, and how
+they will pay for hybrid and Phyrexian mana symbols.  Returns the plain costs and the life to be paid. -/
+@[cr "118.13" "118.13a" "601.2b"]
+def proposeCosts (who : PlayerId) (c : Ctx) (costs : List Cost) : M (List Cost × Nat) := do
+  let mut plain : List Cost := []
+  for x in costs do plain := plain ++ (← settleCost who c x)
+  let mut out : List Cost := []
+  let mut life := 0
+  for x in plain do
+    match x with
+    | .mana m =>
+      let (m, l) ← settleSymbols who c.cast.x m
+      out := out ++ [.mana m]
+      life := life + l
+    | x => out := out ++ [x]
+  return (out, life)
+
+/-- Pay a total cost: mana first, then everything else, with costs that move this object last.  `life₀`
+is life that was announced as a payment for Phyrexian mana. -/
+@[cr "118.1" "118.3" "118.5" "601.2g" "601.2h" "602.2b" "701.67a" "701.67b" "701.67c"]
 def payAll (act : ManaActivator) (who : PlayerId) (c : Ctx) (costs : List Cost) (pu : Purpose)
-    (more less : Nat := 0) (anyType : Bool := false) (lessBy : ManaCost := []) : M Payment := do
+    (more less : Nat := 0) (anyType : Bool := false) (lessBy : ManaCost := [])
+    (life₀ : Nat := 0) : M Payment := do
   let mut plain : List Cost := []
   for x in costs do plain := plain ++ (← settleCost who c x)
   let mut printed : ManaCost := plain.flatMap fun | .mana m => m | _ => []
@@ -596,6 +643,7 @@ def payAll (act : ManaActivator) (who : PlayerId) (c : Ctx) (costs : List Cost) 
       let _ ← tapObjs os
       printed := .generic (n - os.length) :: printed
   let (m, life) ← settleSymbols who c.cast.x printed
+  let life := life + life₀
   let m := ManaCost.reduce (if more > 0 then .generic more :: m else m) less
   let m := m.reduceBy lessBy
   let m ← match pu with | .cast o => payWithHelp act who o m | _ => pure m
@@ -608,6 +656,8 @@ def payAll (act : ManaActivator) (who : PlayerId) (c : Ctx) (costs : List Cost) 
   let others := plain.filter fun | .mana _ | .waterbend _ => false | _ => true
   for x in others.filter (!isLast ·) ++ others.filter isLast do
     paid := { paid with objs := paid.objs ++ (← payOther who c x) }
+  if plain.any (· matches .waterbend _) then
+    notice (← get).env [.did .waterbend who (some c.source) none 0 []]
   return paid
 
 /-! ## Playing cards: permissions -/
@@ -694,7 +744,8 @@ def Env.permissions (e : Env) (p : PlayerId) (o : ObjId) : List Permission :=
     | _ => []
   let fromStatics := others.map (·.2)
   let fromLasting := e.g.lasting.flatMap fun l => match l.kind with
-    | .permission os q => if os.contains o then bothFaces l.ctx q false else []
+    | .permission os q => if os.contains o && !(q.laterTurns && l.turn == e.g.turn) then
+        bothFaces l.ctx q false else []
     | _ => []
   let own := ((if ob.zone == .command then normal else []) ++
     (others.filter (·.1 != o)).map (·.2) ++ fromLasting).flatMap (e.ownWays p o)
@@ -784,7 +835,7 @@ def chooseWay (p : PlayerId) (o : ObjId) (ways : List Permission) : M (Option Pe
 
 /-- Additional costs, optional costs and cost changes that apply to a spell. -/
 @[cr "601.2f" "118.7" "118.8" "118.8a" "118.8b" "118.9" "903.8" "604.5"]
-def Env.costChanges (e : Env) (p : PlayerId) (s : ObjId) : Nat × Nat :=
+def Env.costChanges (e : Env) (p : PlayerId) (s : ObjId) : Nat × Nat × ManaCost :=
   let own := (e.abilities s).filterMap fun a => match a.ability with
     | .static (.selfCost ch) cond _ => some (e.ofObj s, ch, cond)
     | _ => none
@@ -794,9 +845,10 @@ def Env.costChanges (e : Env) (p : PlayerId) (s : ObjId) : Nat × Nat :=
       let ec := e.withCtx c
       if (ec.players w).contains p && ec.sat f s then some (ec, ch, Cond.always) else none
     | _ => none
-  (own ++ others).foldl (init := (0, 0)) fun (more, less) (ec, ch, _) => match ch with
-    | .more n => (more + ec.nat n, less)
-    | .less n => (more, less + ec.nat n)
+  (own ++ others).foldl (init := (0, 0, [])) fun (more, less, by_) (ec, ch, _) => match ch with
+    | .more n => (more + ec.nat n, less, by_)
+    | .less n => (more, less + ec.nat n, by_)
+    | .lessMana m => (more, less, by_ ++ m)
 
 /-- May `who` spend mana as though it were mana of any type for this? -/
 @[cr "609.4" "609.4b"]
@@ -815,11 +867,17 @@ def targetFacts (e : Env) (who : PlayerId) (s : ObjId) (ts : List Target) : List
         else e.controller o != who
   ts.map (Fact.targeted · s) ++ if ts.any hostile then [.crime who] else []
 
+/-- Choosing modes is facing a dilemma (700.17). -/
+@[cr "700.17"]
+def Body.dilemma (b : Body) (who : PlayerId) (s : ObjId) (modes : List Nat) : List Fact :=
+  if b.modal && !b.altText && !modes.isEmpty then [.did .faceDilemma who (some s) none modes.length []]
+  else []
+
 /-- Cast a card (601.2).  The steps follow the rule: put it on the stack (a); choose modes, costs and X
 (b); targets (c); divisions (d); determine the total cost (f); activate mana abilities (g); pay (h).
 Then it has been cast (i). -/
 @[cr "601.2" "601.2a" "601.2b" "601.2c" "601.2d" "601.2e" "601.2f" "601.2g" "601.2h" "601.2i"
-     "702.119a" "702.119c" "702.48a" "702.48b" "702.120a" "601.4" "107.3a" "107.3b" "107.3c" "112.1" "112.2" "405.2" "702.33b" "702.33d" "903.8" "708.4" "702.47a" "702.47c" "702.47d" "702.47e" "702.102c" "612.10" "723.3c"]
+     "702.119a" "702.119c" "701.4b" "702.174a" "702.185c" "702.48a" "702.48b" "702.120a" "601.4" "107.3a" "107.3b" "107.3c" "112.1" "112.2" "405.2" "702.33b" "702.33d" "903.8" "708.4" "702.47a" "702.47c" "702.47d" "702.47e" "702.102c" "612.10" "723.3c"]
 def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permission) : M ObjId := do
   let e₀ := (← get).env
   let fromZone := (e₀.g.obj card).zone
@@ -879,6 +937,10 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
           costs := costs ++ cs
           info := { info with tags := info.tags ++ [tag] }
     | _ => pure ()
+  -- promising a gift is choosing an opponent (702.174a)
+  if info.tags.contains "gift" then
+    let p ← chooseOne who (.choose s) ((e.g.opponents who).map fun p => (.player p, p))
+    info := { info with promised := p }
   let body := (e.chars s).spellBody
   let setInfo (i : CastInfo) : M Unit := modify fun g => g.modifyObj s fun o => { o with cast := i }
   setInfo info
@@ -890,6 +952,10 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
       for _ in List.range (modes.length - 1) do costs := costs ++ cs
   let hasX := costs.any fun | .mana m => m.hasX | .life .x => true | _ => false
   if hasX then info := { info with x := ← number who (.valueOfX s) 0 99 }
+  setInfo info
+  let (plain, life) ← proposeCosts who (ctx info) costs
+  costs := plain
+  info := { info with beheld := costs.any (· matches .behold _) }
   setInfo info
   -- (c), (d) targets and divisions
   let mut chosen : List ModeChoice := []
@@ -906,10 +972,10 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
     | _ => false
   require (!banned) "can't cast this"
   -- (f)–(h) costs
-  let (more, less) := e.costChanges who s
+  let (more, less, lessMana) := e.costChanges who s
   -- a creature sacrificed for emerge or offering is chosen now, and sacrificed as costs are paid
   let mut less := less
-  let mut lessBy : ManaCost := []
+  let mut lessBy : ManaCost := lessMana
   let mut victims : List ObjId := []
   let mut helpers : List ObjId := []
   for x in costs do
@@ -930,6 +996,7 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
       if byCost then lessBy := lessBy ++ ((e.chars o).manaCost).getD [] else less := less + e.manaValue o
   costs := costs.filter fun x => !(x matches .sacrificeToReduce .. | .tapToReduce _)
   let paid ← payAll act who (ctx info) costs (.cast s) (more + tax) less (e.anyManaFor who q s) lessBy
+    life
   let now ← get
   require (helpers.all fun o => !(now.obj o).tapped) "it's already tapped"
   let _ ← tapObjs helpers
@@ -971,7 +1038,10 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
       { ob with designations := ob.designations.filter (· != "prepared") }
   let targeted := (chosen.flatMap fun m => m.targets.flatten).eraseDups
   let spent := (e₁.g.player who).stats.manaOnSpells
-  notice e₁ (.cast who s :: .spentOnSpells who spent (spent + paid.mana.length) :: targetFacts e₁ who s targeted)
+  let named := body.dilemma who s modes ++
+    if q.tag == "warped" then [.did .warp who (some s) none 0 []] else []
+  notice e₁ (.cast who s :: .spentOnSpells who spent (spent + paid.mana.length) ::
+    targetFacts e₁ who s targeted ++ named)
   return s
 
 /-- Play a land: a special action that doesn't use the stack (116.2a). -/
@@ -991,7 +1061,7 @@ def playLand (who : PlayerId) (card : ObjId) (q : Permission) : M Unit := do
 /-! ## Putting abilities on the stack -/
 
 /-- Activate an ability that isn't a mana ability (602.2). -/
-@[cr "602.2" "602.2a" "602.2b" "606.3" "606.4" "113.7a" "107.3k" "702.29a" "702.29c"]
+@[cr "702.122b" "702.122c" "702.142b" "702.171c" "702.177b" "700.10" "602.2" "602.2a" "602.2b" "606.3" "606.4" "113.7a" "107.3k" "702.29a" "702.29c"]
 def activateAbility (act : ManaActivator) (who : PlayerId) (i : AbilityInst) (a : Activated) :
     M ObjId := do
   let o := i.key.obj
@@ -1002,12 +1072,17 @@ def activateAbility (act : ManaActivator) (who : PlayerId) (i : AbilityInst) (a 
       card := { front := {} }, timestamp := g.clock
       text := some { body := a.body, ctx := base, key := i.key } }
   set g
+  -- an exhaust ability counts as soon as someone begins to activate it (702.177b)
+  if a.deed == some .exhaust then
+    modify fun g => { g with deeds := g.deeds ++ [{ deed := .exhaust, who, what := some o }] }
   let some modes ← chooseModes s o i.key a.body base | illegal "no legal mode"
   let costs := a.cost ++ modes.flatMap fun k => (a.body.modes[k]?.map (·.cost)).getD []
   let hasX := costs.any fun | .mana m => m.hasX | .loyaltyMinusX => true | .life .x => true | _ => false
-  let maxX := if costs.contains .loyaltyMinusX then (g.obj o).counter .loyalty else 99
+  let extra := g.env.loyaltyExtra who o
+  let maxX := if costs.contains .loyaltyMinusX then ((g.obj o).counter .loyalty + extra).toNat else 99
   let x ← if hasX then number who (.valueOfX o) 0 maxX else pure 0
   let mut info : CastInfo := { x }
+  let (costs, life) ← proposeCosts who { base with cast := info } (combineLoyalty costs x extra)
   let mut chosen : List ModeChoice := []
   for k in modes do
     if let some m := a.body.modes[k]? then
@@ -1018,6 +1093,7 @@ def activateAbility (act : ManaActivator) (who : PlayerId) (i : AbilityInst) (a 
   let lessBy : ManaCost := if a.cheaperIfNew && (g.obj o).arrivedTurn == g.turn then
       ((g.env.chars o).manaCost).getD [] else []
   let paid ← payAll act who { base with cast := info } costs (.activate o) (lessBy := lessBy)
+    (life₀ := life)
   info := { info with manaSpent := paid.mana.map (·.type), paid := paid.objs }
   modify fun g =>
     let g := g.modifyObj s fun ob => { ob with
@@ -1027,11 +1103,20 @@ def activateAbility (act : ManaActivator) (who : PlayerId) (i : AbilityInst) (a 
       uses := (i.key :: loyalty).foldl (fun u k => addCount u k 1) g.uses
       spent := if a.once then g.spent ++ [i.key] else g.spent }
   let e := (← get).env
-  let cycling := i.key.index ≥ 1000 && match (e.chars o).abilities[(i.key.index - 1000) / 20]? with
-    | some { ability := .keyword k, .. } => k.kind == .cycling
-    | _ => false
+  let keyword : Option KeywordKind := if i.key.index < 1000 then none else
+    match (e.chars o).abilities[(i.key.index - 1000) / 20]? with
+    | some { ability := .keyword k, .. } => some k.kind
+    | _ => none
+  let cycling := keyword == some .cycling
+  let helped (d : Deed) : List Fact := paid.objs.map fun x => .did d who (some x) (some o) 0 []
+  let named : List Fact := a.body.dilemma who s modes ++ [.did .activate who (some o) none 0 []] ++
+    (a.deed.map fun d => .did d who (some o) none 0 []).toList ++
+    match keyword with
+    | some .crew => helped .crew
+    | some .saddle => helped .saddle
+    | _ => []
   let targeted := (chosen.flatMap fun m => m.targets.flatten).eraseDups
-  notice e ((if cycling then [Fact.cycled who o] else []) ++ targetFacts e who s targeted)
+  notice e ((if cycling then [Fact.cycled who o] else []) ++ targetFacts e who s targeted ++ named)
   return s
 
 /-- Put a triggered ability that has triggered on the stack (603.3).  If it needs targets or modes and
@@ -1057,7 +1142,7 @@ def putTriggered (t : Pending) : M Unit := do
   modify fun g => g.modifyObj s fun ob => { ob with cast := { t.ctx.cast with modes := chosen } }
   let targeted := (chosen.flatMap fun m => m.targets.flatten).eraseDups
   let e := (← get).env
-  notice e (targetFacts e who s targeted)
+  notice e (targetFacts e who s targeted ++ t.body.dilemma who s modes)
 
 /-! ## Changing and copying -/
 

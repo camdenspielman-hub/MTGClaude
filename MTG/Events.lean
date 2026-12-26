@@ -32,11 +32,12 @@ before the event. -/
 def Trigger.looksBack : Trigger → Bool
   | .leaves _ | .dies _ | .sacrifices _ _ | .putIntoGraveyard _ (some .battlefield)
   | .losesGame _ | .lastCounterRemoved _ _ => true
+  | .does _ d .. => d.looksBack
   | _ => false
 
 /-- How many times a trigger condition matches what just happened, and what each match remembers.
 `before` and `after` are the two positions seen by the ability's source. -/
-@[cr "106.12a" "603.2" "603.2c" "603.2e" "603.2g" "603.6" "603.6a" "603.6b" "603.6c" "603.6d" "508.3a"
+@[cr "106.12a" "122.7" "732.1a" "508.3e" "509.3e" "506.6" "702.122e" "702.134c" "702.142b" "702.149c" "603.2" "603.2c" "603.2e" "603.2g" "603.6" "603.6a" "603.6b" "603.6c" "603.6d" "508.3a"
      "508.3b" "508.3c" "508.3d" "509.3a" "509.3b" "509.3c" "509.3d" "120.3" "119.9" "121.2"
      "700.4" "700.13" "700.14" "709.5h" "709.5i" "702.140d" "715.2b" "603.7a"]
 def Trigger.matches (before after : Env) (t : Trigger) (fact : Fact) : List EventInfo :=
@@ -139,6 +140,34 @@ def Trigger.matches (before after : Env) (t : Trigger) (fact : Fact) : List Even
   | .tapsForMana w f, .tappedForMana p o n =>
     if (after.players w).contains p && after.sat f o then
       [{ object := some o, player := some p, amount := n }] else []
+  | .does w d f h, .did d' p what to n others =>
+    let e := if d.looksBack then before else after
+    let fits (f : Filter) (o : Option ObjId) : Bool := match o with
+      | some o => e.sat f o
+      | none => f == .any
+    if d == d' && (e.players w).contains p && fits f what && fits h to then
+      [{ object := what, source := to, player := some p, amount := n, others }] else []
+  | .nthCounter k n f, .countersPut p o k' old m =>
+    if k == k' && old < n && n ≤ old + m && after.sat f o then
+      [{ object := some o, player := some p, amount := (n : Nat) }] else []
+  | .becomesNight, .dayNight true | .becomesDay, .dayNight false => [{}]
+  | .playerAttacksPlayer w v, .attacked p as =>
+    if !(after.players w).contains p then [] else
+    let hit := as.filterMap fun (_, d) => match d with
+      | .player q => if (after.players v).contains q then some q else none
+      | .object _ => none
+    hit.eraseDups.map fun q => { player := some q, amount := hit.count q }
+  | .attacksPlayerAlone f, .attacked _ as =>
+    as.filterMap fun (o, d) => match d with
+      | .player q => if after.sat f o && as.all (fun x => x.1 == o || x.2 != d) then
+          some { object := some o, player := some q } else none
+      | .object _ => none
+  | .blocksNumber f c k, .blocks b as =>
+    if c.holds as.length k && after.sat f b then
+      [{ object := some b, amount := as.length, others := as }] else []
+  | .blockedByNumber f c k, .blocked a bs =>
+    if c.holds bs.length k && after.sat f a then
+      [{ object := some a, amount := bs.length, others := bs }] else []
   | .chapter ns, .countersPut _ o .lore old n =>
     if o == after.c.source then
       -- with read ahead, only the chosen chapter triggers on the turn the Saga enters (702.155a)
@@ -176,12 +205,16 @@ def Env.triggers (e : Env) : List (AbilityInst × Ctx × Triggered) :=
 
 /-- Find the abilities that trigger on a batch of simultaneous facts.  They will be put on the stack
 the next time a player would receive priority. -/
-@[cr "702.179c" "702.179d" "603.2" "603.2a" "603.2c" "603.2d" "603.3" "603.4" "603.7" "603.7b" "603.10"]
+@[cr "702.179c" "702.179d" "603.2" "603.2a" "603.2c" "603.2d" "603.2h" "603.3" "603.4" "603.7" "603.7b" "603.10"]
 def notice (before : Env) (facts : List Fact) : M Unit := do
   if facts.isEmpty then return
   for f in facts do
     if let .crime p := f then
       modify fun g => g.modifyPlayer p fun q => { q with stats.crimes := q.stats.crimes + 1 }
+    -- activating an exhaust ability counts from when it is begun; see `activateAbility`
+    if let .did d p what to _ _ := f then
+      if !d.looksBack && d != .exhaust && d != .shuffle then
+        modify fun g => { g with deeds := g.deeds ++ [{ deed := d, who := p, what, to }] }
   let g ← get
   let after : Env := { g, v := g.view, c := before.c }
   let try1 (a : AbilityInst) (c : Ctx) (t : Triggered) (part : Trigger) : M Unit := do
@@ -191,7 +224,10 @@ def notice (before : Env) (facts : List Fact) : M Unit := do
         let e := after.withCtx c'
         let g ← get
         let used := getCount g.uses a.key
-        if e.cond t.whenever && e.cond t.cond && t.perTurn.all (used < ·) then
+        -- "do this only once each turn": it doesn't trigger if that has been done (603.2h)
+        let done := g.acted.contains a.key &&
+          t.body.modes.any (·.effect.has (· matches .onceEachTurn _))
+        if e.cond t.whenever && e.cond t.cond && t.perTurn.all (used < ·) && !done then
           -- effects that make it trigger additional times (603.2d)
           let extra := (after.g.statics after.v).filter fun (_, c₂, s) => match s with
             | .extraTrigger cause h => c₂.you == c.you && (after.withCtx c₂).sat h c.source &&
@@ -216,6 +252,7 @@ def notice (before : Env) (facts : List Fact) : M Unit := do
       for ev in hits do
         -- the event only replaces what the ability already remembers if it has something to say
         let ctx := if t matches .begins .. then l.ctx else { l.ctx with event := ev }
+        let ctx := { ctx with put := some l.timestamp }
         modify fun g => { g with
           pending := g.pending ++
             [{ body, ctx, key := { obj := l.ctx.source, index := 100000 + l.id } : Pending }] }
@@ -241,17 +278,43 @@ structure Waiting where
   /-- for shields: the objects it was given to -/
   objs : Option (List ObjId) := none
   r : Replacement
+  /-- what else happens immediately afterward (615.5) -/
+  after : Option Effect := none
   deriving Inhabited
+
+/-- Separate a replacement effect from what follows it. -/
+def Replacement.split : Replacement → Replacement × Option Effect
+  | .andThen r e => let (r', e') := r.split
+    (r', some (match e' with | some e' => .seq e' e | none => e))
+  | r => (r, none)
+
+/-- What is left of a prevention shield after it has prevented `n` damage (615.7, 615.8). -/
+@[cr "615.7" "615.8"]
+def Replacement.wear (n : Nat) : Replacement → Option Replacement
+  | .damage s o p c (.preventNext k) =>
+    if k ≤ n then none else some (.damage s o p c (.preventNext (k - n)))
+  | .damage _ _ _ _ .preventNextTime => none
+  | .andThen r e => (r.wear n).map (.andThen · e)
+  | r => some r
 
 @[cr "614.1" "614.2" "614.4" "615.1" "615.3"]
 def Env.waiting (e : Env) : List Waiting :=
   let fromStatics := (e.g.statics e.v).filterMap fun (a, c, s) => match s with
-    | .replacement r => some { id := (a.key.obj + 1, a.key.granter, a.key.index), c, r }
+    | .replacement r => some { id := (a.key.obj + 1, a.key.granter, a.key.index), c
+                               r := r.split.1, after := r.split.2 }
     | _ => none
   let fromLasting := e.g.lasting.filterMap fun l => match l.kind with
-    | .replacement objs r => some { id := (0, 0, l.id), c := l.ctx, objs, r }
+    | .replacement objs r => some { id := (0, 0, l.id), c := l.ctx, objs
+                                    r := r.split.1, after := r.split.2 }
     | _ => none
   fromStatics ++ fromLasting
+
+/-- The rest of a replacement effect that has just been applied follows immediately.  Its source is the
+object with the ability, and its controller is that object's controller now (603.7f, 615.5). -/
+@[cr "603.7f" "615.5"]
+def Waiting.follow (w : Waiting) (event : EventInfo) : M Unit := do
+  if let some e := w.after then
+    modify fun g => { g with followUps := g.followUps ++ [({ w.c with event, began := g.clock }, e)] }
 
 /-- Does the effect's description of an affected object fit `o`?  For a shield given to certain
 objects, "self" in the description means each of them. -/
@@ -286,6 +349,10 @@ structure Move where
   atBottom : Bool := false
   /-- shuffle the owner's library afterwards -/
   shuffle : Bool := false
+  /-- … because of a replacement effect of its own, so that this is a separate shuffle (701.24f) -/
+  ownShuffle : Bool := false
+  /-- how far from the top of the library it goes, counting from 1 (401.7) -/
+  nth : Option Nat := none
   /-- who controls it on the battlefield, if not its owner or the spell's controller -/
   under : Option PlayerId := none
   tapped : Bool := false
@@ -300,6 +367,7 @@ structure Move where
   chosenType : Option CreatureType := none
   chosenName : Option String := none
   chosenPlayer : Option PlayerId := none
+  chosenWord : Option String := none
   exiledBy : Option ObjId := none
   /-- designations it has from the start -/
   marks : List String := []
@@ -330,7 +398,7 @@ def Game.move (g : Game) (v : View) (m : Move) : Game × ObjId :=
       tapped := m.tapped, timestamp := g.clock, counters := m.counters, attachedTo := m.attachTo
       arrivedTurn := g.turn, heldBy := controller
       chosenColor := m.chosenColor, chosenType := m.chosenType, chosenName := m.chosenName
-      chosenPlayer := m.chosenPlayer
+      chosenPlayer := m.chosenPlayer, chosenWord := m.chosenWord, devoured := m.devours
       cast := if resolving then old.cast else {}
       exiledBy := m.exiledBy, isCommander := old.isCommander
       -- the half of a Room that was cast is unlocked (709.5d)
@@ -429,10 +497,40 @@ def countersAfterChanges (e : Env) (o : ObjId) (k : CounterKind) (n : Nat) : M N
     | _ => none
   applyChanges (e.controller o) n cs
 
+/-- What was chosen as something enters, transforms or is turned face up. -/
+structure Chosen where
+  color : Option Color := none
+  type : Option CreatureType := none
+  name : Option String := none
+  player : Option PlayerId := none
+  word : Option String := none
+
+/-- Make one of the choices of an "as …" ability. -/
+@[cr "614.1c" "614.1e" "614.12a" "614.12c" "607.2f"]
+def chooseAs (who : PlayerId) (c : AsEnters) : M Chosen := do
+  let g ← get
+  match c with
+  | .color => return { color := ← chooseOne who .asEnters (Color.all.map fun c => (.color c, c)) }
+  | .creatureType =>
+    let t ← chooseOne who .asEnters (CreatureType.table.map fun (_, t) => (.creatureType t, t))
+    return { type := t }
+  | .opponent =>
+    let p ← chooseOne who .asEnters ((g.opponents who).map fun p => (.player p, p))
+    return { player := p }
+  | .word ws =>
+    let w ← chooseOne who .asEnters (ws.map fun w => (.label w, w))
+    return { word := w }
+  | .cardName | .cardNameAfterLooking =>
+    -- any half or face may be named; the candidates are the names of cards in this game
+    let names := (g.objs.toList.flatMap fun o =>
+      o.card.front.name :: (o.card.back.map (·.name)).toList).eraseDups.filter (· != "")
+    let s ← chooseOne who .nameCard (names.map fun s => (.cardName s, s))
+    return { name := s }
+
 /-- Apply everything that modifies how a permanent enters the battlefield.  To find out which effects
 apply, the permanent is looked at as it would exist on the battlefield (614.12). -/
 @[cr "702.155a" "702.155b" "702.150a" "702.82a" "702.82c" "702.38a" "702.104a" "614.12b" "614.1c" "614.1d" "614.12" "614.12a" "614.13" "616.1" "616.1b" "616.1c" "616.1e" "616.2"
-     "707.5" "122.6" "122.6a"]
+     "707.5" "122.6" "122.6a" "113.6i" "208.2b" "702.82b"]
 def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
   | 0, _, m => return m
   | fuel + 1, done, m => do
@@ -444,7 +542,7 @@ def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
       match w.r with
       | .entersTapped f => w.covers e' f id
       | .entersWithCounters f _ _ => w.covers e' f id
-      | .mayEnterWithCounters .. | .asEnters _ | .entersAsCopy .. | .devour .. | .amplify _
+      | .mayEnterWithCounters .. | .asEnters _ | .asEntersBecomes _ | .entersAsCopy .. | .devour .. | .amplify _
       | .tribute _ | .entersDesignated _ => w.c.source == id
       | _ => false
     -- copy effects come before the rest (616.1c)
@@ -454,6 +552,8 @@ def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
     | none =>
       -- all counters are known now; see how many are really put on it
       let c := e'.chars id
+      -- "counters can't be put on this" already works now (113.6i)
+      if c.quality .cantHaveCounters then return { m with counters := [] }
       -- a compleated planeswalker loses two loyalty for each symbol paid for with life
       let less := if c.hasKeyword .compleated then 2 * (g.obj m.obj).cast.tags.count "paid life" else 0
       let ahead ← if c.hasSubtype (.enchantment .saga) && c.hasKeyword .readAhead && c.finalChapter > 0 then
@@ -497,23 +597,16 @@ def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
             if ← yesNo p .asEnters then
               pure { m with counters := addCount m.counters .p1p1 n, marks := "tribute paid" :: m.marks }
             else pure m
-        | .asEnters c => match c with
-          | .color => do
-            let r ← chooseOne who .asEnters (Color.all.map fun c => (.color c, c))
-            pure { m with chosenColor := r }
-          | .creatureType => do
-            let r ← chooseOne who .asEnters
-              (CreatureType.table.map fun (_, t) => (.creatureType t, t))
-            pure { m with chosenType := r }
-          | .opponent => do
-            let r ← chooseOne who .asEnters ((g.opponents who).map fun p => (.player p, p))
-            pure { m with chosenPlayer := r }
-          | .cardName | .cardNameAfterLooking => do
-            -- any half or face may be named; the candidates are the names of cards in this game
-            let names := (g.objs.toList.flatMap fun o =>
-              o.card.front.name :: (o.card.back.map (·.name)).toList).eraseDups.filter (· != "")
-            let r ← chooseOne who .nameCard (names.map fun s => (.cardName s, s))
-            pure { m with chosenName := r }
+        | .asEnters c => do
+          let r ← chooseAs who c
+          pure { m with chosenColor := r.color.orElse fun _ => m.chosenColor
+                        chosenType := r.type.orElse fun _ => m.chosenType
+                        chosenName := r.name.orElse fun _ => m.chosenName
+                        chosenPlayer := r.player.orElse fun _ => m.chosenPlayer
+                        chosenWord := r.word.orElse fun _ => m.chosenWord }
+        | .asEntersBecomes options => do
+          let some ms ← chooseOne who .asEnters (options.zipIdx.map fun (ms, i) => (.mode i, ms)) | pure m
+          pure { m with copyOf := some ((g'.obj id).copiable.except ms) }
         | _ => pure m
       replaceEntering fuel (w.id :: done) m
 
@@ -539,31 +632,44 @@ def replaceMove (e : Env) : Nat → List (Nat × Nat × Nat) → Move → M Move
       | .goesElsewhere f src dest insteadTo pos =>
         if dest == m.dest && (src.isNone || src == some ob.zone) && ob.kind != .ability
             && w.covers e f m.obj then
-          some (w.id, w.c.source, insteadTo, pos) else none
+          some (w.id, w, insteadTo, pos) else none
       | _ => none
     let finality := ob.zone == .battlefield && m.dest == .graveyard && ob.counter .finality > 0
       && !done.contains (0, 1, 0)
-    let ws := if finality then ws ++ [((0, 1, 0), m.obj, .exile, .top)] else ws
+    let ws := if finality then ws ++ [((0, 1, 0), { id := (0, 1, 0), r := .regenerate
+                                                    c := { you := owner, source := m.obj } }, .exile, .top)]
+      else ws
     -- 616.1a: an effect of the object itself comes first
-    let first := match ws.find? (·.2.1 == m.obj) with
+    let first := match ws.find? (·.2.1.c.source == m.obj) with
       | some w => [w]
       | none => ws
-    match ← chooseOne owner .orderReplacements (first.map fun w => (.object w.2.1, w)) with
-    | some (id, _, insteadTo, pos) =>
+    match ← chooseOne owner .orderReplacements (first.map fun w => (.object w.2.1.c.source, w)) with
+    | some (id, w, insteadTo, pos) =>
+      w.follow { object := some m.obj, player := some owner }
       replaceMove e fuel (id :: done)
         { m with dest := insteadTo, atBottom := pos == .bottom, shuffle := pos == .shuffled
-                 under := none }
+                 ownShuffle := pos == .shuffled, under := none
+                 nth := match pos with | .nth n => some n | _ => none }
     | none =>
       if ob.isCommander && (m.dest == .hand || m.dest == .library) then
         if ← yesNo owner .commandZone then return { m with dest := .command }
       if m.dest == .battlefield then replaceEntering 64 [] m else return m
 
-/-- Shuffle a player's library (701.24). -/
-@[cr "701.24" "701.24a" "701.24c"]
-def shuffleLibrary (p : PlayerId) : M Unit := do
-  let g ← get
-  let lib ← randomOrder (g.player p).library
+/-- Shuffle a player's library (701.24).  If several effects shuffle it at the same time, abilities
+trigger that many times. -/
+@[cr "701.24" "701.24a" "701.24c" "701.24e" "701.24f"]
+def shuffleLibrary (p : PlayerId) (times : Nat := 1) : M Unit := do
+  let e := (← get).env
+  let lib ← randomOrder (e.g.player p).library
   modify fun g => g.modifyPlayer p fun q => { q with library := lib }
+  notice e (List.replicate times (.did .shuffle p none none 0 []))
+
+/-- Put a card that is in a library `i` places from the top; on the bottom if the library is too small. -/
+@[cr "401.7"]
+def Game.placeInLibrary (g : Game) (o : ObjId) (i : Nat) : Game :=
+  g.modifyPlayer (g.obj o).owner fun p =>
+    let rest := p.library.filter (· != o)
+    { p with library := rest.take i ++ [o] ++ rest.drop i }
 
 /-- Permanents phase out together with everything attached to them (702.26g).  Something that would phase
 out both ways just goes along with what it's attached to (702.26h). -/
@@ -619,7 +725,7 @@ def Game.separate (g : Game) (parts : List ObjId) (m : Move) : Game × List ObjI
 /-- Perform several zone changes at the same time.  Returns the new objects, followed by the other
 parts of merged and melded permanents (713.8c).  `depth` is how many
 times objects may come back because the exile effect that removed them has ended (610.3). -/
-@[cr "304.4" "307.4" "400.4" "400.4a" "111.8" "400.6" "401.4" "603.3" "603.6" "610.3" "610.3a" "610.3b" "610.3c" "704.3" "713.8c" "731.3c"]
+@[cr "304.4" "307.4" "404.3" "701.24g" "603.10c" "603.10d" "400.4" "400.4a" "111.8" "400.6" "401.4" "603.3" "603.6" "610.3" "610.3a" "610.3b" "610.3c" "704.3" "713.8c" "731.3c"]
 def moveAllAux : Nat → List Move → M (List (Option ObjId))
   | depth, ms => do
     let g₀ ← get
@@ -646,6 +752,8 @@ def moveAllAux : Nat → List Move → M (List (Option ObjId))
     let mut result : List (Option ObjId) := []
     let mut owners : List PlayerId := []
     let mut parts : List (Option ObjId) := []
+    let mut placed : List (ObjId × Nat) := []
+    let mut yard : List ObjId := []
     for m? in ms do
       if let some m := m? then
         let g ← get
@@ -658,13 +766,30 @@ def moveAllAux : Nat → List Move → M (List (Option ObjId))
           set g'
           parts := parts ++ new.map some
         facts := facts ++ [.moved m.obj id ob.zone m.dest]
+        if m.dest == .graveyard && ob.kind != .token then yard := id :: yard
+        if m.dest == .library && !m.shuffle then
+          let i := if m.atBottom then 1000000 else (m.nth.getD 1) - 1
+          placed := placed ++ [(id, i)]
+          if i > 0 && !m.atBottom then modify (·.placeInLibrary id i)
+        -- leaving the battlefield means losing control of it, and coming off what it was attached to
+        if ob.zone == .battlefield then
+          let who := e₀.controller m.obj
+          facts := facts ++ [.did .loseControl who (some m.obj) none 0 []]
+          let host : Option ObjId := match ob.attachedTo with | some (.object h) => some h | _ => none
+          if ob.attachedTo.isSome then facts := facts ++ [.did .unattach who (some m.obj) host 0 []]
+          for a in e₀.g.battlefield do
+            if (e₀.g.obj a).attachedTo == some (.object m.obj) && !facts.any fun
+                | .did .unattach _ (some x) .. => x == a
+                | _ => false then
+              facts := facts ++ [.did .unattach (e₀.controller a) (some a) (some m.obj) 0 []]
         result := result ++ [some id]
         -- entering with counters counts as its controller putting them on it (122.6, 122.6a)
         if m.dest == .battlefield then
           facts := facts ++ m.counters.map fun (k, n) => .countersPut (g'.obj id).controller id k 0 n
         if m.dest == .battlefield && ob.zone == .stack && ob.card.layout == .room then
           facts := facts ++ [.unlocked (g'.obj id).controller id ob.back false]
-        if m.shuffle then owners := owners ++ [ob.owner]
+        -- an instruction shuffles a library once; replacement effects of the objects do so separately
+        if m.ownShuffle || m.shuffle && !owners.contains ob.owner then owners := owners ++ [ob.owner]
         if m.cause == .sacrifice then
           facts := facts ++ [.sacrificed (e₀.controller m.obj) m.obj id]
         if m.cause == .discard then facts := facts ++ [.discarded ob.owner m.obj id]
@@ -672,7 +797,18 @@ def moveAllAux : Nat → List Move → M (List (Option ObjId))
           facts := facts ++ [.createdToken ob.owner id]
       else result := result ++ [none]
     result := result ++ parts
-    for p in owners.eraseDups do shuffleLibrary p
+    -- the owner arranges cards put into a graveyard at the same time (404.3)
+    let now ← get
+    for p in now.apnap do
+      let mine := yard.filter fun o => (now.obj o).owner == p
+      if mine.length ≥ 2 then
+        let os ← order p .orderCards (mine.map fun o => (.object o, o))
+        modify fun g => g.modifyPlayer p fun q =>
+          { q with graveyard := os ++ q.graveyard.filter (!os.contains ·) }
+    for p in owners.eraseDups do shuffleLibrary p (owners.count p)
+    -- something put into a certain position at the same time is there after the shuffle (701.24g)
+    for (o, i) in placed do
+      if owners.contains ((← get).obj o).owner then modify (·.placeInLibrary o i)
     notice e₀ facts
     match depth with
     | 0 => return result
@@ -750,7 +886,7 @@ def putCounters (p : PlayerId) (os : List ObjId) (k : CounterKind) (n : Nat) : M
   if n == 0 then return
   let mut facts : List Fact := []
   for o in os do
-    if (e₀.g.obj o).live then
+    if (e₀.g.obj o).live && !(e₀.chars o).quality .cantHaveCounters then
       let n ← countersAfterChanges e₀ o k n
       let before := ((← get).obj o).counter k
       modify fun g => g.modifyObj o fun ob => { ob with counters := addCount ob.counters k n }
@@ -833,16 +969,18 @@ def replaceDamage (e : Env) (sure : Bool) : Nat → List (Nat × Nat × Nat) →
         | .prevent => pure { d with n := 0 }
         | .reduce k => pure { d with n := d.n - k }
         | .change c => pure { d with n := c.apply d.n }
-        | .preventNext k => do
-          let used := min k d.n
+        | .preventNext _ | .preventNextTime => do
+          let used := match c with | .preventNext k => min k d.n | _ => d.n
           modify fun g => { g with lasting := g.lasting.filterMap fun l =>
             if w.id.1 != 0 || l.id != w.id.2.2 then some l else
             match l.kind with
-            | .replacement os (.damage s o p cb _) =>
-              if k == used then none
-              else some { l with kind := .replacement os (.damage s o p cb (.preventNext (k - used))) }
+            | .replacement os r => (r.wear used).map fun r => { l with kind := .replacement os r }
             | _ => some l }
           pure { d with n := d.n - used }
+      -- anything else the effect does happens even if the damage couldn't be prevented (615.12)
+      w.follow { object := match d.to with | .object o => some o | .player _ => none
+                 source := some d.src, player := some who
+                 amount := match c with | .change _ => d'.n | _ => d.n - d'.n }
       replaceDamage e sure fuel (w.id :: done) d'
 
 /-- Damage that would be enough to destroy a creature, or remove all loyalty or defense. -/
@@ -914,7 +1052,11 @@ def dealDamage (ds : List Damage) : M (Nat × Nat) := do
       if t.hasType .planeswalker then let _ ← removeCounters o .loyalty d.n
       if t.hasType .battle then let _ ← removeCounters o .defense d.n
   modify fun g => { g with
-    damageLog := g.damageLog ++ ds.map fun d => (d.src, d.to, d.n, d.combat) }
+    damageLog := g.damageLog ++ ds.map fun d =>
+      let c := e.chars d.src
+      { src := d.src, to := d.to, n := d.n, combat := d.combat, controller := c.controller
+        subtypes := c.subtypes, everyCreatureType := c.everyCreatureType
+        commander := (g.obj d.src).isCommander } }
   -- the source's controller puts them there (120.3d)
   for (p, o, n) in minus do putCounters p [o] .m1m1 n
   notice e facts
@@ -961,9 +1103,41 @@ gets a new timestamp if it moves (613.7e). -/
 def attach (a : ObjId) (t : Target) : M Unit := do
   let g ← get
   if !(g.obj a).live || (g.obj a).zone != .battlefield then return
-  if g.env.canAttach a t && (g.obj a).attachedTo != some t then
+  let e := g.env
+  if e.canAttach a t && (g.obj a).attachedTo != some t then
     set { g.modifyObj a (fun o => { o with attachedTo := some t, timestamp := g.clock }) with
       clock := g.clock + 1 }
+    if let some old := (g.obj a).attachedTo then
+      let host := match old with | .object h => some h | .player _ => none
+      notice e [.did .unattach (e.controller a) (some a) host 0 []]
+
+/-- Attachments come off but stay on the battlefield. -/
+@[cr "603.10c"]
+def unattachObjs (os : List ObjId) : M Unit := do
+  let e := (← get).env
+  let os := os.filter fun o => (e.g.obj o).live && (e.g.obj o).attachedTo.isSome
+  for o in os do modify fun g => g.modifyObj o fun ob => { ob with attachedTo := none }
+  -- if what it was attached to has left, it came off then
+  notice e (os.filterMap fun o => match (e.g.obj o).attachedTo with
+    | some (.object h) => if (e.g.obj h).live then
+        some (.did .unattach (e.controller o) (some o) (some h) 0 []) else none
+    | _ => some (.did .unattach (e.controller o) (some o) none 0 []))
+
+/-- Carry out the "as this transforms" or "as this is turned face up" abilities that an object has once
+that has happened. -/
+@[cr "614.1e" "701.27i" "708.11" "303.4k"]
+def turnedOver (o : ObjId) (pick : Replacement → Option AsEnters) : M Unit := do
+  let e := (← get).env
+  for a in e.abilities o do
+    if let .static (.replacement r) .. := a.ability then
+      if let some c := pick r then
+        let r ← chooseAs (e.controller o) c
+        modify fun g => g.modifyObj o fun ob => { ob with
+          chosenColor := r.color.orElse fun _ => ob.chosenColor
+          chosenType := r.type.orElse fun _ => ob.chosenType
+          chosenName := r.name.orElse fun _ => ob.chosenName
+          chosenPlayer := r.player.orElse fun _ => ob.chosenPlayer
+          chosenWord := r.word.orElse fun _ => ob.chosenWord }
 
 @[cr "701.27" "701.27a" "701.27c" "701.27d" "701.28a" "712.9" "613.7g"]
 def transformObjs (os : List ObjId) : M (List ObjId) := do
@@ -975,6 +1149,7 @@ def transformObjs (os : List ObjId) : M (List ObjId) := do
   for o in os do modify fun g =>
     { g.modifyObj o (fun ob => { ob with back := !ob.back, timestamp := g.clock, transformedAt := some g.clock }) with
       clock := g.clock + 1 }
+  for o in os do turnedOver o fun | .asTransforms c => some c | _ => none
   notice e₀ (os.map .transformed)
   return os
 
@@ -983,6 +1158,16 @@ def removeFromCombat (o : ObjId) : M Unit :=
   modify fun g => { g with combat.attackers :=
     (g.combat.attackers.filter (·.obj != o)).map fun a =>
       { a with blockers := a.blockers.filter (· != o) } }
+
+/-- Permanents phase out: they leave combat, and abilities that trigger on it look back in time. -/
+@[cr "506.4" "603.10b" "702.26c"]
+def phaseOutObjs (os : List ObjId) : M Unit := do
+  let e := (← get).env
+  modify (·.phaseOut os)
+  let now ← get
+  let gone := e.g.battlefield.filter fun o => (now.obj o).phasedOut && !(e.g.obj o).phasedOut
+  for o in gone do removeFromCombat o
+  notice e (gone.map fun o => .did .phaseOut (e.controller o) (some o) none 0 [])
 
 /-! ## Leaving the battlefield in various ways -/
 

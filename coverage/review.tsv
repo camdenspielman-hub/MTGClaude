@@ -18,14 +18,13 @@ impl	choices are made one at a time in APNAP order (`Game.apnap`)	101.4b 101.4c 
 out	other ways to start in casual variants	103.1a-c 103.3a 103.4a 103.4b 103.4d 103.4e 103.5a 103.5d 103.6c 103.7 103.8b
 gap	companions, "any time you could mulligan" and cards revealed from the opening hand	103.2b 103.5b 103.6b
 out	teams, emperors and limited range of influence	104.2c 104.2d 104.3g 104.3h 104.3i 104.4d-h
-gap	winning and losing at the same instant can't be expressed	104.3f
 gap	a loop of mandatory actions isn't recognized as a draw; the game just goes on	104.4b
 gap	restarting the game	104.6
 impl	filters count the colors of `Chars.colors`	105.2a-c
 impl	color choices range over `Color.all`	105.4
 info	color pairs	105.5
 info	what mana is	106.1 106.2 106.4b
-gap	effects that change how much mana is produced, and mana given by hybrid, Phyrexian or generic symbols	106.6a 106.8 106.9 106.10 106.12b 106.13
+gap	effects that change how much mana is produced, and mana given by hybrid, Phyrexian or generic symbols	106.6a 106.12b
 impl	amounts are integers and unknown values are 0 (`getD 0`)	107.1 107.2
 gap	X in the cost of a special action, or in another object's cost	107.3d 107.3e
 impl	X is one number kept with the spell or ability (`CastInfo.x`) and goes with the permanent it becomes	107.3f 107.3h 107.3i 107.3j 107.3m 107.3n
@@ -52,7 +51,6 @@ impl	copies on the stack are objects of kind `copy`	112.1a 112.1b 112.2a
 impl	a spell's characteristics are computed like a permanent's, and lasting changes follow it (`Game.move`)	112.3 112.4
 info	what abilities are	113.1 113.1a 113.2 113.2a 113.2b 113.2d 113.4 113.5
 impl	each ability lists the zones it functions in	113.6c-h 113.6j-m
-gap	"counters can't be put on this"	113.6i
 out	abilities about deck construction	113.6n
 impl	filters tell spells from abilities	113.9
 impl	granted abilities are whole abilities, applied in timestamp order	113.10a 113.10c
@@ -70,12 +68,8 @@ out	shared team turns	117.6
 impl	mana abilities can be activated while a cost is paid (`payAll`)	118.2
 info	see 107.3	118.4
 impl	a spell that costs {0} is still cast	118.5a
-gap	reductions by colored, Phyrexian or snow mana	118.7b 118.7f 118.7g
-gap	being told to cast something "if able" with a mandatory additional or alternative cost	118.8c 118.9b
 impl	the mana cost and what is paid are kept apart; a `Permission` has one alternative cost	118.8d 118.9c
 impl	`payAll` pays each cost once and records what really happened	118.10 118.11
-gap	searching as part of a choice to pay	118.12b
-partial	hybrid and Phyrexian symbols are settled while paying, not when the spell is announced	118.13 118.13a
 impl	symbols are settled while paying	118.13b 118.13c
 out	other starting life totals	119.1a 119.1b 119.1d 119.1e 119.4a
 impl	`Format.commander`	119.1c
@@ -90,7 +84,7 @@ gap	replacement effects that draw cards	121.7
 gap	cards drawn while a spell is being cast stay hidden	121.8
 partial	only miracle reveals a card as it's drawn	121.9
 impl	counters belong to the object, and a zone change makes a new one	122.2
-gap	"can't have more than N counters" and "when the Nth counter"	122.4 122.7 704.5r
+gap	"can't have more than N counters" and "when the Nth counter"	122.4 704.5r
 impl	last known counters are kept with the old object	122.9
 out	stickers	123.*
 
@@ -109,7 +103,6 @@ gap	cards originally printed in a certain set	206.3 206.3a-c
 out	which printings are legal	206.4
 gap	Cryptic Spires	207.5
 impl	`Static.defines`	208.2 208.2a
-gap	choosing power and toughness as a creature enters	208.2b
 impl	`Stat.basePower`, `Stat.baseToughness`	208.4 208.4a 208.4b
 impl	`Face.loyalty`, `Face.defense`	209.1 210.1
 
@@ -123,7 +116,6 @@ impl	power and toughness are hidden while something isn't a creature (`runLayers
 impl	`Env.canAttack` and `Env.canBlockAtAll` ask for a creature	302.5
 impl	damage is marked, or removes loyalty or defense	302.7 306.8 310.6
 partial	an Aura put onto the battlefield chooses its host itself	303.4i
-gap	Auras turned face up	303.4k
 impl	state-based action for Roles (`Env.sbaGraveyard`)	303.7a
 impl	`resolveTop` follows the instructions, then puts the card into the graveyard	304.2 307.2
 impl	`Env.canCast` without checking for a card	304.5
@@ -147,9 +139,7 @@ impl	nothing selects objects outside the game	400.11c
 impl	such instructions name all cards of the zone	400.12
 info	what players may look at, and how piles are kept	401.2 401.3 402.3 403.1 403.5 404.1 404.2 406.4 406.5 406.8 408.1
 partial	looking at the top card is allowed (`PlayerQuality.lookAtTop`), but nothing hides the others	401.5 401.6
-gap	putting a card into a library Nth from the top	401.7
 impl	`Env.visible .battlefield` is what effects see by default	403.2 403.3 403.4
-gap	the owner doesn't choose the order of cards put into a graveyard together	404.3
 impl	only spells and abilities are ever put on the stack	405.6 405.6a-h
 impl	`Effect.exile`	406.1 406.2
 gap	face-down cards in exile: the engine has no hidden information	406.3 406.3a 406.3b 601.3f
@@ -158,7 +148,6 @@ impl	`Effect.emblem`	408.2
 
 # 5. Turn structure
 impl	`Duration.endOfCombat` and `Duration.endOfTurn`	500.5a 500.5b
-gap	extra steps or phases for a player whose turn it isn't	500.10a
 impl	`Game.tick` goes straight from one step to the next	500.12
 out	shared team turns, Archenemy and Attractions	502.2a 505.3 505.5 506.2b
 gap	"cast this only after …", "before …" or "during combat" as printed on old spells	503.2 506.8 506.8a-g
@@ -167,15 +156,12 @@ impl	a creature that starts attacking later has no blockers	506.3d
 gap	putting creatures onto the battlefield blocking, and battles that are creatures	506.3e-g 506.4e 509.4 509.4a 509.4b
 impl	being tapped later changes nothing about an attack	506.4b
 impl	`Trigger.attacksAlone` looks at the declaration	506.5
-gap	"attacks a player alone", "had to attack"	506.6 506.7
 gap	banding	508.1e 702.22a-m
 impl	`declareAttackers` announces attackers once, after the whole declaration	508.2a 508.2b
-gap	"whenever a player attacks another player"	508.3e
 impl	`Trigger.attacksUnblocked`	508.3f 509.3g
 impl	a creature put onto the battlefield attacking wasn't declared	508.4c 508.4d
 gap	conflicting statements about what a creature attacks	508.4e
 gap	choosing again what a creature attacks	508.7 508.7a-e
-gap	"blocks two or more creatures"	509.3e
 impl	`Trigger.blocks` counts each blocking creature	509.3f
 impl	triggers wait until a player would get priority	510.3a
 impl	"at the beginning of" abilities trigger only as the step begins	513.2
@@ -187,28 +173,24 @@ impl	an attempt to cast that turns out illegal is undone (`attempt`)	601.6 601.6
 gap	choices that an opponent makes while a spell is cast or an ability is activated	601.7 601.7a 601.7b 602.3 602.3a 602.3b
 impl	costs are computed once, when they're paid	601.8 602.4
 impl	`Triggered.perTurn` and `Trigger.either`	603.1a 603.1b 603.2b
-partial	"do this only once each turn" is treated like "this triggers only once each turn"	603.2h
 impl	"may" is decided on resolution (`Effect.mayDo`)	603.5
 impl	"enchanted creature" is looked up in the position before it left	603.6e
-gap	delayed triggers made by replacement effects or by actions of static abilities	603.7f 603.7g
+gap	delayed triggers made by replacement effects or by actions of static abilities	603.7g
 impl	delayed triggers keep the context of whatever created them	603.7h
 impl	`Trigger.losesGame` looks back in time	603.9 603.10f
-gap	triggers on phasing out, becoming unattached, losing control or being countered	603.10b-e
 out	Planechase	603.10g
-partial	one reflexive trigger is made each time the instruction is followed	603.12a
 impl	`Static.defines` is used for characteristic-defining abilities only	604.3a
 impl	`Static.modifyAttached`	604.4
 impl	`Game.statics` looks only at objects that are where they function	604.7
 impl	`Activated.isMana` rejects targets, and spells are never mana abilities	605.5a 605.5b
-gap	several loyalty costs at once	606.5
 impl	linked abilities share the lists of their object (`Obj.linked`, `chosenColor`, `CastInfo.tags`)	607.1a-d 607.2a 607.2d 607.2i-k 607.3 607.4
-gap	linked abilities of other kinds: replacement effects that exile, created objects, noted information, anchor words, costs paid on entering	607.2b 607.2c 607.2e-h 607.2m-q 614.14
+gap	linked abilities of other kinds: replacement effects that exile, created objects, noted information, anchor words, costs paid on entering	607.2b 607.2c 607.2g 607.2h 607.2m-q 614.14
 gap	linked abilities gained from elsewhere	607.5 607.5a
 impl	resolution reads what it needs when it needs it, and triggers wait until it's over	608.2j 608.2p 608.3c
 impl	`Env.visible .battlefield` is what effects see by default	609.2
 info	how effects are classified	609.4a 609.6 610.2
 gap	ties settled by the text of the spell	609.5
-gap	choosing a source of damage	609.7 609.7a 615.8 615.9
+gap	choosing a source of damage	609.7 609.7a 615.9
 impl	`Replacement.damage` describes the source with a filter	609.7b 609.7c 615.2
 impl	objects that return at the same time move together	610.3d
 gap	phasing out "until", and one-shot effects of static abilities	610.4 610.4a-d 610.5
@@ -224,15 +206,14 @@ out	nontraditional cards and stickers	613.7h-k
 partial	objects that enter together get timestamps in the order they're listed; nobody chooses it	613.7m 613.7n
 info	one effect can override another	613.9
 impl	`PlayerQuality.skips`	614.1b
-gap	"as this is turned face up", and an action joined to a skip	614.1e 614.10b
 impl	`Env.waiting` collects the effects that apply to an event that is really about to happen	614.3 614.7 614.7a 615.1a 615.4
 impl	each draw is replaced by itself	614.11a 614.11b
-gap	"can't enter", and entering under someone else's control because of a replacement effect	614.12c 614.17d
+gap	"can't enter", and entering under someone else's control because of a replacement effect	614.17d
 gap	one permanent's entering effects affecting another that enters at the same time	614.13a 614.13b
 partial	a replacement effect of the object itself is applied first; instructions with "instead" are conditions	614.15 616.1a
 impl	`Replacement.createTokens` and `Replacement.putCounters`	614.16
 impl	"can't" is a quality that is checked before the event	614.17 614.17a-c
-gap	additional effects of prevention, and "when damage is prevented this way"	615.5 615.11 615.13
+gap	additional effects of prevention, and "when damage is prevented this way"	615.11 615.13
 gap	a card whose back face enters because of a replacement effect	616.1d
 impl	each event inside another one goes through `replaceMove` by itself	616.1g
 
@@ -243,15 +224,13 @@ impl	piles are lists of objects (`Effect.piles`)	700.3 700.3a-d
 info	how terms are used	700.5a 700.15 701.1 701.7c 701.18c-e 701.38c 701.40h 701.47d 701.58h
 impl	`Ref.granter`	700.7
 impl	`Amount.party`	700.8b 700.8c
-gap	choosing a party, "was activated this turn", triggers on facing a dilemma	700.8d 700.10 700.17
+gap	choosing a party, "was activated this turn", triggers on facing a dilemma	700.8d
 impl	`TurnStat.descended`	700.11
 impl	activating, casting and playing are the actions of `Env.actions`	701.2a 701.5a 701.5b 701.18a 701.18b
 impl	`Effect.unattach`	701.3d
 impl	`Cost.behold`	701.4a
-gap	"if a Dragon was beheld"	701.4b
 impl	`Effect.discard`	701.9b 701.9c
 impl	doubling is written with `Amount` arithmetic, `gainLife` and `doubleCounters`	701.10a-e 701.11a-c
-gap	doubling mana	701.10f
 gap	exchanging zones, numbers or text boxes	701.12d-h
 impl	`Effect.exile`	701.13a
 impl	`Effect.fight`	701.14c 701.14d
@@ -259,20 +238,15 @@ impl	goading twice changes nothing	701.15d
 impl	`Ref.it` finds the milled cards	701.17c 701.17d
 info	revealing and looking change nothing, because the engine has no hidden information	701.20a-e
 impl	players scry one after another in APNAP order	701.22c
-partial	a library isn't shuffled if no object would be shuffled into it, unless the instruction is about a whole graveyard	701.24d
-gap	triggers on shuffling, and shuffling while something is put into a library	701.24e-g
 impl	`Trigger.scries` and `Trigger.surveils` see the finished action	701.22d 701.25d
 info	what a search may find is left to the player who searches	701.23c 701.23e
 gap	searching part of a zone, together, twice or outside the game	701.23f-j
 impl	the found card is put on top after shuffling (`Effect.searchToTop`)	701.24b
 info	physical handling	701.27b
 impl	`transformObjs` ignores what can't transform	701.27e 701.28d 701.28e
-partial	only ordinary abilities are stopped from transforming their permanent twice (701.27f), not delayed ones	701.27g
-gap	"transformed permanent", "as this transforms"	701.27h 701.27i
 impl	`EnterHow.back`	701.27j 701.28h
 impl	converting is transforming	701.28g
 out	Planechase, Archenemy, Contraptions, Attractions and teams	701.31a-d 701.32a-c 701.33a 701.33b 701.34b 701.45a 701.51a-c 701.52a
-gap	an ability that asks how much X was when it became monstrous	701.37c
 gap	several votes for one player	701.38d
 impl	`Env.faceUpCosts` offers both costs	701.40d 701.58d
 gap	effects that forbid turning cards face down	701.40f 701.58f
@@ -281,8 +255,6 @@ gap	replacing a villainous choice	701.55c
 impl	`Effect.exileUntilCheaper`	701.57b 701.57c
 impl	only creature cards can be turned face up for their mana cost	701.58g
 impl	`Cond.paid`	701.59c
-gap	triggers on manifesting dread, bending or blighting	701.62b 701.65b 701.66b 701.67c 701.68d 702.189b
-gap	abilities linked to assimilating	701.72c
 
 # 702. Keyword abilities
 info	"X is a static ability", older cards and cross-references	702.2a 702.3a 702.4a 702.5b 702.6b 702.7a 702.9a 702.10a 702.11a 702.12a 702.13a 702.14a 702.14b 702.15a 702.17a 702.19a 702.20a 702.28a 702.30b 702.31a 702.36a 702.37g 702.67b 702.75b 702.87b 702.87c 702.89b 702.90a 702.111a 702.118a 702.145a 702.164a 702.168f 702.172a 702.172b 702.183a 702.184b 702.186a
@@ -299,7 +271,6 @@ gap	ward with X	702.21b
 impl	the bonus is computed as the ability resolves	702.23b
 impl	effects keep naming a phased-out permanent, but nothing sees it (`Env.visible`)	702.26e 702.26f 702.26j 702.26k 702.26m 702.26n
 impl	these abilities say in which zone they function, and exist in the others too	702.29b 702.53b 702.77b
-partial	"cycles or discards" triggers for both events	702.29d
 impl	typecycling is cycling with a search	702.29f
 impl	`Cond.kicked`, `Cond.paid` and `CastInfo.tags` record which costs were paid	702.33e-g 702.138b 702.166b-d 702.174m 702.194b 702.194c
 out	stickers	702.33h
@@ -312,36 +283,28 @@ impl	`Amount.thisTurn`	702.54b
 impl	time counters in exile, and a `Permission` when the last is gone	702.62b 702.62d
 impl	one `Replacement.damage` for each instance and source	702.64b
 gap	aura swap	702.65a 702.65b
-gap	abilities that ask how many creatures were devoured	702.82b
 info	see 506.5	702.83b
-gap	doing something with the cards exiled by cascade	702.85b
 impl	evolve compares creatures only	702.100b 702.100c
 impl	`checkSBA` ends bestow for an Aura that isn't attached	702.103g
 impl	`CastInfo.tags` of a copy are those of the original	702.103c 702.103d 702.146b
 impl	the tribute that was paid is a designation	702.104b 702.112b
 out	conspiracies and Attractions	702.106a-f 702.159a 702.159b
-partial	exploit can be answered by "when you do", but there is no trigger on another creature exploiting	702.110b
-gap	abilities that refer to who crewed, saddled or mentored, or to training	702.122b-e 702.134c 702.149c 702.171c
 gap	two commanders	702.124a-k 702.124m 702.124n
 impl	players who left aren't opponents any more	702.125b
 impl	`Obj.designations`	702.128b 702.171b
 impl	a player's designations are permanent and are seen by the next computation	702.131c 702.131d 702.195c
 impl	`Cond.paid` with the tag "escape", and `Cost.tapToReduce` while paying	702.138c 702.138d 702.180b
-gap	abilities that refer to boasting, foretelling, plotting, exhausting, warping or giving a gift	702.142b 702.143d 702.170e 702.170f 702.174c 702.177b 702.185c
 info	how face-down cards are kept and shown	702.143e 702.143f
 gap	space sculptor	702.158a-e 704.5u
 impl	`Amount.thatMuch` of all toxic abilities	702.164b
 partial	backup grants the abilities printed on the card, not those it has when the ability is put on the stack	702.165d
 impl	`Obj.linked`	702.167c
-partial	only the plot action itself makes a card plotted	702.170c
 impl	granted abilities keep the zones they function in	702.178b
 impl	speed starts at 0	702.179b
-gap	effects that change what station counts, and creatures that can't be beamed up	702.184c 702.196b
 
 # 703 to 734
 info	how turn-based and state-based actions work	703.1 703.1a 703.2 703.3 703.4 704.1a 704.6
 out	casual variants and Attractions	703.4e 703.4g 703.4h 704.6a 704.6b 704.6e 704.6f 706.7
-gap	effects on coin flips and die rolls: fixed results, modifiers, ignoring, storing and rolling again	705.3 706.2a 706.2b 706.3c 706.5 706.6 706.8 706.8a-c
 info	dice and result tables	706.1b 706.3b 707.1
 impl	`Effect.rollDie` gives the number to an effect, which may be a table of conditions	706.2 706.3 706.4
 impl	a copy takes `Obj.toCopy` when it's made: the printed values, or those of an earlier copy effect	707.2a 707.2b 707.6 707.7 707.8 707.8a
@@ -352,7 +315,6 @@ gap	cards that name another card to copy	707.13 707.14
 info	keeping face-down cards apart, and showing them	708.1 708.5 708.6 708.9 708.12
 gap	turning permanents face down	708.2b 712.12a 712.13 713.7 731.2e-g
 impl	`EnterHow.faceDown`; being face down comes after copy effects	708.3 708.10
-gap	"as this is turned face up"	708.11
 impl	a split card is one object with two faces	709.2
 gap	casting a copy of a split card's right half	709.3c
 info	both halves are part of the card	709.5b 716.2b 719.2a 721.2b 723.2b
@@ -378,10 +340,8 @@ impl	`endTheTurn` stops only for state-based actions; triggers wait for the clea
 impl	`Game.monarch` holds at most one player	726.3
 info	see 611.3	726.5
 gap	restarting the game	728.*
-gap	cards that refer to life lost from radiation	729.1a
 gap	subgames	730.*
 partial	a merged permanent keeps its order and is separated on leaving, but only its top card counts for being a token, flip or double-faced	731.2d 731.2h-j 731.3e
-gap	triggers on day becoming night	732.1a
 info	taking shortcuts is an agreement between people; here every action is taken	733.1 733.1a-c 733.2 733.2a-c 733.3 733.5 733.6
 gap	a loop of mandatory actions isn't recognized as a draw	733.4
 
@@ -412,9 +372,6 @@ out	cards from outside the game, Brawl and Commander Draft	903.11 903.11a 903.12
 # Simplifications in code that cites the rule
 partial	fatesealed cards that stay on top keep their order	701.29a
 partial	learning can only discard and draw: there are no Lesson cards outside the game	701.48a
-partial	the creature that dealt the damage must still be on the battlefield	702.76a 702.173a
-partial	attacking a planeswalker counts as attacking its controller	702.105a
-partial	the opponent who gets a gift is chosen when it's given, not when the spell is cast	702.174a
 
 # Rules that are only a title for their subrules
 info	title	205.2 205.4

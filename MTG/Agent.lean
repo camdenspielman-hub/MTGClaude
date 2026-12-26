@@ -27,6 +27,16 @@ def possibleMana (e : Env) : Effect → List (List ManaType)
     | .anyOneColor n => Color.all.map fun c => List.replicate (e.nat n) (.color c)
     | .many n t => [List.replicate (e.nat n) t]
     | .chosenColor => ((e.g.obj e.c.source).chosenColor.map fun c => [ManaType.color c]).toList
+    | .symbols ss => ss.foldl (init := [[]]) fun all s =>
+      let ways : List (List ManaType) := match s with
+        | .colored c | .phyrexian c => [[.color c]]
+        | .colorless => [[.colorless]]
+        | .generic n => [List.replicate n .colorless]
+        | .hybrid a b | .hybridPhyrexian a b => [[.color a], [.color b]]
+        | .monoHybrid n c => [[.color c], List.replicate n .colorless]
+        | .colorlessHybrid c => [[.color c], [.colorless]]
+        | _ => [[]]
+      all.flatMap fun l => ways.map (l ++ ·)
   | .seq a b => match possibleMana e a with
     | [] => possibleMana e b
     | l => l
@@ -47,6 +57,14 @@ def sources (e : Env) (p : PlayerId) (pu : Purpose) : List Source :=
     | .tapsForMana w f => if ((e.withCtx c).players w).contains p && t.body.couldBeMana then
         some (e.withCtx c, f, (t.body.modes.head?.map (·.effect)).getD .skip) else none
     | _ => none
+  -- replacement effects that make a tapped permanent produce more (106.12b)
+  let factors := e.waiting.filterMap fun w => match w.r with
+    | .mana ws f ch => some (e.withCtx w.c, ws, f, ch)
+    | _ => none
+  let more (o : ObjId) (ms : List ManaType) : List ManaType :=
+    let n := factors.foldl (init := ms.length) fun n (ew, ws, f, ch) =>
+      if (ew.players ws).contains p && ew.sat f o then ch.apply n else n
+    if factors.isEmpty then ms else (List.range n).map fun i => ms[i % ms.length]?.getD .colorless
   (e.activatable p true).flatMap fun (i, a) =>
     let bonus := if !a.cost.contains .tap then [] else extras.flatMap fun (ec, f, eff) =>
       if ec.sat f i.key.obj then (possibleMana ec eff).headD [] else []
@@ -59,7 +77,8 @@ def sources (e : Env) (p : PlayerId) (pu : Purpose) : List Source :=
         if busy == some i.key.obj then 50 else 0)
     let ok := e.mayUse pu { type := .colorless, source := some i.key.obj, rider := riderOf effect }
     if price ≥ 100 || !ok then [] else
-    (possibleMana ea effect).map fun mana => { key := i.key, mana := mana ++ bonus, price }
+    (possibleMana ea effect).map fun mana =>
+      { key := i.key, mana := (if a.cost.contains .tap then more i.key.obj mana else mana) ++ bonus, price }
 
 /-- Find sources that, together with the pool, pay for the symbols.  Symbols that few sources can pay
 come first; `budget` bounds the search.  Sources with other uses are saved: those that cost more, make
@@ -144,9 +163,10 @@ def affordable (g : Game) (p : PlayerId) (a : Action) : Bool :=
         | .static (.additionalCost cs) _ _ => cs
         | _ => []
       let mana := (costs ++ extra ++ q.additional).flatMap fun | .mana m => m | _ => []
-      let (more, less) := e.costChanges p o
+      let (more, less, lessMana) := e.costChanges p o
       let mana := if e.anyManaFor p q o then ManaCost.anyType mana else mana
-      (planMana e p (ManaCost.reduce (.generic more :: roughCostFor e p (.cast o) mana) less) (.cast o)).isSome
+      let mana := ManaCost.reduce (.generic more :: roughCostFor e p (.cast o) mana) less
+      (planMana e p (mana.reduceBy lessMana) (.cast o)).isSome
   | .activate k => match (e.activatable p).find? (·.1.key == k) with
     | none => false
     | some (_, a) =>
@@ -220,6 +240,8 @@ inductive Say where
   | no
   | attack (names : List String)
   | block (pairs : List (String × String))
+  /-- the next random number asked for is this one, counting from 1: a die roll, or 2 for heads -/
+  | roll (n : Nat)
   deriving Repr, Inhabited, BEq
 
 structure Script where
@@ -345,7 +367,16 @@ def Script.core (g : Game) (q : Query) (st : Script) : Option (List Nat) × Scri
         pop (pickAll (List.range opts.length) (ps.map fun (b, a) => s!"{b} blocks {a}")
           (opts.map (Choice.describe g)).toArray) rest
       | _ => (some [], st)
-    | _ => match payAnswer g q with
+    | _ =>
+      -- while something resolves, the script may say which color of mana to make
+      let picked := match g.stage, why, queue with
+        | .resolveTop, .choose _, .pick ns :: rest =>
+          match pickAll (List.range opts.length) ns (opts.map (Choice.describe g)).toArray with
+          | [] => none
+          | l => some (l, rest)
+        | _, _, _ => none
+      if let some (l, rest) := picked then pop l rest else
+      match payAnswer g q with
       | some l => (some l, st)
       | none =>
         -- a line that doesn't fit the question stays, and the question gets its default answer
@@ -366,6 +397,13 @@ def Script.core (g : Game) (q : Query) (st : Script) : Option (List Nat) × Scri
     match (st.lines[who]?).getD [] with
     | .num n :: rest => (some [n], { st with lines := st.lines.set who rest })
     | _ => (none, st)
+  | .random _ =>
+    -- whoever has a roll ready provides it
+    match st.lines.zipIdx.findSome? fun (l, p) => match l with
+      | .roll n :: rest => some (n, p, rest)
+      | _ => none with
+    | some (n, p, rest) => (some [n - 1], { st with lines := st.lines.set p rest })
+    | none => (none, st)
   | _ => (none, st)
 
 def Script.agent : Prog.Agent Game Script := fun g q st =>

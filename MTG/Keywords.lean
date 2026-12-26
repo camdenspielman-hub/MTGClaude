@@ -54,6 +54,7 @@ private def germ (t : Face) : Ability :=
      "702.143c" "702.144a" "702.146a" "702.149a" "702.151a" "702.151b" "702.152a" "702.153a"
      "702.154a" "702.156a" "702.157a" "702.161a" "702.162a" "702.163a" "702.166a" "702.170d"
      "702.171a" "702.173a" "702.175a" "702.176a" "702.180a" "702.181a" "702.182a" "702.184a"
+     "702.110b" "702.122d" "702.122e" "702.134c" "702.149c" "702.184c" "702.189b" "702.196b"
      "702.185a" "702.187a" "702.187b" "702.187c" "702.188a" "702.189a" "702.190a" "702.191a"
      "702.194a" "702.196a"]
 def expand (k : Keyword) : List Ability :=
@@ -100,7 +101,7 @@ def expand (k : Keyword) : List Ability :=
   | .disturb => [casting k.cost "disturb" { zone := .graveyard, back := true }]
   | .harmonize => [casting (k.cost ++ [.tapToReduce creature]) "harmonize"
       { zone := .graveyard, exileAfter := true }]
-  | .beamMeUp => [casting (k.cost ++ [.returnToHand 1 (creature &&& yours)]) "beamed up"
+  | .beamMeUp => [casting (k.cost ++ [.returnToHand 1 (creature &&& yours &&& .ableTo .beamUp)]) "beamed up"
       { zone := .graveyard, exileAfter := true }]
   | .mayhem =>
     let thisTurn : Cond := .designated "discarded" &&& .isA .self .arrivedThisTurn
@@ -114,10 +115,8 @@ def expand (k : Keyword) : List Ability :=
           filter := some (creature &&& ~~~(.subtype (.creature .human)) &&& .ownedBy .you) }]))])
         (.paid "mutating") [.stack]]
   | .surge => [casting k.cost "surged" { cond := .cmp (.thisTurn .spellsCast .you) .ge 1 }]
-  | .prowl => [casting k.cost "prowl" { cond := .cmp (.count (.all .battlefield
-      (yours &&& .hitPlayerThisTurn &&& .sharesTypeWith .self))) .ge 1 }]
-  | .freerunning => [casting k.cost "freerunning" { cond := .cmp (.count (.all .battlefield
-      (yours &&& .hitPlayerThisTurn &&& (.subtype (.creature .assassin) ||| .commander)))) .ge 1 }]
+  | .prowl => [casting k.cost "prowl" { cond := .prowling }]
+  | .freerunning => [casting k.cost "freerunning" { cond := .freerunning }]
   | .webSlinging => [casting (k.cost ++ [.returnToHand 1 (creature &&& .tapped &&& yours)])
       "web-slinging"]
   | .moreThanMeetsTheEye => [casting k.cost "converted" { back := true }]
@@ -245,7 +244,7 @@ def expand (k : Keyword) : List Ability :=
       (targets := [{ filter := some (creature &&& .controlledBy .defending) }])]
   | .frenzy => [when (.attacksUnblocked self) (Effect.pump (.ref .self) n 0)]
   | .dethrone => [when (.attacks self) (.putCounters (.ref .self) .p1p1 1)
-      (whenever := .cmp (.life .event) .eq .mostLife)]
+      (whenever := .attackingPlayer &&& .cmp (.life .event) .eq .mostLife)]
   | .myriad => [when (.attacks self)
       (.eachPlayer .otherOpponents
           (Effect.may (.createCopy .you 1 .self [] (tapped := true) (attacking := true))) >>
@@ -258,17 +257,19 @@ def expand (k : Keyword) : List Ability :=
   | .annihilator => [when (.attacks self) (.sacrifice .event n)]
   | .afflict => [when (.becomesBlocked self) (.loseLife .defending n)]
   | .melee => [when (.attacks self) (Effect.pump (.ref .self) .eventAmount .eventAmount)]
-  | .mentor => [when (.attacks self) (.putCounters (.ref (.target 0)) .p1p1 1)
+  | .mentor => [when (.attacks self) (.putCounters (.ref (.target 0)) .p1p1 1 >>
+        .deed .mentor .self (some (.target 0)))
       (targets := [{ filter := some (creature &&& .attacking &&&
                                        .stat .power .lt (.stat .power .self)) }])]
-  | .training => [when (.attacks self) (.putCounters (.ref .self) .p1p1 1)
+  | .training => [when (.attacks self) (.putCounters (.ref .self) .p1p1 1 >>
+        .whenC (.isA .it .any) (.deed .train .self none))
       (whenever := .cmp (.count (.all .battlefield
         (.attacking &&& ~~~self &&& .stat .power .gt (.stat .power .self)))) .ge 1)]
   | .mobilize => [when (.attacks self)
       (.create .you n (token "Warrior" [.red] [.warrior] 1 1) true true >>
         .delayed (.begins .endStep .each) (Body.of (.sacrificeThose (.ref .it))))]
   | .firebending => [when (.attacks self)
-      (.addMana (.many n (.color .red)) { untilEndOfCombat := true })]
+      (.addMana (.many n (.color .red)) { untilEndOfCombat := true } >> .deed .firebend .self none)]
   | .decayed => [.static (.modifySelf [.quality .cantBlock]),
       when (.attacks self) (.delayed (.begins .endCombat .each)
         (Body.of (.sacrificeThose (.ref .self))))]
@@ -290,7 +291,8 @@ def expand (k : Keyword) : List Ability :=
   | .increment => [when (.casts .you .any) (.putCounters (.ref .self) .p1p1 1)
       (.isA .self creature &&& .cmp .eventAmount .gt (.least .power (.ref .self)) |||
         .cmp .eventAmount .gt (.least .toughness (.ref .self)))]
-  | .exploit => [when (.enters self) (Effect.may (.sacrifice .you 1 creature))]
+  | .exploit => [when (.enters self) (.mayDo .you (.sacrifice .you 1 creature)
+      (.deed .exploit .self (some .it)) .skip)]
   | .graft => [.static (.replacement (.entersWithCounters self .p1p1 n)),
       when (.enters (creature &&& ~~~self))
         (Effect.may (.removeCounters (.ref .self) .p1p1 1 >> .putCounters (.ref .event) .p1p1 .thatMuch))
@@ -321,12 +323,12 @@ def expand (k : Keyword) : List Ability :=
           (.sacrificeThose (.ref .self)))
       (.cmp (.count (.all .battlefield self)) .ge 1)]
   -- activated abilities
-  | .crew => [act [.tapPower k.n creature]
-      (.modify (.ref .self) [.addTypes [.artifact, .creature]])]
+  | .crew => [act [.tapPower k.n (creature &&& .ableTo .crew)]
+      (.modify (.ref .self) [.addTypes [.artifact, .creature]] >> .deed .becomeCrewed .self none)]
   | .saddle => [act [.tapPower k.n (creature &&& ~~~self)] (.designate (.ref .self) "saddled")
       (sorcerySpeed := true)]
   | .station => [act [.tapOthers 1 creature]
-      (.putCounters (.ref .self) (.named "charge") (.stat .power .paid)) (sorcerySpeed := true)]
+      (.putCounters (.ref .self) (.named "charge") (.stationPower .paid)) (sorcerySpeed := true)]
   | .levelUp => [act k.cost (.putCounters (.ref .self) (.named "level") 1) (sorcerySpeed := true)]
   | .outlast => [act (k.cost ++ [.tap]) (.putCounters (.ref .self) .p1p1 1) (sorcerySpeed := true)]
   | .reinforce => [act (k.cost ++ [.discardSelf]) (.putCounters (.ref (.target 0)) .p1p1 n)

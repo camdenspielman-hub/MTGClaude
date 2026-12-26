@@ -3,6 +3,8 @@ import MTG.Test.Keywords
 import MTG.Test.Mechanics
 import MTG.Test.MoreKeywords
 import MTG.Test.EveryCard
+import MTG.Test.Deeds
+import MTG.Test.MissingRules
 
 /-!
 # The test driver
@@ -17,7 +19,8 @@ import MTG.Test.EveryCard
 open MTG.Test
 
 def scenarios (names : List String) : IO Bool := do
-  let all := ruleTests ++ keywordTests ++ mechanicTests ++ moreKeywordTests ++ cardTests ++ moreCardTests
+  let all := ruleTests ++ keywordTests ++ mechanicTests ++ moreKeywordTests ++ cardTests ++ moreCardTests ++
+    missingRuleTests ++ deedTests
   let chosen := if names.isEmpty then all else all.filter fun t => names.contains t.name
   let mut ok := 0
   for t in chosen do if ← t.run then ok := ok + 1
@@ -65,7 +68,8 @@ def main (args : List String) : IO UInt32 := do
       fuzz (a.toNat?.getD 0) (b.toNat?.getD 10) ((rest.head?.bind (·.toNat?)).getD 2)
         (rest.contains "commander")
     | "trace" :: names => do
-      for t in ruleTests ++ keywordTests ++ mechanicTests ++ moreKeywordTests ++ cardTests ++ moreCardTests do if names.contains t.name then t.trace
+      for t in ruleTests ++ keywordTests ++ mechanicTests ++ moreKeywordTests ++ cardTests ++ moreCardTests ++
+    missingRuleTests ++ deedTests do if names.contains t.name then t.trace
       pure true
     | ["cards", a, b] => cards (a.toNat?.getD 0) (b.toNat?.getD 1)
     | [] => everything

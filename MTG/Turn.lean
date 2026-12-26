@@ -113,6 +113,10 @@ def checkSBA : M Bool := do
     | some d => ((d.rooms[(g.obj o).room]?).map (·.next)).getD [] == [] && !g.hasUnfinishedTrigger o
     | none => false
   let loose := e.sbaUnattach
+  -- "can't have more than N counters" (704.5r)
+  let crowded := field.flatMap fun o => (e.chars o).qualities.filterMap fun
+    | (.maxCounters k n, _) => if (g.obj o).counter k > n then some (o, k, (g.obj o).counter k - n) else none
+    | _ => none
   -- a bestowed Aura that isn't attached to anything legal is a creature again
   let fallen := field.filter fun o => (g.obj o).cast.tags.contains "bestowed" && (e.chars o).isAura
     && !(g.obj o).attachedTo.any (e.canAttach o)
@@ -125,7 +129,8 @@ def checkSBA : M Bool := do
     let n := min ((g.obj o).counter .p1p1) ((g.obj o).counter .m1m1)
     let _ ← removeCounters o .p1p1 n
     let _ ← removeCounters o .m1m1 n
-  for o in loose do modify fun g => g.modifyObj o fun ob => { ob with attachedTo := none }
+  for (o, k, n) in crowded do let _ ← removeCounters o k n
+  unattachObjs loose
   for o in fallen do modify fun g => g.modifyObj o fun ob => ob.unbestow
   for o in ghosts do cease o
   for o in finished do completeDungeon o
@@ -172,7 +177,7 @@ def checkSBA : M Bool := do
       putPlayerCounters p (.named "speed") 1
       other := true
   return other || !losers.isEmpty || !moves.isEmpty || saved || !ghosts.isEmpty || !loose.isEmpty
-    || !opposed.isEmpty || !fallen.isEmpty || !finished.isEmpty
+    || !opposed.isEmpty || !crowded.isEmpty || !fallen.isEmpty || !finished.isEmpty
 
 /-! ## Putting triggered abilities on the stack -/
 
@@ -206,12 +211,16 @@ def noticeStates : M Unit := do
 
 /-- Notice changes of control: a creature that changes controllers is summoning sick again and leaves
 combat.  Effects that last only while their source remains end here too. -/
-@[cr "702.95e" "723.3" "723.3a" "723.3c" "302.6" "506.4" "611.2b" "702.145b" "702.145c" "702.145d" "702.145e" "702.145f" "702.145g"]
+@[cr "702.95e" "603.10d" "723.3" "723.3a" "723.3c" "302.6" "506.4" "611.2b" "702.145b" "702.145c" "702.145d" "702.145e" "702.145f" "702.145g"]
 def noteChanges : M Unit := do
   let e := (← get).env
   for o in e.g.battlefield do
     let c := e.controller o
     if c != (e.g.obj o).heldBy then
+      -- the player who had it has lost control of it: look at it as it was then (603.10d)
+      let who := (e.g.obj o).heldBy
+      let was : Env := { e with v := { e.v with map := e.v.map.insert o { e.chars o with controller := who } } }
+      notice was [.did .loseControl who (some o) none 0 []]
       modify fun g => g.modifyObj o fun ob => { ob with
         heldBy := c, sick := true
         designations := ob.designations.filter fun d => d != "held since upkeep" && d != "ring-bearer" }
@@ -244,7 +253,7 @@ def noteChanges : M Unit := do
   let dn := e.g.battlefield.filter fun o => (e.chars o).hasKeyword .dayboundAndNightbound
   if !dn.isEmpty then
     let front := dn.filter fun o => !(e.g.obj o).back
-    if e.g.night.isNone then modify fun g => { g with night := some front.isEmpty }
+    if e.g.night.isNone then setNight front.isEmpty
     let night := (← get).night == some true
     let turn := dn.filter fun o => (e.g.obj o).back != night
     let _ ← transformObjs turn
@@ -273,10 +282,13 @@ def untapStep : M Unit := do
   let back := mine.filter fun o => (e.g.obj o).phasedOut && !(e.g.obj o).phasedOutIndirectly
   let out := mine.filter fun o => !(e.g.obj o).phasedOut && (e.chars o).hasKeyword .phasing
   modify fun g => (g.phaseIn back).phaseOut out
-  modify fun g => match g.night with
-    | some false => if g.lastTurnSpells == 0 && g.turn > 1 then { g with night := some true } else g
-    | some true => if g.lastTurnSpells ≥ 2 then { g with night := some false } else g
-    | none => g
+  let now ← get
+  notice e ((e.g.battlefield.filter fun o => (now.obj o).phasedOut && !(e.g.obj o).phasedOut).map fun o =>
+    .did .phaseOut (e.controller o) (some o) none 0 [])
+  match now.night with
+  | some false => if now.lastTurnSpells == 0 && now.turn > 1 then setNight true
+  | some true => if now.lastTurnSpells ≥ 2 then setNight false
+  | none => pure ()
   let e := (← get).env
   -- exerted permanents stay tapped during this untap step only (701.43)
   let exerted := s!"exerted by {p}"
@@ -310,7 +322,7 @@ def cleanupStep : M Unit := do
 /-- What happens as a step begins, before anyone gets priority. -/
 @[cr "500.2" "500.3" "500.6" "503.1" "503.1a" "504.1" "504.2" "505.4" "505.6" "507.1" "507.2" "508.2"
      "508.8" "509.2" "510.3" "511.1" "511.2" "513.1" "513.1a" "514.3" "514.3a" "703.4d" "703.4f"
-     "103.8a" "103.8c" "715.3c" "726.2" "729.1" "506.1" "614.10" "614.10a" "727.2"]
+     "103.8a" "103.8c" "614.10b" "715.3c" "726.2" "729.1" "506.1" "614.10" "614.10a" "727.2"]
 def beginStep : M Unit := do
   let g ← get
   let p := g.active
@@ -324,6 +336,10 @@ def beginStep : M Unit := do
   let announce (s : Step) : M Unit := do notice (← get).env [.began s]
   match g.step with
   | .untap =>
+    -- first of all, what was to happen because an earlier turn was skipped (614.10b)
+    for (c, e) in g.atNextTurn do
+      modify fun g => { g with atNextTurn := [] }
+      let _ ← exec c e
     untapStep
     modify fun g => { g with stage := .stepEnds }
   | .upkeep =>
@@ -349,10 +365,7 @@ def beginStep : M Unit := do
         putCounters p [o] .lore 1
     let rads := getCount (g.player p).counters .rad
     if rads > 0 then
-      inherent p (.mill .you (.playerCounters .rad .you) >>
-        .consider (.only (.ref .it) (~~~(.type .land))) >>
-        .loseLife .you (.count (.ref .it)) >>
-        .playerCounters .you .rad (-(.thatMuch)))
+      inherent p .radiation
     go
   | .declareAttackers =>
     declareAttackers
@@ -366,6 +379,7 @@ def beginStep : M Unit := do
     if g.combat.struckFirst.isEmpty && g.env.needsFirstStrikeStep then
       set { g with step := .firstStrikeDamage, upcoming := .combatDamage :: g.upcoming }
     combatDamage
+    manaAct.follow
     go
   | .endStep =>
     announce .endStep
@@ -409,7 +423,7 @@ def nextTurn (g : Game) : Game :=
     lastTurnSpells := spells, control
     active := p, turn := g.turn + 1, step := .untap, upcoming := turnSteps
     stage := .stepBegins, combat := {}, damageLog := [], creaturesDied := 0, permanentsDied := 0
-    uses := []
+    uses := [], deeds := [], acted := []
     resolutions := [], typesPlayed := [], endingTurn := false
     players := g.players.map fun q => { q with stats := {} }
     objs := g.objs.map fun ob =>
@@ -418,8 +432,23 @@ def nextTurn (g : Game) : Game :=
     lasting := g.lasting.filter fun l => !(l.duration == .untilYourNextTurn && l.ctx.you == p) }
 
 /-- A step ends: unspent mana disappears, and the next step or turn begins. -/
-@[cr "500.4" "500.5" "106.4" "106.4a" "703.4q" "511.2" "511.3" "500.9" "500.10" "500.11"]
-def finishStep : M Unit :=
+@[cr "500.4" "500.5" "106.4" "106.4a" "703.4q" "511.2" "511.3" "500.9" "500.10" "500.11" "614.10b"]
+def finishStep : M Unit := do
+  if (← get).upcoming.isEmpty then
+    -- whoever is about to begin a turn may skip it for some benefit
+    for _ in List.range 20 do
+      let g ← get
+      let (_, p) := g.whoIsNext 100
+      let e := g.env
+      let mut skipped := false
+      for (a, c, s) in e.g.statics e.v do
+        if let .maySkipTurn eff := s then
+          if c.you == p && !skipped then
+            if ← yesNo p (.may a.key.obj) then
+              skipped := true
+              modify fun g => { g.modifyPlayer p fun q => { q with skipTurns := q.skipTurns + 1 } with
+                atNextTurn := g.atNextTurn ++ [(c, eff)] }
+      if !skipped then break
   modify fun g =>
     let keep (u : ManaUnit) : Bool :=
       (u.rider.untilEndOfTurn && g.step != .cleanup) ||
@@ -449,12 +478,17 @@ def Env.faceUpCosts (e : Env) (o : ObjId) : List (List Cost) :=
     (f.manaCost.map fun m => [.mana m]).toList else [])
 
 /-- The ways to exile this card from hand with a special action: suspend, foretell, plot. -/
-@[cr "116.2f" "116.2h" "116.2k" "702.62a" "702.62c" "702.143a" "702.170a"]
+@[cr "116.2f" "116.2h" "116.2k" "702.62a" "702.62c" "702.143a" "702.170a" "702.170f"]
 def Env.asides (e : Env) (p : PlayerId) (o : ObjId) :
     List (String × List Cost × List (CounterKind × Nat) × Option Permission) :=
-  if (e.g.obj o).zone != .hand || (e.g.obj o).owner != p then [] else
+  if (e.g.obj o).owner != p then [] else
+  let zone := (e.g.obj o).zone
+  let allowed (name : String) : Bool := zone == .hand || (e.g.statics e.v).any fun (_, c, s) => match s with
+    | .asideFrom n z f => n == name && z == zone && c.you == p && (e.withCtx c).sat f o
+    | _ => false
   (e.abilities o).filterMap fun a => match a.ability with
     | .static (.setAside name cost timing counters later) .. =>
+      if !allowed name then none else
       let ok := match timing with
         | .whenCastable => e.canCast p o { zone := .hand, cost := .free }
         | .yourTurn => e.g.active == p
@@ -475,7 +509,8 @@ def Env.actions (e : Env) (p : PlayerId) : List Action :=
   let acts := (e.activatable p).map fun (i, _) => Action.activate i.key
   let ups := (e.visible .battlefield).filterMap fun o =>
     if e.controller o == p && !(e.faceUpCosts o).isEmpty then some (Action.turnFaceUp o) else none
-  let asides := (g.player p).hand.flatMap fun o =>
+  let asides := ((g.player p).hand ++ (g.player p).graveyard ++ (g.player p).library.take 1 ++
+      g.exile).flatMap fun o =>
     (List.range (e.asides p o).length).map fun i => Action.setAside o i
   let doors := if !g.sorceryTiming p then [] else (e.visible .battlefield).flatMap fun o =>
     let ob := g.obj o
@@ -487,7 +522,7 @@ def Env.actions (e : Env) (p : PlayerId) : List Action :=
 
 /-- Do what the player chose. -/
 @[cr "116.2m" "709.5e" "116.2b" "702.37e" "708.7" "708.8" "104.3a" "116.2a" "116.2f" "116.2h" "116.2k" "701.40b" "701.40c"
-     "701.58b" "701.58c" "702.62a" "702.143a" "702.143b" "702.170a" "702.170b" "702.37b"]
+     "701.58b" "701.58c" "702.62a" "702.143a" "702.143b" "702.170a" "702.170b" "702.170e" "702.37b"]
 def perform (p : PlayerId) : Action → M Unit
   | .pass => return
   | .playLand o i => do
@@ -509,6 +544,7 @@ def perform (p : PlayerId) : Action → M Unit
       faceDown := false, timestamp := g.clock
       designations := ob.designations.filter fun d => d != "manifested" && d != "cloaked" }
     modify fun g => { g with clock := g.clock + 1 }
+    turnedOver o fun | .asTurnedFaceUp c => some c | _ => none
     -- megamorph is written as morph with `n := 1`
     if ((← get).env.chars o).keywords.any fun k => k.kind == .morph && k.n == 1 && k.cost == cost then
       putCounters p [o] .p1p1 1
@@ -520,6 +556,10 @@ def perform (p : PlayerId) : Action → M Unit
     let r ← moveAll [{ obj := o, dest := .exile, counters, marks := [name], cause := .rule, by_ := some p }]
     if let (some q, [some n]) := (later, r) then
       addLasting (.permission [n] q) { you := p, source := n } .forever
+    if let [some n] := r then
+      let deed : List Deed := if name == "plotted" then [.plot] else if name == "foretold" then [.foretell]
+        else []
+      notice e (deed.map fun d => .did d p (some n) none 0 [])
   | .unlock o right => do
     let ob := (← get).obj o
     let f := if right then ob.card.back.getD {} else ob.card.front

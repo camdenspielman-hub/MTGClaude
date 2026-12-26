@@ -127,9 +127,10 @@ def populate : Effect :=
   .chooseObjects .you .battlefield (creature &&& .token &&& yours) 1 1 >>
     .whenC (.isA .it .any) (.createCopy .you 1 .it)
 
-@[cr "701.37a" "701.37b"]
+/-- X is noted, so that other abilities can refer to it with `Amount.notedNumber` (701.37c). -/
+@[cr "701.37a" "701.37b" "701.37c"]
 def monstrosity (n : Amount) : Effect := .whenC (~~~(.designated "monstrous"))
-  (.putCounters (.ref .self) .p1p1 n >> .designate (.ref .self) "monstrous")
+  (.noteNumber .self n >> .putCounters (.ref .self) .p1p1 n >> .designate (.ref .self) "monstrous")
 
 @[cr "701.39a"]
 def bolster (n : Amount) : Effect :=
@@ -149,10 +150,10 @@ def manifestTop (n : Amount := 1) : Effect := .times n (manifest (.top .you 1))
 def cloak (s : Sel) : Effect := faceDown s "cloaked"
 @[cr "701.58e"]
 def cloakTop (n : Amount := 1) : Effect := .times n (cloak (.top .you 1))
-@[cr "701.62a"]
+@[cr "701.62a" "701.62b"]
 def manifestDread : Effect :=
   lookAt 2 >> .chooseObjects .you .library (.is (.noted 0)) 1 1 >> manifest (.ref .it) >>
-    .toGraveyard looked
+    .toGraveyard looked >> .deed .manifestDread .self none
 
 /-- The targets of "support `n`"; on a permanent it says "other". -/
 @[cr "701.41a"]
@@ -244,28 +245,31 @@ def endure (r : Ref) (n : Nat) : Effect := if n == 0 then .skip else
 @[cr "701.64a" "701.64b"]
 def harness : Effect := .designate (.ref .self) "harnessed"
 
-@[cr "701.65a"]
+@[cr "701.65a" "701.65b"]
 def airbend (s : Sel) : Effect := .eachObject s (.exile (.ref .current) >>
   .as (.owner .current) (.mayPlay (.ref .it)
-    { zone := .exile, cost := .alternative [.mana [.generic 2]] } .forever))
+    { zone := .exile, cost := .alternative [.mana [.generic 2]] } .forever)) >>
+  .whenC (.isA .it .any) (.deed .airbend .self none)
 
 /-- Earthbend targets a land you control. -/
 @[cr "701.66a"]
 def earthbendTarget : TargetSpec := { filter := some (.type .land &&& yours) }
-@[cr "701.66a"]
+@[cr "701.66a" "701.66b"]
 def earthbend (n : Amount) : Effect :=
   let land : Sel := .ref (.target 0)
   .modify land [.addTypes [.creature], .setPT (some 0) (some 0), has .haste] .forever >>
     .putCounters land .p1p1 n >>
     .delayed (.either (.dies (.is (.target 0))) (.exiled (.is (.target 0))))
-      (Body.of (.toBattlefield (.ref .eventCard) (underYou := true) (tapped := true)))
+      (Body.of (.toBattlefield (.ref .eventCard) (underYou := true) (tapped := true))) >>
+    .deed .earthbend .self (some (.target 0))
 
-@[cr "701.68a"]
+@[cr "701.68a" "701.68d"]
 def blight (n : Amount) : Effect :=
-  .chooseObjects .you .battlefield (creature &&& yours) 1 1 >> .putCounters (.ref .it) .m1m1 n
+  .chooseObjects .you .battlefield (creature &&& yours) 1 1 >> .putCounters (.ref .it) .m1m1 n >>
+    .deed .blight .self (some .it)
 /-- "You may blight `n`" as a cost. -/
 @[cr "701.68b"]
-def blightCost (n : Nat) : Cost := .putCountersOnOne .m1m1 n creature
+def blightCost (n : Nat) : Cost := .blight n
 
 @[cr "701.70a"]
 def recruit : Effect := .draw .you 1 >> .discard .you 1 >>
@@ -286,13 +290,28 @@ def empowerJace (n : Amount) : Effect :=
 
 private def borg : List Mod := [.setTypes [.artifact, .creature], .setSubtypes [.creature .borg]]
 
-@[cr "701.72a"]
+@[cr "701.72a" "701.72c"]
 def assimilate (s : Sel) : Effect :=
-  .modify s (.control .you :: borg) .forever >> .putCounters s .p1p1 1
+  .modify s (.control .you :: borg) .forever >> .putCounters s .p1p1 1 >>
+    .deed .assimilate .self (some .it)
 /-- … a card in another zone -/
 @[cr "701.72b"]
 def assimilateCard (s : Sel) : Effect :=
-  .toBattlefield s (underYou := true) (counters := [(.p1p1, 1)]) (mods := borg)
+  .toBattlefield s (underYou := true) (counters := [(.p1p1, 1)]) (mods := borg) >>
+    .deed .assimilate .self (some .it)
+
+/-- A card in exile becomes plotted, though nobody took the plot special action (702.170c). -/
+@[cr "702.170c"]
+def becomePlotted (s : Sel) : Effect := .eachObject s (.designate (.ref .current) "plotted" >>
+  .as (.owner .current) (.mayPlay (.ref .current)
+    { zone := .exile, cost := .free, sorcerySpeed := true, laterTurns := true } .forever))
+
+/-- A card in exile becomes foretold, perhaps with a foretell cost (702.143d). -/
+@[cr "702.143d"]
+def becomeForetold (s : Sel) (cost : List Cost) : Effect :=
+  .eachObject s (.designate (.ref .current) "foretold" >>
+    .as (.owner .current) (.mayPlay (.ref .current)
+      { zone := .exile, cost := .alternative cost, laterTurns := true, tag := "foretold" } .forever))
 
 end Act
 
@@ -313,10 +332,11 @@ def forecast (cost : List Cost) (e : Effect) (targets : List TargetSpec := []) :
 
 @[cr "702.142a"]
 def boast (a : Activated) : Ability :=
-  .activated { a with cond := a.cond &&& .designated "attacked this turn", perTurn := some 1 }
+  .activated { a with cond := a.cond &&& .designated "attacked this turn", perTurn := some 1
+                      deed := some .boast }
 
 @[cr "702.177a"]
-def exhaust (a : Activated) : Ability := .activated { a with once := true }
+def exhaust (a : Activated) : Ability := .activated { a with once := true, deed := some .exhaust }
 
 @[cr "702.193a"]
 def powerUp (a : Activated) : Ability := .activated { a with once := true, cheaperIfNew := true }
@@ -394,17 +414,18 @@ def giftTreasure : Effect := .create .current 1 Token.treasure
 @[cr "702.174i"]
 def giftOctopus : Effect := .create .current 1 (Token.creature "Octopus" [.blue] [.octopus] 8 8)
 
-/-- Promising a gift is an optional cost; the opponent is chosen when the gift is given. -/
+/-- Promising a gift is an optional cost: choosing an opponent, who is `Who.promised` from then on. -/
 @[cr "702.174a" "702.174k"]
 def mayGift : Ability := .static (.optionalCost "gift" [] false) .always [.stack]
 /-- "Gift a [something]" on a permanent -/
 @[cr "702.174b"]
 def gift (e : Effect) : List Ability := [mayGift, .triggered {
-  event := .enters .self, cond := .paid "gift", body := Body.of (.choosePlayer .opponents e) }]
+  event := .enters .self, cond := .paid "gift", body := Body.of (.eachPlayer .promised e >> .deed .giveGift .self none) }]
 /-- "Gift a [something]" on an instant or sorcery whose text is `text`: the gift comes first. -/
-@[cr "702.174b" "702.174j"]
+@[cr "702.174b" "702.174c" "702.174j"]
 def giftSpell (e text : Effect) (targets : List TargetSpec := []) : List Ability := [mayGift,
-  .spell (Body.of (.whenC (.paid "gift") (.choosePlayer .opponents e) >> text) targets)]
+  .spell (Body.of (.whenC (.paid "gift") (.eachPlayer .promised e) >> text >>
+    .whenC (.paid "gift") (.deed .giveGift .self none)) targets)]
 
 /-- A spell with a different text if its alternative cost was paid: overload ("each" for "target"),
 cleave (without the words in brackets), awaken (with an extra target). -/
@@ -412,7 +433,7 @@ cleave (without the words in brackets), awaken (with an extra target). -/
 def altText (k : KeywordKind) (cost : List Cost) (normal alternative : Mode) : List Ability :=
   let paid : Cond := .paid "alternative text"
   [.keyword { kind := k, cost },
-   .spell { modal := true, modes := [{ normal with cond := normal.cond &&& ~~~paid },
+   .spell { modal := true, altText := true, modes := [{ normal with cond := normal.cond &&& ~~~paid },
                                      { alternative with cond := alternative.cond &&& paid }] }]
 
 /-- The awakened land: "put `n` +1/+1 counters on target land you control; it becomes a 0/0 Elemental

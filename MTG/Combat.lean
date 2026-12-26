@@ -37,6 +37,11 @@ def Env.goaders (e : Env) (o : ObjId) : List PlayerId :=
 def Env.mustAttackPlayers (e : Env) (o : ObjId) : List PlayerId :=
   (e.chars o).qualities.filterMap fun | (.mustAttackPlayer p, _) => some p | _ => none
 
+/-- Is anything requiring this creature to attack? -/
+@[cr "506.7"]
+def Env.hasToAttack (e : Env) (o : ObjId) : Bool :=
+  (e.chars o).quality .mustAttack || !(e.goaders o).isEmpty || !(e.mustAttackPlayers o).isEmpty
+
 /-- Costs that effects demand for attacking or for blocking: who has to pay for which creatures. -/
 @[cr "508.1h" "509.1d"]
 def Env.taxes (e : Env) (blocking : Bool) : List (Ctx × Filter × Bool × List Cost) :=
@@ -65,7 +70,7 @@ def Env.attackLegal (e : Env) (p : PlayerId) (as : List (ObjId × Defender)) : B
     let ds := if taxes.isEmpty then all else all.filter fun d => (e.taxOn taxes o (some d)).isEmpty
     let goaders := e.goaders o
     let who := e.mustAttackPlayers o
-    let must := (e.chars o).quality .mustAttack || !goaders.isEmpty || !who.isEmpty
+    let must := e.hasToAttack o
     match as.find? (·.1 == o) with
     | none => !must || ds.isEmpty
     | some (_, d) =>
@@ -79,7 +84,7 @@ def Env.forcedAttack (e : Env) (p : PlayerId) : List (ObjId × Defender) :=
   ((e.visible .battlefield).filter (e.canAttack p)).filterMap fun o =>
     let goaders := e.goaders o
     let who := e.mustAttackPlayers o
-    if (e.chars o).quality .mustAttack || !goaders.isEmpty || !who.isEmpty then
+    if e.hasToAttack o then
       let ds := (e.defenders p).filter fun d => (e.taxOn (e.taxes false) o (some d)).isEmpty
       let wanted := ds.filter fun | .player q => who.contains q | .object _ => false
       let good := ds.filter fun | .player q => !goaders.contains q | .object _ => true
@@ -118,7 +123,7 @@ def declareAttackers : M Unit := do
       toTap := tapping
       break
   modify fun g => { g with combat := {
-    attackers := as.map fun (o, d) => { obj := o, defender := d } } }
+    attackers := as.map fun (o, d) => { obj := o, defender := d, forced := e.hasToAttack o } } }
   modify fun g => g.modifyPlayer p fun q =>
     { q with stats.attackers := q.stats.attackers + as.length }
   for (o, _) in as do modify fun g => g.modifyObj o fun ob =>
@@ -285,7 +290,9 @@ def declareBlockers : M Unit := do
     { a with blockers := bs, blocked := !bs.isEmpty } }
   let facts := ((← get).combat.attackers).map fun a =>
     if a.blocked then Fact.blocked a.obj a.blockers else .unblocked a.obj a.defender
-  notice e facts
+  let each := (blocks.map (·.1)).eraseDups.map fun b =>
+    Fact.blocks b ((blocks.filter (·.1 == b)).map (·.2))
+  notice e (facts ++ each)
 
 /-! ## Combat damage -/
 

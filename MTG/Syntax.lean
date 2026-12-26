@@ -89,8 +89,42 @@ inductive Stat where
 @[cr "608.2i"]
 inductive TurnStat where
   | lifeGained | lifeGainEvents | lifeLost | cardsDrawn | spellsCast | instantsAndSorceriesCast
-  | landsPlayed | attackers | descended | damageTaken | dilemmas | crimes | manaOnSpells
+  | landsPlayed | attackers | descended | damageTaken | crimes | manaOnSpells
+  /-- life lost because of rad counters (729.1a) -/
+  | lostToRadiation
   deriving DecidableEq, Repr, Inhabited
+
+/-- Things that players and objects do which the rules give a name, so that abilities can trigger on them
+or ask whether they happened this turn.  Most are keyword actions, or what a keyword ability does. -/
+@[cr "702.122b" "702.122c" "702.122e" "702.134c" "702.142b" "702.149c" "702.170e" "702.171c" "702.174c"
+     "702.177b" "702.185c" "702.189b" "702.110b" "701.62b" "701.65b" "701.66b" "701.67c" "701.68d"
+     "700.10" "700.17" "701.24e" "701.72c"]
+inductive Deed where
+  /-- a creature is tapped to pay for the crew ability of a Vehicle -/
+  | crew
+  /-- a crew ability of a Vehicle resolves -/
+  | becomeCrewed
+  | saddle | mentor | train | boast | exhaust | exploit | giveGift | firebend
+  | manifestDread | airbend | earthbend | waterbend | blight | assimilate
+  | plot | foretell | warp
+  /-- an ability of the object is activated (700.10) -/
+  | activate
+  /-- choose one or more modes for a spell or ability (700.17) -/
+  | faceDilemma
+  | shuffle
+  | rollDie | winFlip | loseFlip
+  /-- return a creature to hand for a beam me up cost -/
+  | beamUp
+  /-- a permanent phases out, comes off what it was attached to, or changes controllers; a spell or ability
+  is countered: triggers on these look back in time (603.10b–e) -/
+  | phaseOut | unattach | loseControl | counter
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Deeds that take away what the ability would otherwise look at. -/
+@[cr "603.10b" "603.10c" "603.10d" "603.10e"]
+def Deed.looksBack : Deed → Bool
+  | .phaseOut | .unattach | .loseControl | .counter => true
+  | _ => false
 
 /-- Noun phrases in card text that pick out particular objects. -/
 @[cr "109.5" "608.2k" "400.7j" "607.1"]
@@ -123,6 +157,10 @@ inductive Ref where
   | paid
   /-- the creature this one is paired with (702.95) -/
   | partner
+  /-- the creatures this permanent devoured as it entered (702.82b) -/
+  | devoured
+  /-- everything else that took part in the event, such as the creatures that crewed a Vehicle -/
+  | eventOthers
   deriving DecidableEq, Repr, Inhabited
 
 /-- Noun phrases that pick out players. -/
@@ -145,6 +183,8 @@ inductive Who where
   | defending
   /-- the player chosen as this permanent entered -/
   | chosen
+  /-- the opponent promised a gift as this was cast (702.174) -/
+  | promised
   deriving DecidableEq, Repr, Inhabited
 
 /-! ## Amounts, conditions, filters and selections -/
@@ -194,6 +234,16 @@ inductive Amount where
   | devotion (cs : List Color)
   | party (w : Who)
   | domain (w : Who)
+  /-- how often these players, or permanents they control, did this during the turn -/
+  | deeds (d : Deed) (w : Who)
+  /-- the number noted for an object: X as it became monstrous, for example (607.2e, 701.37c) -/
+  | notedNumber (r : Ref)
+  /-- the sum of the die rolls stored on an object, or the size of its largest group of equal ones
+  (706.8) -/
+  | storedRolls (r : Ref) (matching : Bool)
+  /-- what a creature tapped for a station ability counts for: its power, unless something says
+  otherwise (702.184c) -/
+  | stationPower (r : Ref)
   | add (a b : Amount)
   | sub (a b : Amount)
   | mul (a b : Amount)
@@ -227,6 +277,19 @@ inductive Cond where
   | day | night
   /-- the target in slot `i` was still legal on resolution -/
   | targetLegal (i : Nat)
+  /-- two or more dice were rolled and they all came up the same (706.5) -/
+  | rolledDoubles
+  /-- "if a Dragon was beheld": what was shown or chosen had the quality then (701.4b) -/
+  | beheld
+  /-- this anchor word was chosen for the source as it entered (614.12c) -/
+  | chosenWord (w : String)
+  /-- the source is attacking a player, not a planeswalker or a battle -/
+  | attackingPlayer
+  /-- a player was dealt combat damage this turn by a source that was under your control then and shared a
+  creature type with this spell (702.76a) … -/
+  | prowling
+  /-- … or was an Assassin or a commander (702.173a) -/
+  | freerunning
 
 /-- Descriptions of objects: "nontoken creature you control with power 4 or greater". -/
 inductive Filter where
@@ -295,6 +358,18 @@ inductive Filter where
   | enchanted
   | equipped
   | wasCastBy (w : Who)
+  /-- it did this during the turn, to one of these objects if they are given -/
+  | did (d : Deed) (to : Option Ref)
+  /-- nothing says that it can't do this: "creature that can crew Vehicles" -/
+  | ableTo (d : Deed)
+  /-- attacking a player whom no other creature is attacking (506.6) -/
+  | attackingAlone
+  /-- something required it to attack when attackers were declared (506.7) -/
+  | hadToAttack
+  /-- linked to one of these, as with "assimilated with this" (607, 701.72c) -/
+  | linkedTo (r : Ref)
+  /-- a double-faced permanent with its back face up (701.27h) -/
+  | transformed
 
 /-- Sets of objects. -/
 inductive Sel where
@@ -372,6 +447,8 @@ inductive Cost where
   | collectEvidence (n : Nat)
   /-- put counters on one permanent you control matching `f`, as in "blight" (701.68) -/
   | putCountersOnOne (k : CounterKind) (n : Nat) (f : Filter)
+  /-- blight `n` (701.68) -/
+  | blight (n : Nat)
   /-- this won't untap during your next untap step (701.43) -/
   | exertSelf
   /-- reveal a matching card from your hand or choose a matching permanent you control (701.4) -/
@@ -464,6 +541,20 @@ inductive Trigger where
   | cycles (f : Filter)
   | transforms (f : Filter)
   | turnedFaceUp (f : Filter)
+  /-- one of `w` does something named, with something matching `f` (the creature that crews, the card
+  that is plotted), to something matching `g` -/
+  | does (w : Who) (d : Deed) (f : Filter := .any) (g : Filter := .any)
+  /-- "when the `n`th [kind] counter is put on [f]" (122.7) -/
+  | nthCounter (k : CounterKind) (n : Nat) (f : Filter)
+  /-- day becomes night, or night becomes day (732.1a) -/
+  | becomesNight | becomesDay
+  /-- "whenever [w] attacks [v]": once for each player attacked (508.3e) -/
+  | playerAttacksPlayer (w v : Who)
+  /-- "attacks a player alone" (506.6) -/
+  | attacksPlayerAlone (f : Filter)
+  /-- blocks, or becomes blocked by, a number of creatures that fits (509.3e) -/
+  | blocksNumber (f : Filter) (c : Cmp) (n : Nat)
+  | blockedByNumber (f : Filter) (c : Cmp) (n : Nat)
   | playsLand (w : Who)
   | losesGame (w : Who)
   /-- "When you unlock this door", for the left or the right door of this Room (709.5h) -/
@@ -487,7 +578,7 @@ inductive Trigger where
 /-! ## Statements that aren't abilities -/
 
 /-- Qualities of an object stated by an effect (113.12). -/
-@[cr "113.12" "508.1c" "508.1d" "509.1b" "509.1c"]
+@[cr "113.12" "508.1c" "508.1d" "509.1b" "509.1c" "702.122d" "702.196b" "702.184c"]
 inductive Quality where
   | cantAttack | cantBlock | cantBeBlocked
   | cantBeBlockedBy (f : Filter)
@@ -504,6 +595,14 @@ inductive Quality where
   | cantBeRegenerated
   | goadedBy (p : PlayerId)
   | blocksAdditional (n : Nat)
+  /-- counters can't be put on it, not even as it enters (113.6i) -/
+  | cantHaveCounters
+  /-- "can't have more than `n` counters of this kind on it" (122.4) -/
+  | maxCounters (k : CounterKind) (n : Nat)
+  /-- "can't crew Vehicles", "can't be beamed up" (702.122d, 702.196b) -/
+  | cant (d : Deed)
+  /-- "stations permanents using its toughness rather than its power" (702.184c) -/
+  | stationsWith (s : Stat)
   deriving Repr, BEq, Inhabited
 
 /-- Statements about players (113.1b, 613.10, 613.11). -/
@@ -522,15 +621,26 @@ inductive PlayerQuality where
   | anyManaFor (f : Filter)
   /-- skips this step; skipping the beginning of combat step skips the whole combat phase -/
   | skips (s : Step)
+  /-- coins this player flips come up heads, and the player wins those flips (705.3) -/
+  | winsFlips
+  /-- adds this to the result of each die roll; optional if there is a cost (706.2) -/
+  | dieModifier (n : Int) (cost : Option (List Cost))
+  /-- may reroll each die once, for a cost (706.2) -/
+  | mayReroll (cost : List Cost)
+  /-- gains life rather than losing it because of rad counters (729.1a) -/
+  | radiationHeals
   deriving Repr, BEq, Inhabited
 
 @[cr "601.2f" "118.7"]
 inductive CostChange where
   | less (n : Amount)
   | more (n : Amount)
+  /-- reduced by an amount of mana given as symbols (118.7b–g) -/
+  | lessMana (m : ManaCost)
   deriving Repr, BEq, Inhabited
 
-/-- What must be paid to use a permission to play a card. -/
+/-- What must be paid to use a permission to play a card.  An effect may insist on an alternative cost. -/
+@[cr "118.9b"]
 inductive PlayCost where
   | normal
   | free
@@ -570,6 +680,8 @@ structure Permission where
   fused : Bool := false
   /-- only the normal face, as for a card that went on an adventure -/
   frontOnly : Bool := false
+  /-- only on turns after the one in which the permission was given, as for a plotted card -/
+  laterTurns : Bool := false
   deriving Repr, BEq, Inhabited
 
 @[cr "611.2a" "611.2b" "500.5" "514.2"]
@@ -593,6 +705,8 @@ inductive DamageChange where
   | prevent
   /-- a shield that prevents the next `n` damage -/
   | preventNext (n : Nat)
+  /-- "the next time … would deal damage, prevent that damage" (615.8) -/
+  | preventNextTime
   /-- "prevent n of that damage" -/
   | reduce (n : Nat)
   | change (c : Change)
@@ -603,6 +717,8 @@ inductive AsEnters where
   | creatureType | color | cardName | opponent
   /-- look at an opponent's hand, then choose a card name -/
   | cardNameAfterLooking
+  /-- one of these anchor words (607.2f, 614.12c) -/
+  | word (ws : List String)
   deriving DecidableEq, Repr, Inhabited
 
 /-- What mana an effect adds. -/
@@ -615,6 +731,8 @@ inductive ManaSpec where
   | anyOneColor (n : Amount)
   | many (n : Amount) (m : ManaType)
   | chosenColor
+  /-- mana given by symbols, which may be hybrid, Phyrexian or generic (106.8–106.10) -/
+  | symbols (ms : ManaCost)
   deriving Repr, BEq, Inhabited
 
 /-- Restrictions and extra effects attached to mana (106.6). -/
@@ -640,6 +758,8 @@ inductive LibraryPos where
   | shuffled
   /-- the owner chooses top or bottom -/
   | ownersChoice
+  /-- `n`th from the top; on the bottom if the library is too small (401.7) -/
+  | nth (n : Nat)
   deriving DecidableEq, Repr, Inhabited
 
 /-- When a card may be exiled from hand with a special action. -/
@@ -791,6 +911,9 @@ inductive Effect where
   /-- "creatures you control get …" applies to a set fixed on resolution (611.2c); this one instead
   creates a rule that applies to whatever matches at each moment -/
   | playerGets (w : Who) (q : PlayerQuality) (d : Duration)
+  /-- you choose a source of damage matching `f`: a permanent, a spell, something that an ability or an
+  effect refers to, or a face-up object in the command zone (609.7a) -/
+  | chooseSource (f : Filter)
   /-- a replacement or prevention effect protecting or following these objects -/
   | shield (s : Sel) (r : Replacement) (d : Duration)
   /-- a replacement or prevention effect not tied to particular objects -/
@@ -799,11 +922,22 @@ inductive Effect where
   | delayed (t : Trigger) (b : Body) (once : Bool := true) (d : Duration := .forever)
   /-- "when you do": a reflexive triggered ability (603.12) -/
   | whenYouDo (b : Body)
+  /-- `w` may pay a cost any number of times; if they do at all, `yes` once, with `Amount.thatMuch` saying
+  how often (603.12a) -/
+  | mayPayOften (w : Who) (cost : List Cost) (yes : Effect)
+  /-- "Do this only once each turn" (603.2h) -/
+  | onceEachTurn (e : Effect)
+  /-- say that you do something the rules have a name for, with `what`, to `to` -/
+  | deed (d : Deed) (what : Ref) (to : Option Ref)
+  /-- note a number for an object (607.2e, 701.37c) -/
+  | noteNumber (r : Ref) (n : Amount)
   | emblem (w : Who) (as : List Ability)
   | mayPlay (s : Sel) (p : Permission) (d : Duration)
   /-- cast up to `n` of these cards during resolution, without paying their mana costs unless `how`
   says otherwise -/
   | castFree (s : Sel) (n : Amount) (how : Permission := { cost := .free })
+  /-- cast this "if able": there is no choice, except where rule 118.8c gives one -/
+  | mustCast (r : Ref) (how : Permission := { cost := .free })
   /-- exile cards from the top of your library until you exile a nonland card with mana value less than
   (or, if `orEqual`, at most) `limit`; you may cast it free; if you don't, it may go to your hand; the
   rest go to the bottom at random (702.85, 701.57) -/
@@ -811,6 +945,10 @@ inductive Effect where
   /-- copy a card; you may cast the copy without paying its mana cost (707.12) -/
   | castCopy (r : Ref)
   | addMana (m : ManaSpec) (rider : ManaRider := {})
+  /-- double the amount of each type of unspent mana you have, or of just this type (701.10f) -/
+  | doubleMana (t : Option ManaType)
+  /-- these players lose their unspent mana, and you add the mana lost this way (106.13) -/
+  | drainMana (w : Who)
   /-- `w` chooses between `lo` and `hi` objects; they become "it" -/
   | chooseObjects (w : Who) (z : ZoneKind) (f : Filter) (lo hi : Amount)
   /-- each of these players chooses a permanent of each permanent type and sacrifices the rest -/
@@ -818,6 +956,9 @@ inductive Effect where
   /- the game itself -/
   | extraTurn (w : Who)
   | extraCombat (withMain : Bool)
+  /-- additional steps after this one, or after this combat phase; "you get" means only on your turn
+  (500.10a) -/
+  | extraSteps (steps : List Step) (youGet : Bool)
   | endTheTurn
   /-- end the combat phase (725.2) -/
   | endCombat
@@ -834,8 +975,20 @@ inductive Effect where
   | flipCoin (won lost : Effect)
   /-- roll a die with this many sides; the result is `Amount.thatMuch` in `e` (706) -/
   | rollDie (sides : Nat) (e : Effect)
+  /-- roll `n` dice, ignoring the lowest `ignore`; `Amount.thatMuch` is their total (706.5, 706.6) -/
+  | rollDice (n : Amount) (sides : Nat) (ignore : Nat) (e : Effect)
+  /-- within `rollDie` or `rollDice`: "Roll again" (706.3c) -/
+  | rollAgain
+  /-- store the dice just rolled on an object (706.8a) -/
+  | storeRolls (r : Ref)
+  /-- reroll any number of the results stored on an object (706.8b) -/
+  | rerollStored (r : Ref)
   | winGame (w : Who)
   | loseGame (w : Who)
+  /-- some players win and others lose at the same moment; doing both means losing (104.3f) -/
+  | winAndLose (winners losers : Who)
+  /-- what rad counters do in the main phase (729.1) -/
+  | radiation
   | becomeMonarch (w : Who)
   | setDay (night : Bool)
 
@@ -873,6 +1026,8 @@ structure Body where
   /-- "choose one that hasn't been chosen" -/
   unchosenOnly : Bool := false
   modal : Bool := false
+  /-- the modes are only the two texts of a spell with overload, cleave or awaken, not a choice -/
+  altText : Bool := false
 
 /-- Changes made by continuous effects; each belongs to one layer (613.1). -/
 inductive Mod where
@@ -917,6 +1072,11 @@ inductive Replacement where
   /-- you may have it enter with counters; if you don't, it gets `otherwise` -/
   | mayEnterWithCounters (k : CounterKind) (n : Amount) (otherwise : List Mod)
   | asEnters (c : AsEnters)
+  /-- the same choice as this transforms (701.27i) or is turned face up (614.1e, 708.11) -/
+  | asTransforms (c : AsEnters)
+  | asTurnedFaceUp (c : AsEnters)
+  /-- "as this enters, it becomes your choice of …": the choice is part of its copiable values (208.2b) -/
+  | asEntersBecomes (options : List (List Mod))
   /-- enters with a designation, such as "prepared" -/
   | entersDesignated (tag : String)
   | entersAsCopy (f : Filter) (mods : List Mod)
@@ -934,6 +1094,8 @@ inductive Replacement where
   | damage (src : Filter) (obj : Option Filter) (player : Option Who) (combat : Option Bool)
       (c : DamageChange)
   | gainLife (w : Who) (c : Change)
+  /-- a permanent matching `f` that `w` taps for mana makes more (106.6a, 106.12b) -/
+  | mana (w : Who) (f : Filter) (c : Change)
   | createTokens (w : Who) (c : Change)
   | putCounters (f : Filter) (k : Option CounterKind) (c : Change)
   /-- draw a different number of cards instead -/
@@ -946,6 +1108,9 @@ inductive Replacement where
   | umbra
   /-- if an opponent's spell or ability makes you discard this, put it onto the battlefield -/
   | discardedByOpponent
+  /-- `r`, with something else that happens immediately afterward: "prevent that damage and draw that many
+  cards", or a delayed triggered ability (603.7f, 615.5).  `Amount.eventAmount` is the amount prevented -/
+  | andThen (r : Replacement) (e : Effect)
 
 /-- What a static ability says (604). -/
 inductive Static where
@@ -986,6 +1151,15 @@ inductive Static where
   | extraTrigger (cause : Trigger) (f : Filter)
   /-- damage from these sources can't be prevented (615.12) -/
   | cantPrevent (f : Filter)
+  /-- loyalty abilities of permanents matching `f` cost you this many more loyalty counters (606.5) -/
+  | loyaltyCost (f : Filter) (n : Int)
+  /-- if you would begin a turn, you may skip it instead; then `e` is the first thing to happen in the next
+  turn (614.10b) -/
+  | maySkipTurn (e : Effect)
+  /-- do this with the exiled cards as you cascade (702.85b) -/
+  | asYouCascade (e : Effect)
+  /-- you may use this special action (`"plotted"`, `"foretold"`) on cards in another zone (702.170f) -/
+  | asideFrom (name : String) (z : ZoneKind) (f : Filter)
   /-- you may begin the game with this on the battlefield (103.6a) -/
   | beginOnBattlefield
   /-- a deck can have any number of this card -/
@@ -1005,6 +1179,8 @@ structure Activated where
   yourTurnOnly : Bool := false
   /-- costs less by the permanent's mana cost if it entered this turn (702.193) -/
   cheaperIfNew : Bool := false
+  /-- what activating it is called: boasting, exhausting -/
+  deed : Option Deed := none
 
 structure Triggered where
   event : Trigger
@@ -1141,6 +1317,21 @@ end Effect
 
 instance : HAndThen Effect Effect Effect := ⟨fun a b => .seq a (b ())⟩
 instance : AndThen Effect := ⟨fun a b => .seq a (b ())⟩
+
+/-- "Whenever [w] cycles or discards a card": cycling a card discards it, so this triggers once. -/
+@[cr "702.29d"]
+def Trigger.cyclesOrDiscards (w : Who) (f : Filter := .any) : Trigger := .discards w f
+
+/-- Does an effect contain a primitive instruction satisfying `p`? -/
+def Effect.has (p : Effect → Bool) : Effect → Bool
+  | .seq a b | .ite _ a b | .choose _ _ a _ b => a.has p || b.has p
+  | .mayDo _ a b c => a.has p || b.has p || c.has p
+  | .mayPay _ _ a b => a.has p || b.has p
+  | .eachPlayer _ a | .eachObject _ a | .times _ a | .as _ a | .clash a | .rollDie _ a
+  | .rollDice _ _ _ a | .mayPayOften _ _ a | .choosePlayer _ a => a.has p
+  | .onceEachTurn a => p (.onceEachTurn a) || a.has p
+  | .flipCoin a b | .vote _ a _ b => a.has p || b.has p
+  | e => p e
 
 /-- The body of a nonmodal ability. -/
 def Body.of (e : Effect) (targets : List TargetSpec := []) : Body := { modes := [{ targets, effect := e }] }

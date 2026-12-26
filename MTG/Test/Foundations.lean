@@ -229,7 +229,7 @@ def blackTests : List Test := [
   t "Vampire Gourmand" [{ field := [c "Vampire Gourmand", c "Bear Cub"] }, { field := [c "Swab Goblin"] }]
     [[.attack ["Vampire Gourmand"], .yes, .wait .endCombat]] fun r => [("unblocked", r.life 1 == 18), ("drew", r.handSize 0 == 1)],
   t "Eaten Alive with mana" [{ field := lands 5 swamp, hand := [c "Eaten Alive"] }, { field := [c "Serra Angel"] }]
-    [[.cast "Eaten Alive", .pick ["Serra Angel"], .pick ["mode 1"]]] fun r => [("exiled", exiled r "Serra Angel" == 1)] ]
+    [[.cast "Eaten Alive", .pick ["mode 1"], .pick ["Serra Angel"]]] fun r => [("exiled", exiled r "Serra Angel" == 1)] ]
 
 def redTests : List Test := [
   t "Bulk Up" [{ field := c "Bear Cub" :: rainbow, hand := [c "Giant Growth", c "Bulk Up"] }, {}]

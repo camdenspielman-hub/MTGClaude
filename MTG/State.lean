@@ -49,6 +49,10 @@ structure CastInfo where
   wasCast : Bool := false
   caster : Option PlayerId := none
   zone : Option ZoneKind := none
+  /-- the opponent who was promised a gift (702.174a) -/
+  promised : Option PlayerId := none
+  /-- something with the right quality was beheld to pay for it (701.4b) -/
+  beheld : Bool := false
   modes : List ModeChoice := []
   x : Nat := 0
   /-- how many times each optional cost was paid, and which casting method was used -/
@@ -70,6 +74,7 @@ structure EventInfo where
   source : Option ObjId := none
   player : Option PlayerId := none
   amount : Int := 0
+  others : List ObjId := []
   deriving Repr, BEq, Inhabited
 
 /-- Everything needed to interpret the words of one spell or ability. -/
@@ -96,8 +101,17 @@ structure Ctx where
   timesResolved : Nat := 0
   /-- the clock when this began to resolve; objects that moved since then can still be found -/
   began : Nat := 0
-  /-- the clock when this activated or triggered ability was put on the stack; not for delayed ones -/
+  /-- the clock when this activated or triggered ability was put on the stack, or when this delayed
+  triggered ability was created -/
   put : Option Nat := none
+  /-- which ability this is, for "do this only once each turn" -/
+  key : AbilityKey := { obj := 0 }
+  /-- the dice just rolled: kind and result (706) -/
+  rolls : List (Nat × Int) := []
+  /-- "roll again" was among the instructions -/
+  rollAgain : Bool := false
+  /-- this is an ability that was activated by tapping its source (106.12) -/
+  tappedForMana : Bool := false
   deriving Repr, BEq, Inhabited
 
 /-- The text of an activated or triggered ability on the stack (113.7a). -/
@@ -182,6 +196,7 @@ structure Obj where
   chosenType : Option CreatureType := none
   chosenName : Option String := none
   chosenPlayer : Option PlayerId := none
+  chosenWord : Option String := none
   cast : CastInfo := {}
   text : Option StackText := none
   /-- objects exiled with this object (607) -/
@@ -199,6 +214,14 @@ structure Obj where
   components : List ObjId := []
   /-- the room of a dungeon card its owner is in (309.4) -/
   room : Nat := 0
+  /-- a number noted for it (607.2e) -/
+  noted : Option Int := none
+  /-- the object whose ability this is linked to (607.2) -/
+  linkedTo : Option ObjId := none
+  /-- die rolls stored on it: kind of die and result (706.8) -/
+  stored : List (Nat × Int) := []
+  /-- what it devoured as it entered (702.82b) -/
+  devoured : List ObjId := []
   /-- the object this became when it changed zones -/
   movedTo : Option ObjId := none
   /-- its characteristics as it last existed in its zone -/
@@ -245,9 +268,9 @@ structure TurnStats where
   attackers : Nat := 0
   descended : Nat := 0
   damageTaken : Nat := 0
-  dilemmas : Nat := 0
   crimes : Nat := 0
   manaOnSpells : Nat := 0
+  lostToRadiation : Nat := 0
   deriving Repr, BEq, Inhabited, DecidableEq
 
 @[cr "102.1" "119.1" "402.1" "106.4"]
@@ -287,6 +310,8 @@ structure Attacker where
   /-- once blocked, an attacker stays blocked even if the blockers are removed -/
   blocked : Bool := false
   blockers : List ObjId := []
+  /-- something required it to attack when attackers were declared (506.7) -/
+  forced : Bool := false
   deriving Repr, BEq, Inhabited, DecidableEq
 
 @[cr "506.1" "510.4"]
@@ -338,6 +363,11 @@ inductive Fact where
   | spentOnSpells (p : PlayerId) (before after : Nat)
   /-- a permanent's mana ability with {T} in its cost has resolved and made this much mana -/
   | tappedForMana (p : PlayerId) (o : ObjId) (n : Nat)
+  /-- a player did something named, with an object, to an object, together with others -/
+  | did (d : Deed) (p : PlayerId) (what to : Option ObjId) (n : Int) (others : List ObjId)
+  | dayNight (night : Bool)
+  /-- a creature was declared as a blocker of these attackers -/
+  | blocks (blocker : ObjId) (attackers : List ObjId)
   deriving Repr, BEq, Inhabited, DecidableEq
 
 /-- A triggered ability that has triggered but isn't on the stack yet (603.3). -/
@@ -385,6 +415,27 @@ structure Format where
   skipSetup : Bool := false
   deriving Repr, BEq, Inhabited
 
+/-- Damage that was dealt this turn, with what matters about its source at the time. -/
+@[cr "608.2i" "702.76a" "702.173a"]
+structure DamageRecord where
+  src : ObjId
+  to : Target
+  n : Nat
+  combat : Bool
+  controller : PlayerId
+  subtypes : List Subtype := []
+  everyCreatureType : Bool := false
+  commander : Bool := false
+  deriving Repr, BEq, Inhabited, DecidableEq
+
+/-- Something named that was done this turn. -/
+structure DeedRecord where
+  deed : Deed
+  who : PlayerId
+  what : Option ObjId := none
+  to : Option ObjId := none
+  deriving Repr, BEq, Inhabited, DecidableEq
+
 structure Game where
   objs : Array Obj := #[]
   players : Array Player := #[]
@@ -413,7 +464,15 @@ structure Game where
   night : Option Bool := none
   monarch : Option PlayerId := none
   /-- damage dealt this turn -/
-  damageLog : List (ObjId × Target × Nat × Bool) := []
+  damageLog : List DamageRecord := []
+  /-- what the rules have a name for that was done this turn -/
+  deeds : List DeedRecord := []
+  /-- abilities whose "do this only once each turn" has been done this turn (603.2h) -/
+  acted : List AbilityKey := []
+  /-- instructions that follow immediately, because of a replacement effect (615.5) -/
+  followUps : List (Ctx × Effect) := []
+  /-- what happens first in the next turn, because an earlier one was skipped (614.10b) -/
+  atNextTurn : List (Ctx × Effect) := []
   creaturesDied : Nat := 0
   permanentsDied : Nat := 0
   /-- spells cast in the previous turn by its active player, for day and night -/
