@@ -568,6 +568,8 @@ structure Permission where
   sorcerySpeed : Bool := false
   /-- cast both halves of a split card (702.102) -/
   fused : Bool := false
+  /-- only the normal face, as for a card that went on an adventure -/
+  frontOnly : Bool := false
   deriving Repr, BEq, Inhabited
 
 @[cr "611.2a" "611.2b" "500.5" "514.2"]

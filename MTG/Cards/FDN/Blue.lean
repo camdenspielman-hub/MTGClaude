@@ -69,7 +69,7 @@ defcard 155 "Fleeting Distraction" "{U}" "Instant" [
   spell (pump T (-1) 0 >> .draw .you 1) [tgt .creature]]
 defcard 156 "Imprisoned in the Moon" "{2}{U}" "Enchantment — Aura" [
   .enchant (.creature ||| .land ||| .planeswalker),
-  attachedHas [.setTypes [.land], .setSubtypes [], .setColors [], .loseAllAbilities,
+  attachedHas [.setTypes [.land], .setColors [], .loseAllAbilities,
     .addAbility (tapFor [.colorless])]]
 defcard 157 "Lightshell Duo" "{3}{U}" "Creature — Rat Otter" 3/4 [.prowess, etb (.surveil 2)]
 defcard 158 "Micromancer" "{3}{U}" "Creature — Human Wizard" 3/3 [

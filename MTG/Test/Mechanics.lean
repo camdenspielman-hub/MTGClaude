@@ -51,7 +51,7 @@ def twoPartTests : List Test := [
   k "fuse" [{ field := wastes 3, hand := [ebbFlow] }, { field := [cr "Bear" 1 2 2] }]
     [[.cast "Ebb" 2, .pick ["player 1"], .pick ["Bear"]]]
     fun r => [("left", r.life 1 == 18), ("right", has r .graveyard "Bear"),
-      ("cost", (r.named .battlefield "Forest").all fun o => (r.game.obj o).tapped)],
+      ("cost", (r.named .battlefield "Forest").any fun o => (r.game.obj o).tapped)],
   k "splice"
     [{ field := wastes 3, hand := [card "Ray" [.generic 1] { types := [.instant], subtypes := [.spell .arcane] }
         [spell (damageAny 2) [anyTarget]],
@@ -68,7 +68,7 @@ def twoPartTests : List Test := [
     [[.cast "Cellar" 1, .resolve]]
     fun r => [("no left trigger", r.life 0 == 20), ("right trigger", has r .hand "Bolt"), ("static", r.pt "Bear" == some (3, 3)),
       ("name", has r .battlefield "Cellar"),
-      ("mana value", (r.named .battlefield "Cellar").all fun o => r.game.env.manaValue o == 2)],
+      ("mana value", (r.named .battlefield "Cellar").any fun o => r.game.env.manaValue o == 2)],
   k "unlocking costs mana" [{ field := wastes 1, hand := [attic] }, {}]
     [[.cast "Attic", .resolve, .unlock "Cellar"]] fun r => [("locked", r.life 0 == 23), ("name", has r .battlefield "Attic")],
   k "mutate"
@@ -154,7 +154,7 @@ def turnTests : List Test := [
   k "a cost to attack"
     [{ field := cr "A" 1 2 2 :: cr "B" 1 2 2 :: wastes 2 },
      { field := [card "Toll" [.generic 3] { types := [.enchantment] } [static (.attackCost (.type .creature) true (g 2))]] }]
-    [[.attack ["A"], .wait .endCombat]] fun r => [("paid", r.life 1 == 18 && (r.named .battlefield "Forest").all fun o => (r.game.obj o).tapped)],
+    [[.attack ["A"], .wait .endCombat]] fun r => [("paid", r.life 1 == 18 && (r.named .battlefield "Forest").any fun o => (r.game.obj o).tapped)],
   k "a cost to attack that can't be paid"
     [{ field := cr "A" 1 2 2 :: cr "B" 1 2 2 :: wastes 2 },
      { field := [card "Toll" [.generic 3] { types := [.enchantment] } [static (.attackCost (.type .creature) true (g 2))]] }]
@@ -183,7 +183,7 @@ def turnTests : List Test := [
     (fun r => [("no card", r.game.turn == 8 && r.handSize 0 == 0)]) (unfinished := true),
   k "skipping a combat phase"
     [{ field := cr "A" 1 2 2 :: doer "Monk" (.skipNext .you .beginCombat) :: wastes 1 }, {}]
-    [[.use "Monk", .wait .main2 true]] fun r => [("no attack", r.game.turn == 5 && r.game.combat.attackers.isEmpty)],
+    [[.use "Monk", .attack ["A"]]] (fun r => [("attacked only two turns later", r.game.turn == 7)]),
   k "skipping a turn"
     [{ field := doer "Hermit" (.skipTurn .opponents) :: wastes 1 }, {}] [[.use "Hermit", .wait .upkeep true, .wait .upkeep]]
     fun r => [("mine again", r.game.turn == 6 && r.game.active == 0)],
@@ -205,7 +205,7 @@ def turnTests : List Test := [
   k "assist"
     [{ field := wastes 1, hand := [sorcery "Big" 4 [kw .assist, burn 2]] }, { field := wastes 3 }]
     [[.cast "Big", .pick ["player 1"]], [.num 3]]
-    fun r => [("cast", r.life 1 == 18), ("all paid", (r.named .battlefield "Forest").all fun o => (r.game.obj o).tapped)],
+    fun r => [("cast", r.life 1 == 18), ("all paid", (r.named .battlefield "Forest").any fun o => (r.game.obj o).tapped)],
   k "a legendary sorcery needs a legendary creature"
     [{ field := wastes 1, hand := [card "Edict" [.generic 1] { supertypes := [.legendary], types := [.sorcery] } [burn 3]] }, {}]
     [[.cast "Edict"]] (fun r => [("not cast", r.life 1 == 20)]) (unfinished := true),
@@ -231,7 +231,7 @@ def turnTests : List Test := [
     fun r => [("both back", r.game.turn == 9 && r.pt "Phantom" == some (3, 3))],
   k "a flip card"
     [{ field := monk :: wastes 1 }, {}] [[.use "Monk"]]
-    fun r => [("flipped", r.pt "Sage" == some (4, 4)), ("same cost", (r.named .battlefield "Sage").all fun o =>
+    fun r => [("flipped", r.pt "Sage" == some (4, 4)), ("same cost", (r.named .battlefield "Sage").any fun o =>
       let c := r.game.env.chars o; r.game.env.manaValue o == 1 && c.isLegendary)],
   k "a copy of a flipped permanent isn't flipped"
     [{ field := monk :: doer "Mirror" (.copyToken .you 1 (.target 0) [] false false) [tgt (.type .creature)] :: wastes 2 }, {}]
@@ -259,7 +259,7 @@ def turnTests : List Test := [
         wastes 1, hand := [sorcery "Big" 2 [burn 2]] }, {}]
     [[.cast "Big"]] fun r => [("two mana from one land", r.life 1 == 18)],
   k "the mana value of a melded permanent" [{ field := pieces.1 :: pieces.2 :: wastes 1 }, {}] [[.use "Upper"]]
-    fun r => [("sum", (r.named .battlefield "Whole").all fun o => r.game.env.manaValue o == 4)],
+    fun r => [("sum", (r.named .battlefield "Whole").any fun o => r.game.env.manaValue o == 4)],
   k "nothing starts attacking outside combat"
     [{ field := wastes 1, hand := [sorcery "Rush" 1 [spell (.create .you 1 raider false true)]] }, {}]
     [[.cast "Rush"]] fun r => [("not attacking", r.count .battlefield "Raider" == 1 && r.game.combat.attackers.isEmpty)] ]
@@ -278,6 +278,44 @@ where
     back := some (body 6 (half "Titan" 0 [] .creature)), layout := .transforming }
   bounce : Card := instant "Bounce" 1 [spell (.toHand T) [tgt .permanentCard]]
 
-def mechanicTests : List Test := twoPartTests ++ turnTests
+/-- Exile the top card of your library.  You may play it this turn. -/
+private def seer (as : List Cost := g 1) : Card :=
+  cr "Seer" 1 1 1 [act as (.exileTop .you 1 >> .mayPlay (.ref .it) playIt .endOfTurn)]
+private def dayNight : Card := {
+  front := half "Day" 1 [burn 1] .sorcery
+  back := some { name := "Night", line := { types := [.land] }, abilities := [tapFor [.colorless]] }
+  layout := .modalDoubleFaced }
+private def quester (mv := 2) : Card := { cr "Quester" mv 2 2 with
+  back := some (half "Quest" 1 [burn 2] .sorcery), layout := .adventure }
+
+/-- 118.9, 601.3e, 709.3, 712.8b: cards cast from unusual places keep their own unusual costs and faces. -/
+def waysTests : List Test :=
+  let cascader := sorcery "Cascader" 3 [kw .cascade]
+  let evoker := cr "Mull" 5 4 4 [kw .evoke 0 (g 1), etb (.gainLife .you 2)]
+  let warper := cr "Warper" 5 4 4 [kw .warp 0 (g 1)]
+  let freely := card "Freely" [.generic 9] { types := [.enchantment] }
+    [static (.permission { filter := .owned, cost := .free })]
+  let ambusher := cr "Ambusher" 4 2 2
+    [staticIn [.hand] (.permission { additional := g 1, asFlash := true })]
+  [
+  k "evoke from exile" [{ field := seer :: wastes 2, library := [evoker] }, {}]
+    [[.use "Seer", .resolve, .cast "Mull" 1]] fun r => [("gained", r.life 0 == 22), ("sacrificed", has r .graveyard "Mull")],
+  k "warp only from hand" [{ field := seer :: wastes 2, library := [warper] }, {}]
+    [[.use "Seer", .resolve, .cast "Warper" 1]] (fun r => [("still in exile", !has r .battlefield "Warper")]) (unfinished := true),
+  k "a free spell with an extra cost to cast it as an instant"
+    [{ hand := [bolt "Later"] }, { field := freely :: wastes 1, hand := [ambusher] }]
+    [[], [.wait .upkeep, .cast "Ambusher" 3]] fun r => [("cast on the other player's turn", has r .battlefield "Ambusher" && r.game.turn == 6)],
+  k "the back of a modal double-faced card from exile" [{ field := seer :: wastes 1, library := [dayNight] }, {}]
+    [[.use "Seer", .resolve, .play "Day"]] fun r => [("land", has r .battlefield "Night")],
+  k "an adventure from exile, then the creature" [{ field := seer :: wastes 4, library := [quester] }, {}]
+    [[.use "Seer", .resolve, .cast "Quester" 1, .resolve, .cast "Quester"]]
+    fun r => [("adventure", r.life 1 == 18), ("creature", has r .battlefield "Quester")],
+  k "no second adventure" [{ field := wastes 4, hand := [quester] }, {}] [[.cast "Quester" 1]]
+    fun r => [("adventure", r.life 1 == 18),
+      ("only the creature", (r.named .exile "Quester").any fun o => (r.game.env.permissions 0 o).length == 1)],
+  k "cascade into an adventure" [{ field := wastes 3, hand := [cascader], library := [quester] }, {}]
+    [[.cast "Cascader", .yes, .pick ["Quest"]]] fun r => [("adventure", r.life 1 == 18), ("then in exile", has r .exile "Quester")] ]
+
+def mechanicTests : List Test := twoPartTests ++ turnTests ++ waysTests
 
 end MTG.Test

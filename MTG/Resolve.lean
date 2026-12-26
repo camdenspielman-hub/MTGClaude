@@ -147,7 +147,8 @@ def leaveStack (o : ObjId) (resolved : Bool) : M Unit := do
     let _ ← moveAll [{ obj := o, dest := .hand }]
   else if resolved && ob.back && ob.card.layout == .adventure then
     let r ← moveAll [{ obj := o, dest := .exile }]
-    addLasting (.permission (r.filterMap id) { zone := .exile }) { you := ob.controller, source := o }
+    addLasting (.permission (r.filterMap id) { zone := .exile, frontOnly := true })
+      { you := ob.controller, source := o }
       .forever
   else if resolved && ob.back && ob.card.layout == .omen then
     let _ ← moveAll [{ obj := o, dest := .library, shuffle := true }]
@@ -831,15 +832,16 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     for _ in List.range (e.nat n) do
       let g ← get
       let e := g.env
-      let q (o : ObjId) : Permission := { how with zone := (g.obj o).zone }
-      let opts := left.filter fun o => (g.obj o).live && e.canCast c.you o (q o) true
+      let ways (o : ObjId) := e.waysToCast c.you o { how with zone := (g.obj o).zone }
+      let opts := left.filter fun o => (g.obj o).live && !(ways o).isEmpty
       let picked ← choose c.you (.may c.source) (opts.map fun o => (.object o, o)) 0 1
       match picked with
       | [o] =>
         left := left.filter (· != o)
-        match ← attempt (castSpell act c.you o (q o)) with
-        | .ok s => done := done ++ [s]
-        | .error _ => pure ()
+        if let some q ← chooseWay c.you o (ways o) then
+          match ← attempt (castSpell act c.you o q) with
+          | .ok s => done := done ++ [s]
+          | .error _ => pure ()
       | _ => break
     return { c with it := done, num := done.length }
   | .exileUntilCheaper limit orEqual toHand => do
@@ -854,9 +856,13 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     let ids := r.filterMap id
     let mut done : List ObjId := []
     if let some o := if hit.isEmpty then none else ids.getLast? then
-      let q : Permission := { zone := .exile, cost := .free }
-      if (← get).env.canCast c.you o q true then
-        if ← yesNo c.you (.may o) then
+      -- the resulting spell has to be cheap enough too (702.85a)
+      let e := (← get).env.withCtx c
+      let ways := (e.waysToCast c.you o { zone := .exile, cost := .free }).filter fun q =>
+        let mv : Int := (((e.g.obj o).faceFor q).manaCost.getD []).manaValue
+        if orEqual then mv ≤ n else mv < n
+      if !ways.isEmpty && (← yesNo c.you (.may o)) then
+        if let some q ← chooseWay c.you o ways then
           match ← attempt (castSpell act c.you o q) with
           | .ok s => done := [s]
           | .error _ => pure ()
@@ -875,10 +881,10 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
         { id, kind := .copy, owner := c.you, controller := c.you, zone := .exile
           card := (e.g.obj o).card, timestamp := e.g.clock }
       set g
-      let q : Permission := { zone := .exile, cost := .free }
+      let ways := g.env.waysToCast c.you copy { zone := .exile, cost := .free }
       let mut done : List ObjId := []
-      if g.env.canCast c.you copy q true then
-        if ← yesNo c.you (.may o) then
+      if !ways.isEmpty && (← yesNo c.you (.may o)) then
+        if let some q ← chooseWay c.you copy ways then
           match ← attempt (castSpell act c.you copy q) with
           | .ok s => done := [s]
           | .error _ => pure ()

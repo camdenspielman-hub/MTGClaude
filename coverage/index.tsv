@@ -385,11 +385,11 @@ rule	class	declarations or note
 118.8b	cited	MTG.Env.costChanges
 118.8c	gap	being told to cast something "if able" with a mandatory additional or alternative cost
 118.8d	impl	the mana cost and what is paid are kept apart; a `Permission` has one alternative cost
-118.9	cited	MTG.Permission MTG.Env.permissions MTG.Env.costChanges
-118.9a	impl	the mana cost and what is paid are kept apart; a `Permission` has one alternative cost
+118.9	cited	MTG.Permission MTG.Env.ownWays MTG.Env.permissions MTG.Env.costChanges
+118.9a	cited	MTG.Env.ownWays
 118.9b	gap	being told to cast something "if able" with a mandatory additional or alternative cost
 118.9c	impl	the mana cost and what is paid are kept apart; a `Permission` has one alternative cost
-118.9d	impl	the mana cost and what is paid are kept apart; a `Permission` has one alternative cost
+118.9d	cited	MTG.Env.ownWays
 118.10	impl	`payAll` pays each cost once and records what really happened
 118.11	impl	`payAll` pays each cost once and records what really happened
 118.12	cited	MTG.payOther MTG.execWith
@@ -1034,7 +1034,7 @@ rule	class	declarations or note
 601.3b	cited	MTG.Env.permissions
 601.3c	gap	flash that depends on how the spell will be cast
 601.3d	gap	flash that depends on how the spell will be cast
-601.3e	cited	MTG.Env.canCast
+601.3e	cited	MTG.Env.asFace MTG.Env.canCast
 601.3f	gap	face-down cards in exile: the engine has no hidden information
 601.4	cited	MTG.castSpell
 601.5	cited	MTG.Env.canCast
@@ -2200,7 +2200,7 @@ rule	class	declarations or note
 702.126b	cited	MTG.payWithHelp
 702.126c	impl	having a keyword twice is no different when only its presence is checked (`Chars.hasKeyword`)
 702.127	info	title
-702.127a	cited	MTG.Env.permissions
+702.127a	cited	MTG.Card.twoWays MTG.Env.permissions
 702.128	info	title
 702.128a	cited	MTG.Keyword.expand
 702.128b	impl	`Obj.designations`
@@ -2581,7 +2581,7 @@ rule	class	declarations or note
 708.12	info	keeping face-down cards apart, and showing them
 709.1	cited	MTG.Layout
 709.2	impl	a split card is one object with two faces
-709.3	cited	MTG.Obj.faceFor MTG.Env.permissions
+709.3	cited	MTG.Obj.faceFor MTG.Card.twoWays MTG.Env.permissions MTG.Env.waysToCast
 709.3a	cited	MTG.Obj.faceFor MTG.Env.canCast
 709.3b	cited	MTG.Obj.printedFace
 709.3c	gap	casting a copy of a split card's right half
@@ -2638,7 +2638,7 @@ rule	class	declarations or note
 712.7	impl	`Obj.back` says which face is up, and only `transformObjs` turns a card over
 712.8	cited	MTG.Obj.printedFace
 712.8a	cited	MTG.Obj.printedFace
-712.8b	cited	MTG.Env.canCast
+712.8b	cited	MTG.Card.twoWays MTG.Env.canCast MTG.Env.waysToCast
 712.8c	cited	MTG.Env.canCast
 712.8d	impl	`Obj.back` says which face is up, and only `transformObjs` turns a card over
 712.9	cited	MTG.transformObjs
@@ -2732,7 +2732,7 @@ rule	class	declarations or note
 719.1	info	appearance and handling
 719.2	impl	the inset frame is `Card.back`, used only while it's cast that way (`Obj.printedFace`)
 719.2a	info	both halves are part of the card
-719.3	cited	MTG.Env.permissions
+719.3	cited	MTG.Card.twoWays MTG.Env.permissions
 719.3a	impl	the inset frame is `Card.back`, used only while it's cast that way (`Obj.printedFace`)
 719.3b	impl	the inset frame is `Card.back`, used only while it's cast that way (`Obj.printedFace`)
 719.3c	impl	the inset frame is `Card.back`, used only while it's cast that way (`Obj.printedFace`)
@@ -2750,7 +2750,7 @@ rule	class	declarations or note
 721.2a	impl	the inset frame is `Card.back`, used only while it's cast that way (`Obj.printedFace`)
 721.2b	info	both halves are part of the card
 721.2c	info	appearance and handling
-721.3	cited	MTG.Env.permissions
+721.3	cited	MTG.Card.twoWays MTG.Env.permissions
 721.3a	cited	MTG.Env.canCast
 721.3b	cited	MTG.Obj.printedFace
 721.3c	impl	the inset frame is `Card.back`, used only while it's cast that way (`Obj.printedFace`)

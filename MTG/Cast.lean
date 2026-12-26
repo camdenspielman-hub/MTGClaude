@@ -619,6 +619,42 @@ def Obj.faceFor (o : Obj) (q : Permission) : Face :=
   else if q.faceDown then Obj.faceDownFace
   else if q.back then o.card.back.getD o.card.front else o.card.front
 
+/-- Has the card two faces or halves of which either can be cast (or played)?  A half with aftermath
+can be cast only from a graveyard. -/
+@[cr "709.3" "712.8b" "719.3" "721.3" "702.127a"]
+def _root_.MTG.Card.twoWays (c : Card) : Bool :=
+  !(c.layout == .split && ((c.back.map (·.abilities)).getD []).any fun
+    | .keyword k => k.kind == .aftermath
+    | _ => false) &&
+  (c.layout matches .split | .room | .modalDoubleFaced | .adventure | .omen | .prototype)
+
+/-- The position in which `o` has only the characteristics it would be cast with (601.3e). -/
+@[cr "601.3e"]
+def Env.asFace (e : Env) (o : ObjId) (q : Permission) : Env :=
+  if (e.g.obj o).card.twoWays then
+    (e.g.modifyObj o fun ob => { ob with copyOf := some (ob.faceFor q) }).env
+  else e
+
+/-- When an effect lets `p` cast `o`, the card's own alternative costs and permissions still apply, but
+only one alternative cost can be paid. -/
+@[cr "118.9" "118.9a" "118.9d"]
+def Env.ownWays (e : Env) (p : PlayerId) (o : ObjId) (by_ : Permission) : List Permission :=
+  if by_.back || by_.faceDown || by_.fused || !by_.spells then [] else
+  let e := e.withCtx (ctxFor e.g p o)
+  (e.abilities o).filterMap fun a => match a.ability with
+    | .static (.permission q) cond zones =>
+      -- warp says "from your hand"
+      let applies := zones.contains .hand && q.zone == .hand && q.filter == .self && q.tag != "warped"
+        && e.cond cond && e.cond q.cond && (by_.cost matches .normal || q.cost matches .normal)
+      if !applies then none else some { q with
+        zone := by_.zone, cond := .always, lands := false
+        cost := if q.cost matches .normal then by_.cost else q.cost
+        tag := if q.tag == "" then by_.tag else q.tag
+        additional := by_.additional ++ q.additional, anyMana := by_.anyMana || q.anyMana
+        oncePerType := by_.oncePerType, topOnly := by_.topOnly, exileAfter := by_.exileAfter
+        asFlash := by_.asFlash || q.asFlash, sorcerySpeed := by_.sorcerySpeed || q.sorcerySpeed }
+    | _ => none
+
 /-- Every permission that currently lets `p` play the card `o`, normal or unusual.  The position in
 this list identifies the way the card is played. -/
 @[cr "601.3" "601.3b" "604.6" "118.9" "305.1" "903.8" "116.2a" "709.3" "712.11b"
@@ -629,10 +665,8 @@ def Env.permissions (e : Env) (p : PlayerId) (o : ObjId) : List Permission :=
   let backKeyword (k : KeywordKind) := (ob.card.back.map (·.abilities)).getD [] |>.any fun
     | .keyword k' => k'.kind == k
     | _ => false
-  -- a half with aftermath can be cast only from a graveyard
   let aftermath := ob.card.layout == .split && backKeyword .aftermath
-  let twoWays := !aftermath &&
-    (ob.card.layout matches .split | .room | .modalDoubleFaced | .adventure | .omen | .prototype)
+  let twoWays := ob.card.twoWays
   let base : Permission := { zone := ob.zone, lands := true }
   let normal := if owner && (ob.zone == .hand || (ob.zone == .command && ob.isCommander)) then
       let fuse := ob.card.layout == .split && ob.zone == .hand &&
@@ -642,22 +676,31 @@ def Env.permissions (e : Env) (p : PlayerId) (o : ObjId) : List Permission :=
       (if twoWays then [base, { base with back := true }] else [base]) ++
         if fuse then [{ base with fused := true, tag := "fused" }] else []
     else []
-  let ok (c : Ctx) (q : Permission) (needFilter : Bool) : Bool :=
+  let front := e.asFace o {}
+  let back := if twoWays then e.asFace o { back := true } else e
+  let ok (e : Env) (c : Ctx) (q : Permission) (needFilter : Bool) : Bool :=
     let ec := e.withCtx c
     q.zone == ob.zone && (ec.players q.who).contains p && (!needFilter || ec.sat q.filter o)
       && ec.cond q.cond && (!q.topOnly || (e.g.player ob.owner).library.head? == some o)
       && (!q.oncePerType || (e.chars o).types.any fun t =>
             t.isPermanent && !e.g.typesPlayed.contains (c.source, t))
-  let fromStatics := (e.g.statics e.v).filterMap fun (_, c, s) => match s with
-    | .permission q => if ok c q true then some q else none
-    | _ => none
-  -- cards in libraries aren't in the view, so their own abilities are read directly
-  let fromLasting := e.g.lasting.filterMap fun l => match l.kind with
-    | .permission os q => if os.contains o && ok l.ctx q false then some q else none
-    | _ => none
+  -- an effect that lets a player cast a card leaves them the choice between its faces
+  let bothFaces (c : Ctx) (q : Permission) (needFilter : Bool) : List Permission :=
+    let other := twoWays && c.source != o && !q.back && !q.frontOnly && !(q.cost matches .alternative _)
+    (if ok front c q needFilter then [q] else []) ++
+      if other && ok back c q needFilter then [{ q with back := true }] else []
+  let others := (e.g.statics e.v).flatMap fun (_, c, s) => match s with
+    | .permission q => (bothFaces c q true).map (c.source, ·)
+    | _ => []
+  let fromStatics := others.map (·.2)
+  let fromLasting := e.g.lasting.flatMap fun l => match l.kind with
+    | .permission os q => if os.contains o then bothFaces l.ctx q false else []
+    | _ => []
+  let own := ((if ob.zone == .command then normal else []) ++
+    (others.filter (·.1 != o)).map (·.2) ++ fromLasting).flatMap (e.ownWays p o)
   let fromYard := if aftermath && owner && ob.zone == .graveyard then
       [{ zone := .graveyard, back := true, exileAfter := true, tag := "aftermath" }] else []
-  normal ++ fromYard ++ fromStatics ++ fromLasting
+  normal ++ fromYard ++ fromStatics ++ fromLasting ++ own
 
 /-- The source of a once-per-type permission, so that its use can be recorded. -/
 def Env.onceSource (e : Env) (o : ObjId) : Option ObjId :=
@@ -726,6 +769,16 @@ def Env.canCast (e : Env) (p : PlayerId) (o : ObjId) (q : Permission) (anyTime :
     && (let b := c.spellBody
         let ok := (e.withCtx ctx).modeFeasible e.g.objs.size o
         b.modes.isEmpty || if b.modal then b.modes.any ok else b.modes.all ok)
+
+/-- The faces of `o` that a player who is told they may cast it this way can choose from. -/
+@[cr "709.3" "712.8b"]
+def Env.waysToCast (e : Env) (p : PlayerId) (o : ObjId) (q : Permission) : List Permission :=
+  (if q.back || !(e.g.obj o).card.twoWays then [q] else [q, { q with back := true }]).filter
+    (e.canCast p o · true)
+
+def chooseWay (p : PlayerId) (o : ObjId) (ways : List Permission) : M (Option Permission) := do
+  let ob := (← get).obj o
+  chooseOne p (.choose o) (ways.map fun q => (.label (ob.faceFor q).name, q))
 
 /-! ## Casting -/
 

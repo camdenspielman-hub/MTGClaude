@@ -46,7 +46,7 @@ def whiteTests : List Test := [
   t "Fleeting Flight prevents combat damage" [{ field := c "Bear Cub" :: rainbow, hand := [c "Fleeting Flight"] }, { field := [c "Swab Goblin"] }]
     [[.attack ["Bear Cub"], .wait .declareBlockers, .cast "Fleeting Flight", .pick ["Bear Cub"], .wait .endCombat], [.block [("Swab Goblin", "Bear Cub")]]]
     fun r => [("goblin died", yard r "Swab Goblin" == 1), ("3/3", r.pt "Bear Cub" == some (3, 3)),
-      ("no damage", (r.named .battlefield "Bear Cub").all fun o => (r.game.obj o).damage == 0)],
+      ("no damage", (r.named .battlefield "Bear Cub").any fun o => (r.game.obj o).damage == 0)],
   t "Hare Apparent" [{ field := [c "Hare Apparent", c "Hare Apparent"] ++ rainbow, hand := [c "Hare Apparent"] }, {}]
     [[.cast "Hare Apparent"]] fun r => [("two rabbits", onField r "Rabbit" == 2)],
   t "Herald of Eternal Dawn: you can't lose" [{ field := [c "Herald of Eternal Dawn"], life := 0 }, {}]
@@ -58,7 +58,7 @@ def whiteTests : List Test := [
   t "Skyknight Squire" [{ field := c "Skyknight Squire" :: rainbow, hand := [c "Release the Dogs"] }, {}]
     [[.cast "Release the Dogs"]]
     fun r => [("5/5", r.pt "Skyknight Squire" == some (5, 5)), ("flying", r.has "Skyknight Squire" .flying),
-      ("knight", (r.named .battlefield "Skyknight Squire").all fun o => (r.game.env.chars o).hasSubtype (.creature .knight))],
+      ("knight", (r.named .battlefield "Skyknight Squire").any fun o => (r.game.env.chars o).hasSubtype (.creature .knight))],
   t "Valkyrie's Call" [{ field := [c "Valkyrie's Call", c "Bear Cub"] ++ rainbow, hand := [c "Stab"] }, {}]
     [[.cast "Stab", .pick ["Bear Cub"]]]
     fun r => [("3/3 flyer", r.pt "Bear Cub" == some (3, 3) && r.has "Bear Cub" .flying)],
@@ -129,8 +129,8 @@ def blueTests : List Test := [
     [[.cast "Uncharted Voyage", .pick ["Bear Cub"]]] fun r => [("in library", r.count .library "Bear Cub" == 1)],
   t "Imprisoned in the Moon" [{ field := rainbow, hand := [c "Imprisoned in the Moon"] }, { field := [c "Serra Angel"] }]
     [[.cast "Imprisoned in the Moon", .pick ["Serra Angel"]]]
-    fun r => [("a land", (r.named .battlefield "Serra Angel").all fun o => (r.game.env.chars o).isLand && !(r.game.env.chars o).isCreature),
-      ("colorless", (r.named .battlefield "Serra Angel").all fun o => (r.game.env.chars o).colors.isEmpty), ("no flying", !r.has "Serra Angel" .flying)],
+    fun r => [("a land", (r.named .battlefield "Serra Angel").any fun o => (r.game.env.chars o).isLand && !(r.game.env.chars o).isCreature),
+      ("colorless", (r.named .battlefield "Serra Angel").any fun o => (r.game.env.chars o).colors.isEmpty), ("no flying", !r.has "Serra Angel" .flying)],
   t "An Offer You Can't Refuse" [{ field := rainbow, hand := [c "Boltwave"] }, { field := [c "Island"], hand := [c "An Offer You Can't Refuse"] }]
     [[.cast "Boltwave"], [.cast "An Offer You Can't Refuse"]] fun r => [("countered", r.life 1 == 20), ("treasures", r.count .battlefield "Treasure" (some 0) == 2)],
   t "Omniscience" [{ field := [c "Omniscience"], hand := [c "Koma, World-Eater"] }, {}]
@@ -160,16 +160,20 @@ def blueTests : List Test := [
 def blackTests : List Test := [
   t "Abyssal Harvester" [{ field := c "Abyssal Harvester" :: rainbow, hand := [c "Bake into a Pie"] }, { field := [c "Serra Angel"] }]
     [[.cast "Bake into a Pie", .pick ["Serra Angel"], .resolve, .use "Abyssal Harvester", .pick ["Serra Angel"]]]
-    fun r => [("copy", r.count .battlefield "Serra Angel" (some 0) == 1), ("nightmare", (r.named .battlefield "Serra Angel").all fun o => (r.game.env.chars o).hasSubtype (.creature .nightmare))],
+    fun r => [("copy", r.count .battlefield "Serra Angel" (some 0) == 1), ("nightmare", (r.named .battlefield "Serra Angel").any fun o => (r.game.env.chars o).hasSubtype (.creature .nightmare))],
   t "Blasphemous Edict for {B}" [{ field := swamp :: lands 13 (c "Savannah Lions"), hand := [c "Blasphemous Edict"] }, { field := [c "Bear Cub"] }]
     [[.cast "Blasphemous Edict" 1]] fun r => [("all gone", onField r "Savannah Lions" == 0 && onField r "Bear Cub" == 0)],
+  tt "Blasphemous Edict for {B} from exile" [{ field := swamp :: c "Chandra, Flameshaper" :: lands 13 (c "Savannah Lions"),
+                                                   library := [c "Blasphemous Edict", c "Opt", c "Opt"] }, {}] (withCounters "Chandra, Flameshaper" .loyalty 6)
+    [[.use "Chandra, Flameshaper", .pick ["Blasphemous Edict"], .resolve, .cast "Blasphemous Edict" 1]]
+    fun r => [("all gone", onField r "Savannah Lions" == 0), ("mana left", !(r.game.player 0).mana.isEmpty)],
   t "Bloodthirsty Conqueror" [{ field := c "Bloodthirsty Conqueror" :: rainbow, hand := [c "Boltwave"] }, {}] [[.cast "Boltwave"]]
     fun r => [("gained", r.life 0 == 23), ("lost", r.life 1 == 17)],
   t "High-Society Hunter" [{ field := [c "High-Society Hunter", c "Bear Cub"] }, {}] [[.attack ["High-Society Hunter"], .yes, .wait .endCombat]]
     fun r => [("6/4", r.pt "High-Society Hunter" == some (6, 4)), ("drew", r.handSize 0 == 1), ("sacrificed", yard r "Bear Cub" == 1)],
   t "Infernal Vessel returns once" [{ field := c "Infernal Vessel" :: rainbow, hand := [c "Bake into a Pie"] }, { field := rainbow, hand := [c "Bake into a Pie"] }]
     [[.cast "Bake into a Pie", .pick ["Infernal Vessel"], .wait .main1], [.wait .main1, .resolve]]
-    fun r => [("4/3", r.pt "Infernal Vessel" == some (4, 3)), ("a Demon", (r.named .battlefield "Infernal Vessel").all fun o => (r.game.env.chars o).hasSubtype (.creature .demon))],
+    fun r => [("4/3", r.pt "Infernal Vessel" == some (4, 3)), ("a Demon", (r.named .battlefield "Infernal Vessel").any fun o => (r.game.env.chars o).hasSubtype (.creature .demon))],
   t "Midnight Snack" [{ field := [c "Midnight Snack", c "Bear Cub"] ++ rainbow, hand := [c "Moment of Triumph"] }, {}]
     [[.cast "Moment of Triumph", .pick ["Bear Cub"], .resolve, .use "Midnight Snack"]] fun r => [("lost 2", r.life 1 == 18)],
   t "Nine-Lives Familiar" [{ field := rainbow 5, hand := [c "Nine-Lives Familiar", c "Bake into a Pie"] }, {}]
@@ -181,8 +185,8 @@ def blackTests : List Test := [
     [[.cast "Soul-Shackled Zombie", .pick ["Bear Cub"], .pick ["Negate"]]] fun r => [("two exiled", exiled r "Bear Cub" + exiled r "Negate" == 2), ("drained", r.life 1 == 18 && r.life 0 == 22)],
   t "Tinybones steals" [{ field := [c "Tinybones, Bauble Burglar", c "Swamp", c "Swamp"], hand := [c "Duress"] }, { hand := [c "Opt"] }]
     [[.cast "Duress", .pick ["player 1"], .resolve, .cast "Opt"]] fun r => [("drew", r.handSize 0 == 1), ("in its owner's graveyard", (r.game.player 1).graveyard.length == 1)],
-  t "Tragic Banshee, morbid" [{ field := c "Bear Cub" :: rainbow, hand := [c "Stab", c "Tragic Banshee"] }, { field := [c "Koma, World-Eater"] }]
-    [[.cast "Stab", .pick ["Bear Cub"], .resolve, .cast "Tragic Banshee", .pick ["Koma, World-Eater"], .no]] fun r => [("countered by ward", onField r "Koma, World-Eater" == 1)],
+  t "Tragic Banshee, morbid" [{ field := c "Bear Cub" :: rainbow, hand := [c "Stab", c "Tragic Banshee"] }, { field := [c "Quakestrider Ceratops"] }]
+    [[.cast "Stab", .pick ["Bear Cub"], .resolve, .cast "Tragic Banshee"]] fun r => [("-13/-13", yard r "Quakestrider Ceratops" == 1)],
   t "Tragic Banshee kills" [{ field := c "Bear Cub" :: rainbow, hand := [c "Stab", c "Tragic Banshee"] }, { field := [c "Aggressive Mammoth"] }]
     [[.cast "Stab", .pick ["Bear Cub"], .resolve, .cast "Tragic Banshee"]] fun r => [("dead", yard r "Aggressive Mammoth" == 1)],
   t "Zul Ashur" [{ field := c "Zul Ashur, Lich Lord" :: rainbow, graveyard := [c "Diregraf Ghoul"] }, {}]
@@ -268,7 +272,7 @@ def redTests : List Test := [
     [[.cast "Involuntary Employment", .pick ["Serra Angel"], .resolve, .wait .upkeep]] fun r => [("theirs again", r.count .battlefield "Serra Angel" (some 1) == 1)],
   t "Krenko" [{ field := [c "Krenko, Mob Boss", c "Swab Goblin"] }, {}] [[.use "Krenko, Mob Boss"]] fun r => [("two", onField r "Goblin" == 2)],
   t "Heartfire Immolator: last known power" [{ field := c "Heartfire Immolator" :: rainbow, hand := [c "Opt"] }, { field := [c "Aegis Turtle", c "Mindsparker"] }]
-    [[.cast "Opt", .resolve, .use "Heartfire Immolator", .pick ["Aegis Turtle"]]] fun r => [("3 damage", (r.named .battlefield "Aegis Turtle").all fun o => (r.game.obj o).damage == 3)],
+    [[.cast "Opt", .resolve, .use "Heartfire Immolator", .pick ["Aegis Turtle"]]] fun r => [("3 damage", (r.named .battlefield "Aegis Turtle").any fun o => (r.game.obj o).damage == 3)],
   t "Thrill of Possibility" [{ field := rainbow, hand := [c "Thrill of Possibility", c "Bear Cub"] }, {}] [[.cast "Thrill of Possibility"]]
     fun r => [("discarded", yard r "Bear Cub" == 1), ("drew two", r.handSize 0 == 2)],
   t "Ball Lightning" [{ field := rainbow, hand := [c "Ball Lightning"] }, {}]
@@ -285,7 +289,7 @@ def redTests : List Test := [
   t "Dropkick Bomber" [{ field := [c "Dropkick Bomber", c "Swab Goblin", c "Mountain"] }, {}]
     [[.use "Dropkick Bomber", .resolve, .attack ["Swab Goblin"], .wait .endCombat]] fun r => [("3 damage", r.life 1 == 17), ("sacrificed", yard r "Swab Goblin" == 1)],
   t "Giant Cindermaw" [{ field := c "Giant Cindermaw" :: rainbow, hand := [c "Moment of Triumph"] }, {}]
-    [[.cast "Moment of Triumph", .pick ["Giant Cindermaw"]]] fun r => [("no life", r.life 0 == 20)] ]
+    [[.cast "Moment of Triumph", .pick ["Giant Cindermaw"]]] fun r => [("resolved", r.pt "Giant Cindermaw" == some (6, 5)), ("no life", r.life 0 == 20)] ]
 
 def greenTests : List Test := [
   tt "Quilled Greatwurm from the graveyard" [{ field := c "Bear Cub" :: rainbow, graveyard := [c "Quilled Greatwurm"] }, {}] (withCounters "Bear Cub" .p1p1 7)
@@ -294,11 +298,11 @@ def greenTests : List Test := [
     fun r => [("14/14", r.pt "Quilled Greatwurm" == some (14, 14))],
   t "Mossborn Hydra" [{ field := rainbow, hand := [c "Mossborn Hydra", c "Forest"] }, {}] [[.cast "Mossborn Hydra", .resolve, .play "Forest"]] fun r => [("2/2", r.pt "Mossborn Hydra" == some (2, 2))],
   t "Felling Blow" [{ field := c "Bear Cub" :: rainbow, hand := [c "Felling Blow"] }, { field := [c "Mindsparker", c "Serra Angel"] }]
-    [[.cast "Felling Blow", .pick ["Bear Cub"], .pick ["Serra Angel"]]] fun r => [("3 damage", (r.named .battlefield "Serra Angel").all fun o => (r.game.obj o).damage == 3)],
+    [[.cast "Felling Blow", .pick ["Bear Cub"], .pick ["Serra Angel"]]] fun r => [("3 damage", (r.named .battlefield "Serra Angel").any fun o => (r.game.obj o).damage == 3)],
   t "Spinner of Souls" [{ field := [c "Spinner of Souls", c "Swab Goblin"] ++ rainbow, hand := [c "Stab"], library := [c "Opt", c "Opt", c "Bear Cub"] }, {}]
     [[.cast "Stab", .pick ["Swab Goblin"], .yes]] fun r => [("found", inHand r "Bear Cub" == 1), ("rest on the bottom", r.count .library "Opt" == 2)],
   t "Bushwhack: fight" [{ field := c "Fire Elemental" :: rainbow, hand := [c "Bushwhack"] }, { field := [c "Bear Cub"] }]
-    [[.cast "Bushwhack", .pick ["mode 1"], .pick ["Fire Elemental"], .pick ["Bear Cub"]]] fun r => [("bear died", yard r "Bear Cub" == 1), ("took 2", (r.named .battlefield "Fire Elemental").all fun o => (r.game.obj o).damage == 2)],
+    [[.cast "Bushwhack", .pick ["mode 1"], .pick ["Fire Elemental"], .pick ["Bear Cub"]]] fun r => [("bear died", yard r "Bear Cub" == 1), ("took 2", (r.named .battlefield "Fire Elemental").any fun o => (r.game.obj o).damage == 2)],
   t "Dwynen" [{ field := [c "Dwynen, Gilt-Leaf Daen", c "Llanowar Elves"] }, {}]
     [[.attack ["Dwynen, Gilt-Leaf Daen", "Llanowar Elves"], .wait .endCombat]] fun r => [("gained 2", r.life 0 == 22), ("3 + 2", r.life 1 == 15)],
   t "Genesis Wave for 3" [{ field := lands 6 forest, hand := [c "Genesis Wave"], library := [c "Bear Cub", c "Opt", c "Serra Angel"] }, {}]
@@ -386,7 +390,7 @@ def goldTests : List Test := [
   t "Swiftblade Vindicator" [{ field := [c "Swiftblade Vindicator"] }, {}] [[.attack ["Swiftblade Vindicator"], .wait .endCombat]] fun r => [("2", r.life 1 == 18)] ]
 
 def artifactTests : List Test := [
-  t "Darksteel Colossus" [{ field := rainbow, hand := [c "Darksteel Colossus", c "Thrill of Possibility"] }, {}] [[.cast "Thrill of Possibility"]] fun r => [("shuffled away", r.count .library "Darksteel Colossus" + inHand r "Darksteel Colossus" == 1), ("not in graveyard", yard r "Darksteel Colossus" == 0)],
+  t "Darksteel Colossus" [{ field := rainbow, hand := [c "Darksteel Colossus", c "Thrill of Possibility"] }, {}] [[.cast "Thrill of Possibility"]] fun r => [("shuffled away", r.count .library "Darksteel Colossus" + inHand r "Darksteel Colossus" == 1), ("discarded", r.handSize 0 == 2), ("not in graveyard", yard r "Darksteel Colossus" == 0)],
   t "Gate Colossus" [{ graveyard := [c "Gate Colossus"], hand := [c "Azorius Guildgate"] }, {}] [[.play "Azorius Guildgate", .yes]] fun r => [("on top", (r.game.player 0).library.head?.any fun o => (r.game.obj o).card.name == "Gate Colossus")],
   tt "Mazemind Tome" [{ field := c "Mazemind Tome" :: rainbow }, {}] (withCounters "Mazemind Tome" (.named "page") 3) [[.use "Mazemind Tome" 1]] fun r => [("drew", r.handSize 0 == 1), ("exiled", exiled r "Mazemind Tome" == 1), ("4 life", r.life 0 == 24)],
   t "Pyromancer's Goggles" [{ field := [c "Pyromancer's Goggles"], hand := [c "Boltwave"] }, {}] [[.cast "Boltwave"]] fun r => [("copied", r.life 1 == 14)],

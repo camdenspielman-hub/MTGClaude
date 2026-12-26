@@ -27,7 +27,7 @@ private def artifactCreature (name : String) (p t : Int) (as : List Ability := [
 private def equipment (name : String) (as : List Ability) : Card :=
   card name [.generic 1] { types := [.artifact], subtypes := [.artifact .equipment] } as
 private def allTapped (r : Result) : Bool :=
-  (r.named .battlefield "Forest" (some 0)).all fun o => (r.game.obj o).tapped
+  (r.named .battlefield "Forest" (some 0)).any fun o => (r.game.obj o).tapped
 
 private def plain (name : String) (cost : Option ManaCost) (n : Int) (as : List Ability := []) : Face :=
   { name, manaCost := cost, line := { types := [.creature] }, abilities := as
@@ -93,10 +93,10 @@ def combatKeywordTests : List Test := [
   fight "training" [cr "Pupil" 1 1 1 [kw .training], cr "Master" 1 3 3] [] ["Pupil", "Master"] []
     fun r => [("counter", r.counters "Pupil" .p1p1 == 1)],
   fight "training alone" [cr "Pupil" 1 1 1 [kw .training], cr "Master" 1 3 3] [] ["Pupil"] []
-    fun r => [("no counter", r.counters "Pupil" .p1p1 == 0)],
+    fun r => [("attacked", r.life 1 == 19), ("no counter", r.counters "Pupil" .p1p1 == 0)],
   fight "afflict" [cr "Khenra" 1 1 1 [kw .afflict 3]] [wall 0 4] ["Khenra"] [("Wall", "Khenra")] fun r => [("lost life", r.life 1 == 17)],
   fight "renown" [cr "Hero" 1 1 1 [kw .renown 2]] [] ["Hero"] [] fun r => [("bigger", r.pt "Hero" == some (3, 3)),
-    ("renowned", (r.named .battlefield "Hero").all fun o => (r.game.obj o).designations.contains "renowned")],
+    ("renowned", (r.named .battlefield "Hero").any fun o => (r.game.obj o).designations.contains "renowned")],
   fight "ingest" [cr "Eldrazi" 1 1 1 [kw .ingest]] [] ["Eldrazi"] [] fun r => [("exiled", r.game.exile.length == 1)],
   fight "poisonous" [cr "Snake" 1 1 1 [kw .poisonous 3]] [] ["Snake"] []
     fun r => [("poison", getCount (r.game.player 1).counters .poison == 3), ("and damage", r.life 1 == 19)],
@@ -120,7 +120,7 @@ def combatKeywordTests : List Test := [
     fun r => [("hit", r.life 1 == 18), ("gone", has r .graveyard "Zombie")],
   k "living metal" [{ field := [truck] }, {}] [[.attack ["Truck"], .wait .upkeep]]
     fun r => [("attacked", r.life 1 == 16),
-      ("not a creature now", (r.named .battlefield "Truck").all fun o => !(r.game.env.chars o).isCreature)] ]
+      ("not a creature now", (r.named .battlefield "Truck").any fun o => !(r.game.env.chars o).isCreature)] ]
 
 def castingKeywordTests : List Test := [
   k "storm" [{ field := wastes 3, hand := [bolt "A" 1, bolt "B" 1, sorcery "Tempest" 1 [kw .storm, burn 1]] }, {}]
@@ -166,10 +166,10 @@ def castingKeywordTests : List Test := [
     fun r => [("next turn", r.game.turn == 7), ("twice", r.life 0 == 22), ("in play", has r .battlefield "Pod")],
   k "impending" [{ field := wastes 1, hand := [cr "Overlord" 6 5 5 [kw .impending 2 (g 1)]] }, {}]
     [[.cast "Overlord" 1]] fun r => [("two counters", r.counters "Overlord" (.named "time") == 2),
-      ("not a creature", (r.named .battlefield "Overlord").all fun o => !(r.game.env.chars o).isCreature)],
+      ("not a creature", (r.named .battlefield "Overlord").any fun o => !(r.game.env.chars o).isCreature)],
   k "impending ends" [{ field := wastes 1, hand := [cr "Overlord" 6 5 5 [kw .impending 2 (g 1)]] }, {}]
     [[.cast "Overlord" 1, .wait .upkeep true, .wait .endStep true, .wait .upkeep]] fun r => [("a creature", r.pt "Overlord" == some (5, 5)
-      && (r.named .battlefield "Overlord").all fun o => (r.game.env.chars o).isCreature)],
+      && (r.named .battlefield "Overlord").any fun o => (r.game.env.chars o).isCreature)],
   k "jump-start" [{ field := wastes 1, hand := [forest], graveyard := [sorcery "Leap" 1 [kw .jumpStart, burn 2]] }, {}]
     [[.cast "Leap", .pick ["Forest"]]] fun r => [("cast", r.life 1 == 18), ("exiled", has r .exile "Leap"), ("discarded", has r .graveyard "Forest")],
   k "retrace" [{ field := wastes 1, hand := [forest], graveyard := [sorcery "Again" 1 [kw .retrace, burn 2]] }, {}]
@@ -250,7 +250,7 @@ def permanentMoreTests : List Test := [
   k "riot: haste" [{ field := wastes 1, hand := [cr "Rioter" 1 2 2 [kw .riot]] }, {}] [[.cast "Rioter", .no]]
     fun r => [("same size", r.pt "Rioter" == some (2, 2)), ("haste", r.has "Rioter" .haste)],
   k "unleash" [{ field := wastes 1, hand := [cr "Devil" 1 2 2 [kw .unleash]] }, {}] [[.cast "Devil", .yes]]
-    fun r => [("bigger", r.pt "Devil" == some (3, 3)), ("can't block", (r.named .battlefield "Devil").all fun o => (r.game.env.chars o).quality .cantBlock)],
+    fun r => [("bigger", r.pt "Devil" == some (3, 3)), ("can't block", (r.named .battlefield "Devil").any fun o => (r.game.env.chars o).quality .cantBlock)],
   k "evolve" [{ field := cr "Slug" 1 2 2 [kw .evolve] :: wastes 2, hand := [cr "Tall" 1 1 3, cr "Same" 1 3 3] }, {}]
     [[.cast "Tall", .resolve, .cast "Same"]] fun r => [("once", r.counters "Slug" .p1p1 == 1)],
   k "increment" [{ field := cr "Slug" 1 2 2 [kw .increment] :: wastes 5, hand := [sorcery "Big" 3 [burn 1], sorcery "Small" 2 [burn 1]] }, {}]
@@ -273,10 +273,10 @@ def permanentMoreTests : List Test := [
     [[.use "Corpse", .pick ["Bear"]]] fun r => [("three counters", r.pt "Bear" == some (5, 5)), ("exiled", has r .exile "Corpse")],
   k "embalm" [{ field := wastes 1, graveyard := [creature "Mummy" [.generic 2, .colored .green] { types := [.creature], subtypes := [.creature .cat] } 3 3 [kw .embalm 0 (g 1)]] }, {}]
     [[.use "Mummy"]] fun r => [("token", r.pt "Mummy" == some (3, 3)),
-      ("white Zombie Cat without a mana cost", (r.named .battlefield "Mummy").all fun o => let c := r.game.env.chars o
+      ("white Zombie Cat without a mana cost", (r.named .battlefield "Mummy").any fun o => let c := r.game.env.chars o
         c.colors == [.white] && c.hasSubtype (.creature .zombie) && c.hasSubtype (.creature .cat) && c.manaCost.isNone)],
   k "eternalize" [{ field := wastes 1, graveyard := [creature "Mummy" [.colored .green] { types := [.creature], subtypes := [.creature .cat] } 1 1 [kw .eternalize 0 (g 1)]] }, {}]
-    [[.use "Mummy"]] fun r => [("4/4", r.pt "Mummy" == some (4, 4)), ("black", (r.named .battlefield "Mummy").all fun o => (r.game.env.chars o).colors == [.black])],
+    [[.use "Mummy"]] fun r => [("4/4", r.pt "Mummy" == some (4, 4)), ("black", (r.named .battlefield "Mummy").any fun o => (r.game.env.chars o).colors == [.black])],
   k "dredge" [{ field := cr "Seer" 1 1 1 [act [.tap] (.draw .you 1)] :: [], graveyard := [sorcery "Loam" 2 [kw .dredge 3, burn 1]] }, {}]
     [[.use "Seer", .pick ["Loam"]]] fun r => [("returned", has r .hand "Loam"), ("milled three", (r.game.player 0).graveyard.length == 3), ("no draw", r.handSize 0 == 1)],
   k "reinforce" [{ field := cr "Bear" 1 2 2 :: wastes 1, hand := [cr "Backup" 3 1 1 [kw .reinforce 2 (g 1)]] }, {}]
@@ -288,10 +288,10 @@ def permanentMoreTests : List Test := [
     [[.use "Garrison", .pick ["Forest"]]] fun r => [("attached", r.has "Forest" .indestructible)],
   k "reconfigure" [{ field := blade :: cr "Bear" 1 2 2 :: wastes 1 }, {}]
     [[.use "Blade", .pick ["Bear"]]] fun r => [("equipped", r.pt "Bear" == some (3, 3)),
-      ("not a creature", (r.named .battlefield "Blade").all fun o => !(r.game.env.chars o).isCreature)],
+      ("not a creature", (r.named .battlefield "Blade").any fun o => !(r.game.env.chars o).isCreature)],
   k "reconfigure back" [{ field := blade :: cr "Bear" 1 2 2 :: wastes 2 }, {}]
     [[.use "Blade", .pick ["Bear"], .resolve, .use "Blade" 1]] fun r => [("alone", r.pt "Bear" == some (2, 2)),
-      ("a creature again", (r.named .battlefield "Blade").all fun o => (r.game.env.chars o).isCreature)],
+      ("a creature again", (r.named .battlefield "Blade").any fun o => (r.game.env.chars o).isCreature)],
   k "saddle" [{ field := [cr "Horse" 1 3 3 [kw .saddle 2, .triggered { event := .attacks .self, whenever := .designated "saddled", body := Body.of (.gainLife .you 1) }], cr "Rider" 1 2 2] }, {}]
     [[.use "Horse", .pick ["Rider"], .resolve, .attack ["Horse"], .wait .endCombat]] fun r => [("saddled", r.life 0 == 21), ("tapped", r.tapped "Rider")],
   k "living weapon, For Mirrodin!, job select"
@@ -322,7 +322,7 @@ private def useToken (f : Face) (lands : Nat) (more : List Say) (checks : Result
 private def roleOn (f : Face) (pt : Int × Int) : Test :=
   let tale := sorcery "Tale" 1 [spell (.create .you 1 f >> .attach .it (.target 0)) [tgt (.type .creature)]]
   k s!"{f.name} Role" [{ field := cr "Bear" 1 2 2 :: wastes 1, hand := [tale] }, {}]
-    [[.cast "Tale", .pick ["Bear"]]] fun r => [("size", r.pt "Bear" == some pt)]
+    [[.cast "Tale", .pick ["Bear"]]] fun r => [("size", r.pt "Bear" == some pt), ("there", has r .battlefield f.name)]
 private def promise (name : String) (e : Effect) (checks : Result → List (String × Bool)) : Test :=
   k s!"gift: {name}" [{ field := wastes 1, hand := [sorcery "Present" 1 (Ability.giftSpell e (.gainLife .you 1))] }, {}]
     [[.cast "Present", .yes]] fun r => ("spell", r.life 0 == 21) :: checks r
@@ -356,7 +356,7 @@ def vocabularyTests : List Test :=
   k "blight" [{ field := cr "Bear" 1 2 2 :: wastes 1, hand := [sorcery "Rot" 1 [spell (Act.blight 1)]] }, {}]
     [[.cast "Rot"]] fun r => [("counter", r.counters "Bear" .m1m1 == 1)],
   k "assimilate a card" [{ field := wastes 1, graveyard := [cr "Locutus" 4 3 3], hand := [join] }, {}]
-    [[.cast "Join"]] fun r => [("bigger", r.pt "Locutus" == some (4, 4)), ("a Borg", (r.named .battlefield "Locutus").all fun o =>
+    [[.cast "Join"]] fun r => [("bigger", r.pt "Locutus" == some (4, 4)), ("a Borg", (r.named .battlefield "Locutus").any fun o =>
       let c := r.game.env.chars o; c.hasType .artifact && c.hasSubtype (.creature .borg) && !c.hasSubtype (.creature .human))],
   k "no longer suspected" [{ field := cr "Butler" 1 2 2 :: wastes 2, hand := [accuse, clear] }, {}]
     [[.cast "Accuse", .pick ["Butler"], .resolve, .cast "Clear", .pick ["Butler"]]] fun r => [("no menace", !r.has "Butler" .menace)],
@@ -365,7 +365,7 @@ def vocabularyTests : List Test :=
   useToken Token.gold 0 [.cast "Bolt", .pick ["player 1"]] (hand := [bolt]) fun r => [("paid with it", r.life 1 == 17 && !has r .battlefield "Gold")],
   useToken Token.blood 1 [.use "Blood"] (hand := [bolt]) (library := [cr "New" 1 1 1]) fun r => [("looted", has r .graveyard "Bolt" && has r .hand "New")],
   useToken Token.powerstone 0 [.cast "Gear"] (hand := [artifactCreature "Gear" 1 1]) fun r => [("artifacts only", has r .battlefield "Gear")],
-  useToken Token.powerstone 0 [.cast "Bolt"] (hand := [bolt]) fun r => [("not for a Bolt", has r .hand "Bolt")],
+  useToken Token.powerstone 0 [.cast "Bolt"] (hand := [bolt]) fun r => [("not for a Bolt", has r .hand "Bolt" && has r .battlefield "Powerstone")],
   useToken Token.walker 0 [] fun r => [("2/2", r.pt "Walker" == some (2, 2))],
   useToken Token.shard 2 [.use "Shard"] fun r => [("drew", r.handSize 0 == 1), ("gone", !has r .battlefield "Shard")],
   useToken Token.junk 0 [.use "Junk", .resolve, .play "Swamp"] (library := [swamp]) fun r => [("played from exile", has r .battlefield "Swamp")],

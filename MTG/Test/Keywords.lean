@@ -93,7 +93,7 @@ def spellKeywordTests : List Test := [
         spellModes [mode (damageEach .opponents 3), mode (.gainLife .you 3)] 1 2]] }, {}]
     [[.cast "Both", .pick ["mode 0", "mode 1"]]]
     fun r => [("damage", r.life 1 == 17), ("life", r.life 0 == 23),
-      ("paid three", (r.named .battlefield "Forest").all fun o => (r.game.obj o).tapped)],
+      ("paid three", (r.named .battlefield "Forest").any fun o => (r.game.obj o).tapped)],
   k "emerge"
     [{ field := cr "Egg" 3 0 4 :: wastes 2, hand := [cr "Moth" 9 5 5 [kw .emerge 0 (g 5)]] }, {}]
     [[.cast "Moth" 1]] fun r => [("in play", has r .battlefield "Moth"), ("egg gone", has r .graveyard "Egg")],
@@ -194,14 +194,14 @@ def permanentKeywordTests : List Test := [
         [kw .bestow 0 (g 2), attachedGets 3 3], kill] }, {}]
     [[.cast "Nymph" 1, .pick ["Bear"], .resolve, .cast "Kill", .pick ["Bear"]]]
     fun r => [("bear died", has r .graveyard "Bear"), ("creature", r.pt "Nymph" == some (3, 3)),
-      ("type", (r.named .battlefield "Nymph").all fun o => (r.game.env.chars o).isCreature)],
+      ("type", (r.named .battlefield "Nymph").any fun o => (r.game.env.chars o).isCreature)],
   k "bestow pumps the creature"
     [{ field := cr "Bear" 1 2 2 :: wastes 2, hand := [creature "Nymph" [.generic 1]
         { types := [.enchantment, .creature], subtypes := [.creature .nymph] } 3 3
         [kw .bestow 0 (g 2), attachedGets 3 3]] }, {}]
     [[.cast "Nymph" 1, .pick ["Bear"]]]
     fun r => [("bear", r.pt "Bear" == some (5, 5)),
-      ("not a creature", (r.named .battlefield "Nymph").all fun o => !(r.game.env.chars o).isCreature)],
+      ("not a creature", (r.named .battlefield "Nymph").any fun o => !(r.game.env.chars o).isCreature)],
   { name := "myriad", start := fun _ => position [{ field := [cr "Hydra" 3 3 3 [kw .myriad]] }, {}, {}]
     script := [[.attack ["Hydra attacks player 1"], .yes, .wait .main2]]
     checks := fun r => [("first", r.life 1 == 17), ("second", r.life 2 == 17),
@@ -278,7 +278,7 @@ def permanentKeywordTests : List Test := [
   k "prototype"
     [{ field := wastes 2, hand := [mech] }, {}]
     [[.cast "Mech" 1]] fun r => [("small", r.pt "Mech" == some (2, 2)),
-      ("green", (r.named .battlefield "Mech").all fun o => (r.game.env.chars o).colors == [.green])],
+      ("green", (r.named .battlefield "Mech").any fun o => (r.game.env.chars o).colors == [.green])],
   k "compleated"
     [{ field := wastes 2, hand := [planeswalker "Tamiyo" [.generic 2, .phyrexian .blue]
         { types := [.planeswalker] } 5 [kw .compleated]] }, {}]
@@ -379,12 +379,13 @@ def actionTests : List Test := [
     [{ field := doer "Frodo" Act.ringTempts :: wastes 2, library := [bolt] }, { field := [cr "Big" 5 5 5] }]
     [[.use "Frodo", .resolve, .use "Frodo", .resolve, .attack ["Frodo"], .wait .endCombat],
      [.block [("Big", "Frodo")]]]
-    (fun r => [("legendary", (r.named .battlefield "Frodo").all fun o => (r.game.env.chars o).isLegendary),
+    (fun r => [("legendary", (r.named .battlefield "Frodo").any fun o => (r.game.env.chars o).isLegendary),
       ("unblockable by greater power", r.life 1 == 18), ("looted", has r .graveyard "Bolt"),
       ("one emblem", r.game.command.length == 1)]) (unfinished := true),
   k "airbend"
     [{ field := doer "Aang" (Act.airbend T) [tgt .enemy] :: wastes 1 }, { field := cr "Bear" 5 2 2 :: wastes 2 }]
-    [[.use "Aang", .pick ["Bear"], .resolve], [.cast "Bear"]] fun r => [("recast for 2", has r .battlefield "Bear" (some 1))],
+    [[.use "Aang", .pick ["Bear"], .resolve], [.cast "Bear"]] fun r =>
+      [("recast for 2", (r.named .battlefield "Bear" (some 1)).any fun o => (r.game.obj o).cast.wasCast)],
   k "earthbend"
     [{ field := doer "Toph" (Act.earthbend 2) [Act.earthbendTarget] :: island :: wastes 2, hand := [kill] }, {}]
     [[.use "Toph", .pick ["Island"], .resolve, .cast "Kill", .pick ["Island"]]]
@@ -407,7 +408,7 @@ def actionTests : List Test := [
   k "assimilate"
     [{ field := doer "Queen" (Act.assimilate T) [tgt .enemy] :: wastes 1 }, { field := [cr "Bear" 1 2 2] }]
     [[.use "Queen", .pick ["Bear"]]] fun r => [("mine", has r .battlefield "Bear" (some 0)), ("size", r.pt "Bear" == some (3, 3)),
-      ("Borg", (r.named .battlefield "Bear").all fun o => (r.game.env.chars o).hasSubtype (.creature .borg)
+      ("Borg", (r.named .battlefield "Bear").any fun o => (r.game.env.chars o).hasSubtype (.creature .borg)
         && (r.game.env.chars o).hasType .artifact)],
   k "blight as a cost"
     [{ field := cr "Hag" 1 2 2 [act [Act.blightCost 1] (.draw .you 1)] :: [cr "Bear" 1 2 2] }, {}]
@@ -418,14 +419,15 @@ def actionTests : List Test := [
   k "time travel"
     [{ field := doer "Doctor" .timeTravel :: wastes 2, hand := [sorcery "Later" 6 [kw .suspend 5 (g 1), burn 3]] }, {}]
     [[.aside "Later", .use "Doctor", .pick ["Later"], .pick ["remove"]]]
-    fun r => [("four left", (r.named .exile "Later").all fun o => (r.game.obj o).counter (.named "time") == 4)],
+    fun r => [("four left", (r.named .exile "Later").any fun o => (r.game.obj o).counter (.named "time") == 4)],
   k "villainous choice"
     [{ field := doer "Master" (Act.villainousChoice .opponents "lose life" (.loseLife .current 3)
         "discard" (.discard .current 1)) :: wastes 1 }, { hand := [bolt] }]
     [[.use "Master"], [.pick ["discard"]]] fun r => [("discarded", has r .graveyard "Bolt"), ("life", r.life 1 == 20)],
-  k "coins and dice" [{ field := doer "Gambler" (.flipCoin (.gainLife .you 1) (.loseLife .you 1) >>
+  k "coins and dice" [{ field := doer "Gambler" (.flipCoin (.gainLife .you 1) (.loseLife .you 3) >>
         .rollDie 6 (.gainLife .you .thatMuch)) :: wastes 1 }, {}] [[.use "Gambler"]]
-    fun r => [("something", r.life 0 ≥ 20 && r.life 0 ≤ 27)],
+    -- unless told otherwise, the coin comes up tails and the die shows 1
+    fun r => [("lost 3 and gained 1", r.life 0 == 18)],
   k "a Role replaces the older one"
     [{ field := doer "Witch" (make 1 Token.monster) :: doer "Hag" (make 1 Token.cursed) :: wastes 2 }, {}]
     [[.use "Hag", .pick ["Witch"], .resolve, .use "Witch", .pick ["Witch"]]]

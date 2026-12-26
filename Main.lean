@@ -1,5 +1,5 @@
 import MTG.Cards.FDN
-import MTG.Agent
+import MTG.Test.Fuzz
 
 /-! # Command line: list the cards, or watch a game between two random players -/
 
@@ -24,11 +24,71 @@ def cardLine (n : Nat) (c : Card) : String :=
     opt f.power, opt f.toughness, opt f.loyalty, ",".intercalate kinds, toString f.abilities.length,
     ",".intercalate ((Color.all.filter f.colors.contains).map (last ∘ reprStr))]
 
+/-! ## Watching a random game -/
+
+/-- What an answer looks like to a spectator, if it's worth telling. -/
+def tell (g : Game) (q : Query) (answer : List Nat) : Option String :=
+  match q with
+  | .choose who why opts _ _ =>
+    let names := answer.map fun i => (opts[i]?.map (Choice.describe g)).getD "?"
+    let what := ", ".intercalate names
+    if names.isEmpty then none else
+    match why with
+    | .priority => if what == "pass" then none else some s!"player {who}: {what}"
+    | .attackers | .blockers => some s!"player {who}: {what}"
+    | .target s _ => some s!"player {who}: {nameOf g s} targets {what}"
+    | .modes s => some s!"player {who}: {nameOf g s}, {what}"
+    | _ => none
+  | _ => none
+
+/-- A random player who also writes down what happens. -/
+def spectated : Prog.Agent Game (Rng × List String) := fun g q (r, log) =>
+  let (l, r) := randomCore g q r
+  (q.answer l, r, match tell g q l with | some s => s :: log | none => log)
+
+def board (g : Game) : String :=
+  let e := g.env
+  let perm (o : ObjId) := let c := e.chars o
+    s!"{c.name}{match c.power, c.toughness with | some p, some t => s!" {p}/{t}" | _, _ => ""}"
+  "\n".intercalate <| (List.range g.numPlayers).map fun p =>
+    let mine := (e.visible .battlefield).filter (e.controller · == p)
+    let lands := (mine.filter fun o => (e.chars o).isLand).length
+    let rest := ((mine.filter fun o => !(e.chars o).isLand).map perm)
+    s!"  player {p}: {(g.player p).life} life, {(g.player p).hand.length} cards in hand, {lands} lands; {
+      ", ".intercalate rest}"
+
+def watch (seed : Nat) : IO UInt32 := do
+  let mut r : Rng := { state := lcg (seed * 7919 + 13) }
+  let (a, r₁) := MTG.Test.randomDeck r
+  let (b, r₂) := MTG.Test.randomDeck r₁
+  r := r₂
+  let mut g := Game.start [(a, []), (b, [])]
+  let mut turn := 0
+  for _ in List.range 6000 do
+    if g.stage == .over then break
+    let (res, r', log) := g.tick.run spectated (r, [])
+    r := r'
+    match res with
+    | .error e => IO.println s!"stopped: {reprStr e}"; return 1
+    | .ok g' =>
+      if g'.turn != turn then
+        turn := g'.turn
+        IO.println s!"\nTurn {turn}, player {g'.active}\n{board g'}"
+      for l in log.reverse do IO.println s!"    {l}"
+      g := g'
+  IO.println s!"\n{match g.outcome with
+    | some (.winner p) => s!"Player {p} wins."
+    | some .draw => "The game is a draw."
+    | none => "Unfinished."}"
+  return 0
+
 def main (args : List String) : IO UInt32 := do
   match args with
   | ["cards"] =>
     for (n, c) in FDN do IO.println (cardLine n c)
     return 0
+  | ["watch"] => watch 1
+  | ["watch", seed] => watch (seed.toNat?.getD 1)
   | _ =>
-    IO.println "usage: mtg cards"
+    IO.println "usage: mtg cards         list the Foundations cards\n       mtg watch [SEED]  watch two random players"
     return 1

@@ -132,6 +132,8 @@ structure Chars where
   /-- has every creature type (702.73) -/
   everyCreatureType : Bool := false
   abilities : List AbilityInst := []
+  /-- it lost all abilities, those that come with its subtypes included -/
+  lostAbilities : Bool := false
   power : Option Int := none
   toughness : Option Int := none
   basePower : Option Int := none

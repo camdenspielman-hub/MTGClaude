@@ -90,7 +90,7 @@ def Mod.apply (e : Env) (src : ObjId) (tag : Nat) (o : ObjId) (c : Chars) : Mod 
   | .addAbility a =>
     let key : AbilityKey := { obj := o, granter := src + 1, index := tag }
     { c with abilities := c.abilities ++ [{ ability := a, key, granter := some src }] }
-  | .loseAllAbilities => { c with abilities := [] }
+  | .loseAllAbilities => { c with abilities := [], lostAbilities := true }
   | .loseKeyword k => { c with abilities := c.abilities.filter fun a => match a.ability with
       | .keyword k' => k'.kind != k
       | _ => true }
@@ -154,6 +154,8 @@ def Chars.allAbilities (c : Chars) (o : ObjId) : List AbilityInst :=
     | .keyword k => a :: k.expand.zipIdx.map fun (b, j) =>
         { a with ability := b, key.index := 1000 + a.key.index * 20 + j }
     | _ => [a]
+  -- those abilities come from layer 4, so an effect in layer 6 takes them away too
+  if c.lostAbilities then expanded else
   let defeated : List AbilityInst := if !c.hasSubtype (.battle .siege) then [] else
     [{ ability := siegeAbility, key := { obj := o, index := 600 } }]
   let intrinsic := if !c.isLand then [] else c.subtypes.zipIdx.filterMap fun

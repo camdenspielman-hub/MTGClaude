@@ -59,8 +59,8 @@ def ruleTests : List Test := [
   t "summoning sickness and haste" [{ field := rainbow, hand := [c "Bear Cub", c "Brazen Scourge"] }, {}]
     [[.cast "Bear Cub", .resolve, .cast "Brazen Scourge", .resolve, .attack ["Bear Cub", "Brazen Scourge"], .wait .endCombat]]
     fun r => [("only haste", r.life 1 == 17)],
-  t "defender can't attack" [{ field := [c "Gleaming Barrier"] }, {}] [[.wait .endCombat]]
-    fun r => [("life", r.life 1 == 20)],
+  { t "defender can't attack" [{ field := [c "Gleaming Barrier"] }, {}] [[.attack ["Gleaming Barrier"]]]
+      fun r => [("untapped", !r.tapped "Gleaming Barrier")] with unfinished := true },
   t "must attack" [{ field := [c "Juggernaut"] }, {}] [[.wait .endCombat]]
     fun r => [("life", r.life 1 == 15)],
   t "a planeswalker can be attacked" [{ field := [c "Serra Angel"] }, { field := [] }]
@@ -100,7 +100,12 @@ def ruleTests : List Test := [
       ("no flying", !r.has "Legitimate Businessperson" .flying)],
   t "Imprisoned in the Moon makes a land" [{ field := rainbow, hand := [c "Imprisoned in the Moon"] }, { field := [c "Koma, World-Eater"] }]
     [[.cast "Imprisoned in the Moon", .pick ["Koma, World-Eater"], .yes]]
-    fun r => [("countered or land", (r.pt "Koma, World-Eater").isSome || r.count .graveyard "Imprisoned in the Moon" ≤ 1)],
+    fun r => [("a land", (r.named .battlefield "Koma, World-Eater").any fun o =>
+      let c := r.game.env.chars o; c.types == [.land] && c.power.isNone && c.colors.isEmpty)],
+  t "Imprisoned in the Moon on a Forest" [{ field := rainbow, hand := [c "Imprisoned in the Moon"] }, { field := [c "Forest"] }]
+    [[.cast "Imprisoned in the Moon", .pick ["Forest"]]]
+    fun r => [("still a Forest that makes only colorless mana", (r.named .battlefield "Forest" (some 1)).any fun o =>
+      (r.game.env.chars o).hasSubtype (.land .forest) && (r.game.env.abilities o).length == 1)],
   t "characteristic-defining power" [{ field := [c "Crusader of Odric", c "Bear Cub", c "Swab Goblin"] }, {}]
     [[.wait .main1]] fun r => [("3/3", r.pt "Crusader of Odric" == some (3, 3))],
   t "changeling has every creature type" [{ field := [c "Taurean Mauler", c "Arahbo, the First Fang"] }, {}]

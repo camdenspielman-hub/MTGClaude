@@ -72,7 +72,7 @@ info	see 107.3	118.4
 impl	a spell that costs {0} is still cast	118.5a
 gap	reductions by colored, Phyrexian or snow mana	118.7b 118.7f 118.7g
 gap	being told to cast something "if able" with a mandatory additional or alternative cost	118.8c 118.9b
-impl	the mana cost and what is paid are kept apart; a `Permission` has one alternative cost	118.8d 118.9a 118.9c 118.9d
+impl	the mana cost and what is paid are kept apart; a `Permission` has one alternative cost	118.8d 118.9c
 impl	`payAll` pays each cost once and records what really happened	118.10 118.11
 gap	searching as part of a choice to pay	118.12b
 partial	hybrid and Phyrexian symbols are settled while paying, not when the spell is announced	118.13 118.13a
