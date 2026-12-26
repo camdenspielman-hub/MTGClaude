@@ -117,7 +117,7 @@ def Env.modeFeasible (e : Env) (src about : ObjId) (m : Mode) : Bool :=
       (spec.filter.map (·.asksAbout fun | .attachedTo (.target _) => true | _ => false)).getD false
 
 /-- Choose modes (601.2b, 700.2).  `none` if not enough modes can be chosen. -/
-@[cr "601.2b" "603.3c" "700.2" "700.2a" "700.2b" "700.2d"]
+@[cr "601.2b" "603.3c" "700.2" "700.2a" "700.2b" "700.2d" "702.42a" "702.42b"]
 def chooseModes (src about : ObjId) (key : AbilityKey) (b : Body) (c : Ctx) : M (Option (List Nat)) := do
   let e := (← get).env.withCtx c
   if !b.modal then
@@ -127,8 +127,10 @@ def chooseModes (src about : ObjId) (key : AbilityKey) (b : Body) (c : Ctx) : M 
   let ok := (List.range b.modes.length).filter fun i =>
     (b.modes[i]?.map (e.modeFeasible src about)).getD false
       && !(b.unchosenOnly && used.contains (key, i))
-  let lo := e.nat b.lo
-  let hi := e.nat b.hi
+  -- entwine: all of them (702.42a)
+  let entwined := c.cast.tags.contains "entwined"
+  let lo := if entwined then b.modes.length else e.nat b.lo
+  let hi := if entwined then b.modes.length else e.nat b.hi
   if ok.isEmpty || (!b.mayRepeat && ok.length < lo) then return none
   let picked ← if b.mayRepeat then do
       let mut l : List Nat := []
@@ -365,13 +367,18 @@ def spendMana (who : PlayerId) (cost : ManaCost) (pu : Purpose) (anyType : Bool)
 /-! ## Paying other costs -/
 
 /-- Choose between alternatives such as "sacrifice a creature or pay {3}{B}" (601.2b). -/
-@[cr "601.2b" "118.8"]
-def settleCost (who : PlayerId) : Cost → M (List Cost)
+@[cr "601.2b" "118.8" "702.24a"]
+def settleCost (who : PlayerId) (c : Ctx) : Cost → M (List Cost)
   | .either a b => do
     let first ← choose who .whichCost [(.mode 0, true), (.mode 1, false)] 1 1
-    if first.headD true then settleCost who a else settleCost who b
-  | .both a b => return (← settleCost who a) ++ (← settleCost who b)
-  | c => return [c]
+    if first.headD true then settleCost who c a else settleCost who c b
+  | .both a b => return (← settleCost who c a) ++ (← settleCost who c b)
+  -- choices are made separately each time
+  | .repeated n a => do
+    let mut all : List Cost := []
+    for _ in List.range (((← get).env.withCtx c).nat n) do all := all ++ (← settleCost who c a)
+    return all
+  | x => return [x]
 
 /-- Pay one cost other than mana.  Returns the objects used. -/
 @[cr "118.1" "118.3" "118.3b" "119.4" "107.5" "107.6" "601.2h" "602.2b" "606.4" "606.6" "701.21a"
@@ -503,7 +510,7 @@ def payOther (who : PlayerId) (c : Ctx) (cost : Cost) : M (List ObjId) := do
       { ob with designations := (s!"exerted by {who}" :: ob.designations).eraseDups }
     return [me]
   | .waterbend _ => return []
-  | .sacrificeToReduce .. => illegal "only when casting"
+  | .sacrificeToReduce .. | .tapToReduce _ | .repeated .. => illegal "only when casting"
   | .either .. | .both .. => illegal "unsettled cost"
 
 /-- Pay by tapping creatures (convoke), tapping artifacts (improvise) or exiling cards from the
@@ -578,7 +585,7 @@ def ManaCost.reduceBy (m : ManaCost) (by_ : ManaCost) : ManaCost :=
 def payAll (act : ManaActivator) (who : PlayerId) (c : Ctx) (costs : List Cost) (pu : Purpose)
     (more less : Nat := 0) (anyType : Bool := false) (lessBy : ManaCost := []) : M Payment := do
   let mut plain : List Cost := []
-  for x in costs do plain := plain ++ (← settleCost who x)
+  for x in costs do plain := plain ++ (← settleCost who c x)
   let mut printed : ManaCost := plain.flatMap fun | .mana m => m | _ => []
   for x in plain do
     if let .waterbend n := x then
@@ -851,7 +858,15 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
   let mut less := less
   let mut lessBy : ManaCost := []
   let mut victims : List ObjId := []
+  let mut helpers : List ObjId := []
   for x in costs do
+    if let .tapToReduce f := x then
+      let ec := e.withCtx (ctx info)
+      let opts := (e.visible .battlefield).filter fun o =>
+        e.controller o == who && !(e.g.obj o).tapped && ec.sat f o
+      for o in ← choose who (.costObjects s "tap") (opts.map fun o => (.object o, o)) 0 1 do
+        helpers := helpers ++ [o]
+        less := less + ((e.readStat .power o).getD 0).toNat
     if let .sacrificeToReduce f byCost := x then
       let ec := e.withCtx (ctx info)
       let opts := (e.visible .battlefield).filter fun o =>
@@ -860,8 +875,11 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
         | illegal "nothing to sacrifice"
       victims := victims ++ [o]
       if byCost then lessBy := lessBy ++ ((e.chars o).manaCost).getD [] else less := less + e.manaValue o
-  costs := costs.filter fun x => !(x matches .sacrificeToReduce ..)
+  costs := costs.filter fun x => !(x matches .sacrificeToReduce .. | .tapToReduce _)
   let paid ← payAll act who (ctx info) costs (.cast s) (more + tax) less (e.anyManaFor who q s) lessBy
+  let now ← get
+  require (helpers.all fun o => !(now.obj o).tapped) "it's already tapped"
+  let _ ← tapObjs helpers
   let gone ← sacrificeObjs who victims
   require (gone.length == victims.length) "it's no longer there"
   info := { info with

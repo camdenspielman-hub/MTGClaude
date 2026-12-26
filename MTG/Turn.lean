@@ -21,13 +21,6 @@ def Game.hasUnfinishedTrigger (g : Game) (o : ObjId) : Bool :=
       | some t => t.triggered && t.ctx.source == o
       | none => false
 
-/-- The number of the last chapter of a Saga. -/
-@[cr "715.2c" "715.2d"]
-def Chars.finalChapter (c : Chars) : Nat :=
-  c.abilities.foldl (init := 0) fun n a => match a.ability with
-    | .triggered { event := .chapter ns, .. } => ns.foldl max n
-    | _ => n
-
 def groupBy {α β} [BEq β] (key : α → β) (l : List α) : List (List α) :=
   ((l.map key).eraseDups).map fun k => l.filter fun a => key a == k
 

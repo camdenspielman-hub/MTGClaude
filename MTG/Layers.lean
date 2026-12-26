@@ -34,8 +34,8 @@ def Layer.order : List Layer :=
 @[cr "613.1" "613.3"]
 def Mod.layer (cda : Bool) : Mod → Layer
   | .control _ => .control
-  | .name _ => .text
-  | .addTypes _ | .setTypes _ | .addSupertypes _ | .removeSupertypes _ | .addSubtypes _
+  | .name _ | .noManaCost => .text
+  | .addTypes _ | .setTypes _ | .removeTypes _ | .addSupertypes _ | .removeSupertypes _ | .addSubtypes _
   | .setSubtypes _ | .allCreatureTypes | .addChosenType | .setLandType _ => .types
   | .setColors _ | .addColors _ => .colors
   | .addAbility _ | .loseAllAbilities | .loseKeyword _ | .flashbackForManaCost => .abilities
@@ -74,6 +74,8 @@ def Mod.apply (e : Env) (src : ObjId) (tag : Nat) (o : ObjId) (c : Chars) : Mod 
   | .name s => { c with name := s }
   | .addTypes ts => { c with types := c.types ++ ts.filter (!c.types.contains ·) }
   | .setTypes ts => dropMisfits { c with types := ts }
+  | .removeTypes ts => dropMisfits { c with types := c.types.filter (!ts.contains ·) }
+  | .noManaCost => { c with manaCost := none }
   | .addSupertypes ts => { c with supertypes := c.supertypes ++ ts.filter (!c.supertypes.contains ·) }
   | .removeSupertypes ts => { c with supertypes := c.supertypes.filter (!ts.contains ·) }
   | .addSubtypes ts => { c with subtypes := c.subtypes ++ ts.filter (!c.subtypes.contains ·) }
@@ -123,7 +125,9 @@ def Face.except (f : Face) (ms : List Mod) : Face :=
       { f with line.supertypes := f.line.supertypes.filter (!ts.contains ·) }
     | .addSubtypes ts =>
       { f with line.subtypes := f.line.subtypes ++ ts.filter (!f.line.subtypes.contains ·) }
-    | .setColors cs => { f with colorIndicator := cs, manaCost := none }
+    | .removeTypes ts => { f with line.types := f.line.types.filter (!ts.contains ·) }
+    | .noManaCost => { f with manaCost := none }
+    | .setColors cs => { f with colorsAre := some cs }
     | .addAbility a => { f with abilities := f.abilities ++ [a] }
     | .loseAllAbilities => { f with abilities := [] }
     | .setPT p t =>
@@ -364,7 +368,7 @@ def applyCounters (g : Game) (ly : Layer) (v : View) : View :=
       { map := v.map.insert o c' }
 
 /-- One pass through all layers. -/
-@[cr "613.1" "613.5"]
+@[cr "613.1" "613.5" "208.3" "208.3a"]
 def runLayers (g : Game) (start : View) (base : View) : View :=
   let last := Layer.order.foldl (init := ({ v := start, started := [] } : LayerState)) fun s ly =>
     -- power and toughness are reset to their base values as layer 7 begins; see `Game.view`
@@ -377,7 +381,12 @@ def runLayers (g : Game) (start : View) (base : View) : View :=
     let s := { s with v := applyCounters g ly s.v }
     let total := 1 + g.lasting.length + 4 * g.objs.size
     runLayer g ly total [] s
-  last.v
+  -- a noncreature permanent has no power or toughness (208.3)
+  g.battlefield.foldl (init := last.v) fun v o => match v.map[o]? with
+    | some c => if c.isCreature || c.power.isNone && c.toughness.isNone then v else
+        { map := v.map.insert o { c with power := none, toughness := none
+                                         basePower := none, baseToughness := none } }
+    | none => v
 
 namespace Game
 

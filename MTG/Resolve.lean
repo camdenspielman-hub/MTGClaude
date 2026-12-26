@@ -714,6 +714,10 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     if let some t := (e.acting to).head? then
       for a in e.acting what do attach a (.object t)
     return c
+  | .unattach s => do
+    for o in ((← get).env.withCtx c).acting s do
+      modify fun g => g.modifyObj o fun ob => { ob with attachedTo := none }
+    return c
   | .regenerate s => do
     let os := ((← get).env.withCtx c).acting s
     for o in os do modify fun g => g.modifyObj o fun ob =>
@@ -1109,6 +1113,15 @@ def followBody (o about : ObjId) (b : Body) (c : Ctx) : M Bool := do
         c ← exec { c with targets := mc.targets, division := mc.division } m.effect
   return true
 
+/-- What happens at the beginning of the next end step to a permanent that was cast one of these ways. -/
+@[cr "702.109a" "702.152a" "702.185a" "702.185b"]
+def endOfTurnFates : List (String × Effect) := [
+  ("dashed", .toHand (.ref .self)),
+  ("blitzed", .sacrificeThose (.ref .self)),
+  -- a warped card may be cast from exile on a later turn
+  ("warped", .exile (.ref .self) >>
+    .mayPlay (.ref .self) { zone := .exile, cond := ~~~(.isA .selfCard .arrivedThisTurn) } .forever)]
+
 /-- Resolve the top object of the stack (608). -/
 @[cr "608.1" "608.2" "608.2a" "608.2b" "608.2m" "608.2n" "608.3" "608.3a" "608.3b" "608.3d" "608.3e"
      "608.3f" "608.3g" "303.4a" "405.5" "603.4" "307.1" "304.1" "302.1" "301.1" "303.1" "306.1"
@@ -1151,8 +1164,14 @@ def resolveTop : M Unit := do
         -- a spell cast with sneak enters attacking in place of the creature that was returned
         let sneak := ob.cast.tags.contains "sneak"
         let attacking ← if sneak then attackPlace c else pure none
-        let _ ← moveAll [{ obj := o, dest := .battlefield, attachTo := if ch.isAura then host else none
+        let r ← moveAll [{ obj := o, dest := .battlefield, attachTo := if ch.isAura then host else none
                            tapped := sneak, attacking, by_ := some ob.controller }]
+        -- dash, blitz and warp: something happens to it at the beginning of the next end step
+        if let [some new] := r then
+          for (tag, eff) in endOfTurnFates do
+            if ob.cast.tags.contains tag then
+              addLasting (.trigger (.begins .endStep .each) (Body.of eff) true)
+                { you := ob.controller, source := new } .forever
         -- if it couldn't enter, it's put into its owner's graveyard (608.3e)
         if ((← get).obj o).live && ((← get).obj o).zone == .stack then leaveStack o false
     else

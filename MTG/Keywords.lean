@@ -40,12 +40,22 @@ private def germ (t : Face) : Ability :=
   when (.enters self) (.create .you 1 t >> .attach .self .it)
 
 /-- The text a keyword stands for, or `[]` if it is handled directly by the rules. -/
-@[cr "702.6a" "702.21a" "702.23a" "702.25a" "702.29a" "702.29e" "702.30a" "702.33a" "702.33c"
-     "702.34a" "702.35a" "702.37a" "702.38a" "702.39a" "702.40a" "702.41a" "702.43a" "702.44a"
-     "702.45a" "702.46a" "702.48a" "702.49a" "702.49b" "702.49d" "702.59a" "702.60a" "702.62a"
-     "702.64a" "702.68a" "702.69a" "702.71a" "702.72a" "702.72b" "702.72c" "702.75a" "702.76a"
-     "702.103a" "702.103b" "702.105a" "702.116a" "702.117a" "702.119b" "702.141a" "702.143c"
-     "702.144a" "702.154a" "702.162a" "702.170d" "702.173a" "702.188a" "702.190a" "702.196a" "702.95a" "702.95b" "702.140a"]
+@[cr "702.6a" "702.6c" "702.21a" "702.23a" "702.24a" "702.24b" "702.25a" "702.29a" "702.29e"
+     "702.30a" "702.32a" "702.33a" "702.33c" "702.34a" "702.35a" "702.37a" "702.38a" "702.39a"
+     "702.40a" "702.41a" "702.42a" "702.43a" "702.44a" "702.45a" "702.46a" "702.48a" "702.49a"
+     "702.49b" "702.49d" "702.53a" "702.54a" "702.56a" "702.58a" "702.59a" "702.60a" "702.62a"
+     "702.63a" "702.63b" "702.64a" "702.67a" "702.68a" "702.69a" "702.70a" "702.71a" "702.72a"
+     "702.72b" "702.72c" "702.74a" "702.75a" "702.76a" "702.77a" "702.78a" "702.79a" "702.81a"
+     "702.83a" "702.84a" "702.86a" "702.87a" "702.91a" "702.92a" "702.93a" "702.95a" "702.95b"
+     "702.97a" "702.98a" "702.100a" "702.101a" "702.103a" "702.103b" "702.105a" "702.107a"
+     "702.108a" "702.109a" "702.110a" "702.112a" "702.114a" "702.115a" "702.116a" "702.117a"
+     "702.119b" "702.121a" "702.122a" "702.123a" "702.125a" "702.128a" "702.129a" "702.130a"
+     "702.133a" "702.134a" "702.135a" "702.136a" "702.137a" "702.138a" "702.140a" "702.141a"
+     "702.143c" "702.144a" "702.146a" "702.149a" "702.151a" "702.151b" "702.152a" "702.153a"
+     "702.154a" "702.156a" "702.157a" "702.161a" "702.162a" "702.163a" "702.166a" "702.170d"
+     "702.171a" "702.173a" "702.175a" "702.176a" "702.180a" "702.181a" "702.182a" "702.184a"
+     "702.185a" "702.187a" "702.187b" "702.187c" "702.188a" "702.189a" "702.190a" "702.191a"
+     "702.194a" "702.196a"]
 def expand (k : Keyword) : List Ability :=
   let n : Amount := k.n
   match k.kind with
@@ -55,8 +65,12 @@ def expand (k : Keyword) : List Ability :=
   | .fortify => [act k.cost (.attach .self (.target 0))
       [{ filter := some (.type .land &&& yours) }] (sorcerySpeed := true)]
   | .reconfigure =>
+    let equipping : Cond := .cmp (.count (.all .battlefield (creature &&& .is .attached))) .ge 1
     [act k.cost (.attach .self (.target 0)) [{ filter := some (creature &&& yours &&& ~~~self) }]
-      (sorcerySpeed := true)]
+      (sorcerySpeed := true),
+     .activated { cost := k.cost, body := Body.of (.unattach (.ref .self)), sorcerySpeed := true
+                  cond := equipping },
+     .static (.modifySelf [.removeTypes [.creature]]) equipping]
   -- 702.21: ward
   | .ward => [.triggered {
       event := .becomesTarget self .opponents,
@@ -83,11 +97,17 @@ def expand (k : Keyword) : List Ability :=
   | .escape => [casting k.cost "escaped" { zone := .graveyard }]
   | .retrace => [.static (.permission { zone := .graveyard, tag := "retrace", additional := [.discard 1 (.type .land)] }) .always [.graveyard]]
   | .jumpStart => [.static (.permission { zone := .graveyard, tag := "jump-start", additional := [.discard 1 .any], exileAfter := true }) .always [.graveyard]]
-  | .disturb => [casting k.cost "disturb" { zone := .graveyard, back := true, exileAfter := true }]
-  | .harmonize => [casting k.cost "harmonize" { zone := .graveyard, exileAfter := true }]
+  | .disturb => [casting k.cost "disturb" { zone := .graveyard, back := true }]
+  | .harmonize => [casting (k.cost ++ [.tapToReduce creature]) "harmonize"
+      { zone := .graveyard, exileAfter := true }]
   | .beamMeUp => [casting (k.cost ++ [.returnToHand 1 (creature &&& yours)]) "beamed up"
       { zone := .graveyard, exileAfter := true }]
-  | .mayhem => [casting k.cost "mayhem" { zone := .graveyard }]
+  | .mayhem =>
+    let thisTurn : Cond := .designated "discarded" &&& .isA .self .arrivedThisTurn
+    if k.cost.isEmpty then
+      [.static (.permission { zone := .graveyard, lands := true, tag := "mayhem", cond := thisTurn })
+        .always [.graveyard]]
+    else [casting k.cost "mayhem" { zone := .graveyard, cond := thisTurn }]
   | .overload | .cleave | .awaken => [casting k.cost "alternative text"]
   | .mutate => [casting k.cost "mutating",
       .static (.modifySelf [.addAbility (.spell (Body.of .skip [{
@@ -132,20 +152,13 @@ def expand (k : Keyword) : List Ability :=
       { cond := .cmp (.thisTurn .lifeLost .opponents) .gt 0 }]
   | .evoke => [casting k.cost "evoked",
       when (.enters self) (.sacrificeThose (.ref .self)) (.paid "evoked")]
+  -- what happens to dashed, blitzed and warped permanents later is in `endOfTurnFates`
   | .dash => [casting k.cost "dashed",
-      .static (.modifySelf [.addAbility (.keyword { kind := .haste })]) (.paid "dashed"),
-      when (.enters self) (.delayed (.begins .endStep .each) (Body.of (.toHand (.ref .self))))
-        (.paid "dashed")]
+      .static (.modifySelf [.addAbility (.keyword { kind := .haste })]) (.paid "dashed")]
   | .blitz => [casting k.cost "blitzed",
       .static (.modifySelf [.addAbility (.keyword { kind := .haste }),
-        .addAbility (when (.dies self) (.draw .you 1))]) (.paid "blitzed"),
-      when (.enters self)
-        (.delayed (.begins .endStep .each) (Body.of (.sacrificeThose (.ref .self))))
-        (.paid "blitzed")]
-  | .warp => [casting k.cost "warped",
-      when (.enters self)
-        (.delayed (.begins .endStep .each) (Body.of (.exile (.ref .self) >>
-          .mayPlay (.ref .self) { zone := .exile } .forever))) (.paid "warped")]
+        .addAbility (when (.dies self) (.draw .you 1))]) (.paid "blitzed")]
+  | .warp => [casting k.cost "warped"]
   | .morph | .disguise =>
     [casting [.mana [.generic 3]] (if k.kind == .disguise then "disguised" else "face-down")
       { faceDown := true }]
@@ -206,7 +219,7 @@ def expand (k : Keyword) : List Ability :=
           (.removeCounters (.ref .self) (.named "fade") 1) (.sacrificeThose (.ref .self)))]
   | .impending => [casting k.cost "impending",
       .static (.replacement (.entersWithCounters self (.named "time") n)) (.paid "impending"),
-      .static (.modifySelf [.setTypes [.enchantment]])
+      .static (.modifySelf [.removeTypes [.creature]])
         (.paid "impending" &&& .isA .self (.counter (.named "time"))),
       when (.begins .endStep .you) (.removeCounters (.ref .self) (.named "time") 1)
         (.paid "impending" &&& .isA .self (.counter (.named "time")))]
@@ -278,7 +291,10 @@ def expand (k : Keyword) : List Ability :=
       (.isA .self creature &&& .cmp .eventAmount .gt (.least .power (.ref .self)) |||
         .cmp .eventAmount .gt (.least .toughness (.ref .self)))]
   | .exploit => [when (.enters self) (Effect.may (.sacrifice .you 1 creature))]
-  | .graft => [.static (.replacement (.entersWithCounters self .p1p1 n))]
+  | .graft => [.static (.replacement (.entersWithCounters self .p1p1 n)),
+      when (.enters (creature &&& ~~~self))
+        (Effect.may (.removeCounters (.ref .self) .p1p1 1 >> .putCounters (.ref .event) .p1p1 .thatMuch))
+        (.isA .self (.counter .p1p1))]
   | .soulbond =>
     let other : Filter := creature &&& yours &&& ~~~self &&& ~~~.paired
     [when (.enters self) (.chooseObjects .you .battlefield other 0 1 >> .pair .self .it)
@@ -301,9 +317,9 @@ def expand (k : Keyword) : List Ability :=
                        .stat .manaValue .le n) }])]
   | .cumulativeUpkeep => [when (.begins .upkeep .you)
       (.putCounters (.ref .self) (.named "age") 1 >>
-        .times (.counters (.named "age") .self)
-          (.ite (.isA .self (.type .land ||| ~~~(.type .land)))
-            (.mayPay .you k.cost .skip (.sacrificeThose (.ref .self))) .skip))]
+        .mayPay .you (k.cost.map (.repeated (.counters (.named "age") .self))) .skip
+          (.sacrificeThose (.ref .self)))
+      (.cmp (.count (.all .battlefield self)) .ge 1)]
   -- activated abilities
   | .crew => [act [.tapPower k.n creature]
       (.modify (.ref .self) [.addTypes [.artifact, .creature]])]
@@ -347,10 +363,10 @@ def expand (k : Keyword) : List Ability :=
         .delayed (.begins .endStep .each) (Body.of (.exile (.ref .it))))
       (zone := .graveyard) (sorcerySpeed := true)]
   | .embalm => [act (k.cost ++ [.exileSelf]) (.createCopy .you 1 .self
-        [.setColors [.white], .addSubtypes [.creature .zombie], .setPT none none])
+        [.setColors [.white], .addSubtypes [.creature .zombie], .noManaCost])
       (zone := .graveyard) (sorcerySpeed := true)]
   | .eternalize => [act (k.cost ++ [.exileSelf]) (.createCopy .you 1 .self
-        [.setColors [.black], .addSubtypes [.creature .zombie], .setPT (some 4) (some 4)])
+        [.setColors [.black], .addSubtypes [.creature .zombie], .noManaCost, .setPT (some 4) (some 4)])
       (zone := .graveyard) (sorcerySpeed := true)]
   -- tokens on entering
   | .livingWeapon => [germ (token "Phyrexian Germ" [.black] [.phyrexian, .germ] 0 0)]

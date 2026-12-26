@@ -376,6 +376,11 @@ inductive Cost where
   | exertSelf
   /-- reveal a matching card from your hand or choose a matching permanent you control (701.4) -/
   | behold (f : Filter)
+  /-- choose up to one untapped creature matching `f`; tap it, and the spell costs {1} less for each
+  point of its power (702.180) -/
+  | tapToReduce (f : Filter)
+  /-- a cost paid `n` times (702.24) -/
+  | repeated (n : Amount) (c : Cost)
   /-- `a` or `b`, chosen as the cost is announced -/
   | either (a b : Cost)
   | both (a b : Cost)
@@ -743,6 +748,7 @@ inductive Effect where
   | attach (what : Ref) (to : Ref)
   /-- pair two creatures you control (702.95) -/
   | pair (a b : Ref)
+  | unattach (s : Sel)
   /-- exile `a` and the first of `b`, which you own and control, then put them onto the battlefield as
   one permanent: the back face of `a` (701.42) -/
   | meld (a : Ref) (b : Sel)
@@ -868,9 +874,12 @@ inductive Mod where
   | control (w : Who)
   /-- layer 3 -/
   | name (s : String)
+  /-- has no mana cost, as an exception to copying -/
+  | noManaCost
   /- layer 4 -/
   | addTypes (ts : List CardType)
   | setTypes (ts : List CardType)
+  | removeTypes (ts : List CardType)
   | addSupertypes (ts : List Supertype)
   | removeSupertypes (ts : List Supertype)
   | addSubtypes (ts : List Subtype)
@@ -1018,6 +1027,8 @@ structure Face where
   /-- `none` is the absence of a mana cost, an unpayable cost (118.6) -/
   manaCost : Option ManaCost := none
   colorIndicator : List Color := []
+  /-- colors that replace all others, for "a copy, except it's white" (707.9b) -/
+  colorsAre : Option (List Color) := none
   line : TypeLine := {}
   abilities : List Ability := []
   power : Option Int := none

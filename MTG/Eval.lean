@@ -46,7 +46,10 @@ end Chars
 /-- The colors of a face: its color indicator and the colored symbols in its mana cost. -/
 @[cr "105.2" "202.2" "202.2e" "204.1"]
 def Face.colors (f : Face) : List Color :=
-  Color.all.filter fun c => f.colorIndicator.contains c || (f.manaCost.getD []).colors.contains c
+  match f.colorsAre with
+  | some cs => cs
+  | none => Color.all.filter fun c =>
+      f.colorIndicator.contains c || (f.manaCost.getD []).colors.contains c
 
 /-- The characteristics an object starts with, before continuous effects. -/
 @[cr "613.1" "109.3"]

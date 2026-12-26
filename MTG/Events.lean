@@ -14,6 +14,13 @@ open M
 
 /-! ## Triggered abilities -/
 
+/-- The number of the last chapter of a Saga. -/
+@[cr "715.2c" "715.2d"]
+def Chars.finalChapter (c : Chars) : Nat :=
+  c.abilities.foldl (init := 0) fun n a => match a.ability with
+    | .triggered { event := .chapter ns, .. } => ns.foldl max n
+    | _ => n
+
 /-- The simple events that a trigger condition is made of. -/
 def Trigger.parts : Trigger → List Trigger
   | .either a b => a.parts ++ b.parts
@@ -126,7 +133,9 @@ def Trigger.matches (before after : Env) (t : Trigger) (fact : Fact) : List Even
     if (after.players w).contains p && old < n && n ≤ new then [{ player := some p }] else []
   | .chapter ns, .countersPut o .lore old n =>
     if o == after.c.source then
-      (ns.filter fun i => old < i && i ≤ old + n).map fun i => { object := some o, amount := (i : Nat) }
+      -- with read ahead, only the chosen chapter triggers on the turn the Saga enters (702.155a)
+      let exactly := (after.chars o).hasKeyword .readAhead && (after.g.obj o).arrivedTurn == after.g.turn
+      (ns.filter fun i => (if exactly then i == old + n else old < i) && i ≤ old + n).map fun i => { object := some o, amount := (i : Nat) }
     else []
   | _, _ => []
 
@@ -399,7 +408,7 @@ def countersAfterChanges (e : Env) (o : ObjId) (k : CounterKind) (n : Nat) : M N
 
 /-- Apply everything that modifies how a permanent enters the battlefield.  To find out which effects
 apply, the permanent is looked at as it would exist on the battlefield (614.12). -/
-@[cr "702.150a" "702.82a" "702.82c" "702.38a" "702.104a" "614.12b" "614.1c" "614.1d" "614.12" "614.12a" "614.13" "616.1" "616.1b" "616.1c" "616.1e" "616.2"
+@[cr "702.155a" "702.155b" "702.150a" "702.82a" "702.82c" "702.38a" "702.104a" "614.12b" "614.1c" "614.1d" "614.12" "614.12a" "614.13" "616.1" "616.1b" "616.1c" "616.1e" "616.2"
      "707.5" "122.6" "122.6a"]
 def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
   | 0, _, m => return m
@@ -424,7 +433,9 @@ def replaceEntering : Nat → List (Nat × Nat × Nat) → Move → M Move
       let c := e'.chars id
       -- a compleated planeswalker loses two loyalty for each symbol paid for with life
       let less := if c.hasKeyword .compleated then 2 * (g.obj m.obj).cast.tags.count "paid life" else 0
-      let own := (intrinsicCounters c).map fun (k, n) => (k, if k == .loyalty then n - less else n)
+      let ahead ← if c.hasSubtype (.enchantment .saga) && c.hasKeyword .readAhead && c.finalChapter > 0 then
+          pure [(CounterKind.lore, ← number who .asEnters 1 c.finalChapter)] else pure []
+      let own := (intrinsicCounters c ++ ahead).map fun (k, n) => (k, if k == .loyalty then n - less else n)
       let cs ← (own.foldl (fun l (k, n) => addCount l k n) m.counters).mapM
         fun (k, n) => return (k, ← countersAfterChanges e' id k n)
       return { m with counters := cs.filter (·.2 != 0) }
@@ -584,6 +595,7 @@ def moveAllAux : Nat → List Move → M (List (Option ObjId))
       if let some m := m? then
         let g ← get
         let ob := g.obj m.obj
+        let m := if m.cause == .discard then { m with marks := "discarded" :: m.marks } else m
         let (g', id) := g.move e₀.v m
         set g'
         if ob.zone == .battlefield && !ob.components.isEmpty then
