@@ -1,4 +1,4 @@
-import MTG.Cards.FDN
+import MTG.Cards.All
 import MTG.Test.Fuzz
 
 /-! # Command line: list the cards, or watch a game between two random players -/
@@ -9,9 +9,8 @@ def symbolText : ManaSymbol → String
   | .generic n => s!"\{{n}}"
   | s => (reprStr s).replace "MTG." ""
 
-/-- One card per line: number, name, cost, types, power, toughness, loyalty, keywords, abilities. -/
-def cardLine (n : Nat) (c : Card) : String :=
-  let f := c.front
+/-- One face of a card on a line: number, name, cost, types, power, toughness, loyalty, keywords, abilities. -/
+def faceLine (n : Nat) (f : Face) : String :=
   let opt {α} [ToString α] (x : Option α) := (x.map toString).getD ""
   let last (s : String) := (s.splitOn ".").getLastD s
   let kinds := f.abilities.filterMap fun | .keyword k => some (last (reprStr k.kind)) | _ => none
@@ -85,11 +84,15 @@ def watch (seed : Nat) : IO UInt32 := do
 
 def main (args : List String) : IO UInt32 := do
   match args with
-  | ["cards"] =>
-    for (n, c) in FDN do IO.println (cardLine n c)
+  | "cards" :: only =>
+    for (set, cards) in sets do
+      if only.isEmpty || only.contains set then
+        for (n, c) in cards do
+          IO.println (faceLine n c.front)
+          if let some f := c.back then IO.println (faceLine n f)
     return 0
   | ["watch"] => watch 1
   | ["watch", seed] => watch (seed.toNat?.getD 1)
   | _ =>
-    IO.println "usage: mtg cards         list the Foundations cards\n       mtg watch [SEED]  watch two random players"
+    IO.println "usage: mtg cards [SET]   list the cards of FDN and ECL, or of one of them\n       mtg watch [SEED]  watch two random players"
     return 1

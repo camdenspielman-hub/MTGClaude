@@ -4,47 +4,89 @@ import MTG.Cards.Prelude
 # Declaring cards
 
 `defcard 135 "Ajani's Pridemate" "{1}{W}" "Creature — Cat Soldier" 2/2 [ … ]` defines
-`MTG.Cards.«Ajani's Pridemate»` and records its collector number, so that `cards_in% FDN` can list
-everything that has been declared for a set.  Costs and type lines are checked as they are read: a
-misspelled subtype is a compile-time error.
+`MTG.Cards.FDN.«Ajani's Pridemate»` in the namespace of its set and records its collector number, so
+that `cards_in% FDN` can list everything that has been declared for a set.  Costs and type lines are
+checked as they are read: a misspelled subtype is a compile-time error.
+
+The back face of a double-faced card follows its front face: `back "Name" "G" "Creature — Elf" 2/2 [ … ]`,
+where the second string gives the color indicator.  `reprint 264 "Evolving Wilds"` lists a card that was
+declared for an earlier set.
 -/
 
 namespace MTG.Cards
 open Lean Elab Command Term
 
-initialize cardExt : SimplePersistentEnvExtension (Nat × Name) (Array (Nat × Name)) ←
+/-- The set (the last part of the namespace), the collector number and the name of a declaration. -/
+initialize cardExt : SimplePersistentEnvExtension (String × Nat × Name) (Array (String × Nat × Name)) ←
   registerSimplePersistentEnvExtension {
     addEntryFn := Array.push
     addImportedFn := fun as => as.foldl (· ++ ·) #[]
   }
 
+syntax cardStats := (ppSpace num "/" num)? (&" loyalty " num)? (ppSpace term:max)?
+
 syntax (name := cardDecl)
-  "defcard " num str str str (ppSpace num "/" num)? (&" loyalty " num)? (ppSpace term:max)? : command
+  "defcard " num str str str cardStats (ppLine &"back " str str str cardStats)? : command
+
+syntax (name := reprintDecl) "reprint " num str : command
+
+private def record (n : Nat) (card : Name) : CommandElabM Unit := do
+  let set := match ← getCurrNamespace with | .str _ s => s | _ => ""
+  modifyEnv (cardExt.addEntry · (set, n, card))
+
+/-- `"WU"` as a list of colors. -/
+private def colorLetters (s : TSyntax `str) : CommandElabM Term := do
+  let colors ← s.getString.toList.mapM fun c => match c with
+    | 'W' => `(Color.white) | 'U' => `(Color.blue) | 'B' => `(Color.black)
+    | 'R' => `(Color.red) | 'G' => `(Color.green)
+    | _ => throwErrorAt s "colors are written with the letters WUBRG"
+  `([$(colors.toArray),*])
+
+private def faceTerm (name line : TSyntax `str) (cost indicator : Term) (stats : TSyntax ``cardStats) :
+    CommandElabM Term := do
+  let `(cardStats| $[$p:num / $t:num]? $[loyalty $l:num]? $[$abilities:term]?) := stats
+    | throwUnsupportedSyntax
+  let opt (x : Option (TSyntax `num)) : CommandElabM Term := match x with
+    | some x => `(some $x)
+    | none => `(none)
+  let abilities ← match abilities with
+    | some a => `(($a : List Ability))
+    | none => `(([] : List Ability))
+  `(({ name := $name, manaCost := $cost, line := types! $line, abilities := $abilities
+       colorIndicator := $indicator
+       power := $(← opt p), toughness := $(← opt t), loyalty := $(← opt l) } : Face))
 
 @[command_elab cardDecl]
 def elabDefcard : CommandElab := fun stx => do
   match stx with
-  | `(defcard $n:num $name:str $cost:str $line:str $[$p:num / $t:num]? $[loyalty $l:num]?
-        $[$abilities:term]?) => do
+  | `(defcard $n:num $name:str $cost:str $line:str $stats:cardStats
+        $[back $name':str $colors:str $line':str $stats':cardStats]?) => do
     let id := mkIdentFrom name (Name.mkSimple name.getString)
-    let opt (x : Option (TSyntax `num)) : CommandElabM Term := match x with
-      | some x => `(some $x)
-      | none => `(none)
     let cost ← if cost.getString == "" then `(none) else `(some (mana! $cost))
-    let abilities ← match abilities with
-      | some a => `(($a : List Ability))
-      | none => `(([] : List Ability))
-    elabCommand (← `(def $id : Card := { front := {
-      name := $name, manaCost := $cost, line := types! $line, abilities := $abilities
-      power := $(← opt p), toughness := $(← opt t), loyalty := $(← opt l) } }))
-    let full := (← getCurrNamespace) ++ id.getId
-    modifyEnv (cardExt.addEntry · (n.getNat, full))
+    let front ← faceTerm name line cost (← `([])) stats
+    match name', colors, line', stats' with
+    | some name', some colors, some line', some stats' =>
+      let other ← faceTerm name' line' (← `(none)) (← colorLetters colors) stats'
+      elabCommand (← `(def $id : Card :=
+        { front := $front, back := some $other, layout := .transforming }))
+    | _, _, _, _ => elabCommand (← `(def $id : Card := { front := $front }))
+    record n.getNat ((← getCurrNamespace) ++ id.getId)
   | _ => throwUnsupportedSyntax
 
-/-- All cards declared with `defcard` so far, with their collector numbers, in order. -/
-elab "all_cards%" : term => do
-  let cards := (cardExt.getState (← getEnv)).qsort fun a b => a.1 < b.1
-  let items ← cards.mapM fun (n, c) => `(($(quote n), $(mkIdent c)))
+@[command_elab reprintDecl]
+def elabReprint : CommandElab := fun stx => do
+  match stx with
+  | `(reprint $n:num $name:str) => do
+    match (cardExt.getState (← getEnv)).find? fun (_, _, c) => c.componentsRev.head? == some (.mkSimple name.getString) with
+    | some (_, _, c) => record n.getNat c
+    | none => throwErrorAt name "no card with this name has been declared"
+  | _ => throwUnsupportedSyntax
+
+/-- All cards declared for a set so far, with their collector numbers, in order. -/
+elab "cards_in% " set:ident : term => do
+  let cards := (cardExt.getState (← getEnv)).filter (·.1 == set.getId.toString)
+  let items ← (cards.qsort fun a b => a.2.1 < b.2.1).mapM fun (_, n, c) =>
+    `(($(quote n), $(mkIdent c)))
   elabTerm (← `(([$items,*] : List (Nat × Card)))) none
 
 end MTG.Cards

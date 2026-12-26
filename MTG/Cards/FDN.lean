@@ -13,10 +13,6 @@ import MTG.Cards.FDN.ExtraOther
 namespace MTG.Cards
 
 /-- Every card in the set, with its collector number. -/
-def FDN : List (Nat × Card) := all_cards%
-
-/-- Look up a card by name. -/
-def named (s : String) : Card :=
-  ((FDN.find? (·.2.name == s)).map (·.2)).getD { front := { name := s!"no card named {s}" } }
+def FDN : List (Nat × Card) := cards_in% FDN
 
 end MTG.Cards

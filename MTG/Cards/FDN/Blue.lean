@@ -2,7 +2,7 @@ import MTG.Cards.FDN.Tokens
 
 /-! # Foundations: blue (main set) -/
 
-namespace MTG.Cards
+namespace MTG.Cards.FDN
 
 defcard 29 "Arcane Epiphany" "{3}{U}{U}" "Instant" [
   costsLess 1 (youControl (.tribe .wizard)), spell (.draw .you 3)]
@@ -95,4 +95,4 @@ defcard 168 "Witness Protection" "{U}" "Enchantment — Aura" [.enchant .creatur
   attachedHas [.name "Legitimate Businessperson", .setTypes [.creature],
     .setSubtypes [.creature .citizen], .setColors [.green, .white], .loseAllAbilities, .setPT (some 1) (some 1)]]
 
-end MTG.Cards
+end MTG.Cards.FDN

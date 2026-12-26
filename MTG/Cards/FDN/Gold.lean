@@ -2,7 +2,7 @@ import MTG.Cards.FDN.Tokens
 
 /-! # Foundations: multicolored cards, artifacts, lands and Sire of Seven Deaths (main set) -/
 
-namespace MTG.Cards
+namespace MTG.Cards.FDN
 
 defcard 1 "Sire of Seven Deaths" "{7}" "Creature — Eldrazi" 7/7 [.reach, .firstStrike, .vigilance,
   .menace, .trample, .lifelink, .ward [.life 7]]
@@ -150,4 +150,4 @@ defcard 276 "Swamp" "" "Basic Land — Swamp"
 defcard 278 "Mountain" "" "Basic Land — Mountain"
 defcard 280 "Forest" "" "Basic Land — Forest"
 
-end MTG.Cards
+end MTG.Cards.FDN

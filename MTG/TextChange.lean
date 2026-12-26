@@ -509,6 +509,8 @@ def ManaSpec.walk (h : Words m) : Nat → ManaSpec → m ManaSpec
     return ManaSpec.oneOf (← (fun z0 => z0.mapM (h.mana)) a0)
   | n + 1, .anyOneColor a0 => do
     return ManaSpec.anyOneColor (← (Amount.walk h n) a0)
+  | n + 1, .manyOf a0 a1 => do
+    return ManaSpec.manyOf (← (Amount.walk h n) a0) (← (fun z0 => z0.mapM (h.mana)) a1)
   | n + 1, .many a0 a1 => do
     return ManaSpec.many (← (Amount.walk h n) a0) (← (h.mana) a1)
   | n + 1, .symbols a0 => do

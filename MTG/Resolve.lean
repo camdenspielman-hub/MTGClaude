@@ -1410,6 +1410,10 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
         if e.nat n == 0 then pure [] else
           let ks := (← color).toList
           pure (ks.flatMap fun k => List.replicate (e.nat n) (ManaType.color k))
+      | .manyOf n ms => do
+        if e.nat n == 0 then pure [] else
+          let t ← chooseOne c.you (.choose c.source) (ms.map fun t => (.mana t, t))
+          pure (t.toList.flatMap fun t => List.replicate (e.nat n) t)
       | .chosenColor => pure ((e.g.obj c.source).chosenColor.map ManaType.color).toList
       | .commanderIdentity => do
         pure (← chooseOne c.you (.choose c.source) ((e.g.commanderColors c.you).map fun k => (.color k, ManaType.color k))).toList

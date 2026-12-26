@@ -1,6 +1,6 @@
 import MTG.Test.Harness
 import MTG.Sight
-import MTG.Cards.FDN
+import MTG.Cards.All
 
 /-!
 # Random games
@@ -58,22 +58,22 @@ def randomDeck (r : Rng) : List Card × Rng := Id.run do
   let (cs, r') := r.sample 5 2
   r := r'
   let colors := cs.filterMap fun i => Color.all[i]?
-  let pool := FDN.toArray.filter fun (_, c) =>
+  let pool := allCards.toArray.filter fun c =>
     c.front.colors.all colors.contains && !c.front.line.types.contains .land
-  let extraLands := FDN.toArray.filter fun (_, c) =>
+  let extraLands := allCards.toArray.filter fun c =>
     c.front.line.types.contains .land && !c.front.line.supertypes.contains .basic
   let mut deck : List Card := []
   for _ in List.range 24 do
     let (i, r') := r.next pool.size
     r := r'
-    let c := (pool[i]?.map (·.2)).getD default
+    let c := (pool[i]?).getD default
     deck := c :: deck
     -- cheap cards are played more often than expensive ones
     if (c.front.manaCost.getD []).manaValue ≤ 4 then deck := c :: deck
   for _ in List.range 3 do
     let (i, r') := r.next extraLands.size
     r := r'
-    deck := (extraLands[i]?.map (·.2)).getD default :: deck
+    deck := (extraLands[i]?).getD default :: deck
   let basicFor : Color → Card
     | .white => named "Plains" | .blue => named "Island" | .black => named "Swamp"
     | .red => named "Mountain" | .green => named "Forest"

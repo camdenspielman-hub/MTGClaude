@@ -2,7 +2,7 @@ import MTG.Cards.FDN.Tokens
 
 /-! # Foundations: red (main set) -/
 
-namespace MTG.Cards
+namespace MTG.Cards.FDN
 
 /-- "… except it has haste and 'At the beginning of the end step, sacrifice this token.'" -/
 def fleetingCopy : List Mod :=
@@ -115,4 +115,4 @@ defcard 209 "Sure Strike" "{1}{R}" "Instant" [spell (pump T 3 0 [.has .firstStri
 defcard 210 "Thrill of Possibility" "{1}{R}" "Instant" [
   staticIn [.stack] (.additionalCost [.discard 1 .any]), spell (.draw .you 2)]
 
-end MTG.Cards
+end MTG.Cards.FDN

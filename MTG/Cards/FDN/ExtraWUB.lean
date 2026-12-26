@@ -2,7 +2,7 @@ import MTG.Cards.FDN.Red
 
 /-! # Foundations: white, blue and black cards from #488 on -/
 
-namespace MTG.Cards
+namespace MTG.Cards.FDN
 
 /-- "If that creature would die this turn, exile it instead." -/
 def exileIfItDies (s : Sel) : Effect :=
@@ -252,4 +252,4 @@ defcard 714 "Massacre Wurm" "{3}{B}{B}{B}" "Creature — Phyrexian Wurm" 6/5 [
 defcard 730 "Hinterland Sanctifier" "{W}" "Creature — Rabbit Cleric" 1/2 [
   whenever (.enters (.mine &&& .other)) (.gainLife .you 1)]
 
-end MTG.Cards
+end MTG.Cards.FDN

@@ -21,7 +21,7 @@ import MTG.Session
 import MTG.Sight
 import MTG.Commander
 import MTG.Theorems
-import MTG.Cards.FDN
+import MTG.Cards.All
 import MTG.Cards.Special
 
 /-!

@@ -12,6 +12,7 @@ import MTG.Test.Copying
 import MTG.Test.Whole
 import MTG.Test.Remaining
 import MTG.Test.Order
+import MTG.Test.LorwynBlue
 import MTG.Test.Sight
 
 /-!
@@ -19,7 +20,7 @@ import MTG.Test.Sight
 
 * `lake test` runs everything below at the same time: all scenarios, all cards, some random games;
 * `lake test -- scenarios` runs every scenario, `lake test -- NAME …` the ones named;
-* `lake test -- cards PART PARTS` plays each Foundations card once (one part of the list);
+* `lake test -- cards PART PARTS` plays each card once (one part of the list);
 * `lake test -- trace NAME` prints every question and answer of one scenario;
 * `lake test -- fuzz FIRST COUNT [PLAYERS]` plays random games with the given seeds.
 -/
@@ -28,7 +29,7 @@ open MTG.Test
 
 def allTests : List Test :=
   ruleTests ++ keywordTests ++ mechanicTests ++ moreKeywordTests ++ cardTests ++ moreCardTests ++
-    missingRuleTests ++ deedTests ++ moreCombatTests ++ choiceTests ++ detailTests ++ copyTests ++ wholeTests ++ remainingTests ++ orderTests ++ sightTests
+    missingRuleTests ++ deedTests ++ moreCombatTests ++ choiceTests ++ detailTests ++ copyTests ++ wholeTests ++ remainingTests ++ orderTests ++ sightTests ++ lorwynTests ++ lorwynBlue
 
 /-- Run the scenarios with these names, or all of them; of those, every `parts`-th one. -/
 def scenarios (names : List String) (part : Nat := 0) (parts : Nat := 1) : IO Bool := do

@@ -466,6 +466,8 @@ def Game.move (g : Game) (v : View) (m : Move) : Game × ObjId :=
       chosenColor := if old.chosenEarly then old.chosenColor else m.chosenColor, chosenType := m.chosenType, chosenName := m.chosenName
       chosenPlayer := m.chosenPlayer, chosenWord := m.chosenWord, devoured := m.devours
       cast := if resolving then old.cast else {}
+      -- the permanent that a spell becomes is linked to what was exiled to cast it (607.2q)
+      linked := if resolving then old.linked else []
       exiledBy := m.exiledBy, exiledVia := m.exiledVia, isCommander := old.isCommander, noted := m.noted
       chosenEarly := old.chosenEarly, notedFace := m.notedFace, origin := old.origin
       hidden := if m.dest == .exile then m.hidden else none, seenBy := seenBy.eraseDups
@@ -479,6 +481,9 @@ def Game.move (g : Game) (v : View) (m : Move) : Game × ObjId :=
         | .modify objs mods =>
           { l with kind := .modify (objs.map fun o => if o == m.obj then id else o) mods }
         | _ => l }
+    else g
+  let g := if resolving then old.linked.foldl (init := g) fun g o => g.modifyObj o fun x =>
+      if x.exiledBy == some m.obj then { x with exiledBy := some id } else x
     else g
   let g := match m.exiledBy with
     | some s => g.modifyObj s fun o => { o with linked := o.linked ++ [id] }

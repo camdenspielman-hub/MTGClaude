@@ -2,7 +2,7 @@ import MTG.Cards.Registry
 
 /-! # Creature tokens made by Foundations cards -/
 
-namespace MTG.Cards
+namespace MTG.Cards.FDN
 
 def cat11 := tok "Cat" [.white] [.cat] 1 1
 def cat22 := tok "Cat" [.white] [.cat] 2 2
@@ -28,4 +28,4 @@ def dragon55 := tok "Dragon" [.red] [.dragon] 5 5 [.flying]
 def elfWarrior11 := tok "Elf Warrior" [.green] [.elf, .warrior] 1 1
 def raccoon33 := tok "Raccoon" [.green] [.raccoon] 3 3
 
-end MTG.Cards
+end MTG.Cards.FDN

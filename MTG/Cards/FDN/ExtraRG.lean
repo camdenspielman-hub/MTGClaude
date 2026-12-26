@@ -2,7 +2,7 @@ import MTG.Cards.FDN.Red
 
 /-! # Foundations: red and green cards from #533 on -/
 
-namespace MTG.Cards
+namespace MTG.Cards.FDN
 
 def beast33 := tok "Beast" [.green] [.beast] 3 3
 def beast44 := tok "Beast" [.green] [.beast] 4 4
@@ -147,4 +147,4 @@ defcard 719 "Imperious Perfect" "{2}{G}" "Creature — Elf Warrior" 2/2 [
 defcard 720 "Pelakka Wurm" "{4}{G}{G}{G}" "Creature — Wurm" 7/7 [.trample, etb (.gainLife .you 7),
   dies (.draw .you 1)]
 
-end MTG.Cards
+end MTG.Cards.FDN

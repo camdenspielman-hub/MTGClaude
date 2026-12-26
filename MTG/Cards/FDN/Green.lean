@@ -2,7 +2,7 @@ import MTG.Cards.FDN.Tokens
 
 /-! # Foundations: green (main set) -/
 
-namespace MTG.Cards
+namespace MTG.Cards.FDN
 
 defcard 98 "Ambush Wolf" "{2}{G}" "Creature — Wolf" 4/2 [.flash,
   etb (.exile T) [tgtIn .graveyard .any 0 1]]
@@ -107,4 +107,4 @@ defcard 235 "Wary Thespian" "{1}{G}" "Creature — Cat Druid" 3/1 [
 defcard 236 "Wildwood Scourge" "{X}{G}" "Creature — Hydra" 0/0 [entersWith .x,
   whenever (.countersPut .each (some .p1p1) (.mine &&& .other &&& ~~~(.tribe .hydra))) (grow me)]
 
-end MTG.Cards
+end MTG.Cards.FDN

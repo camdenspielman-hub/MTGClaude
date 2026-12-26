@@ -2,7 +2,7 @@ import MTG.Cards.FDN.Tokens
 
 /-! # Foundations: white (main set) -/
 
-namespace MTG.Cards
+namespace MTG.Cards.FDN
 
 defcard 2 "Arahbo, the First Fang" "{2}{W}" "Legendary Creature — Cat Avatar" 2/2 [
   teamGets (.tribe .cat &&& .yours &&& .other) 1 1,
@@ -104,4 +104,4 @@ defcard 148 "Stroke of Midnight" "{2}{W}" "Instant" [
 defcard 149 "Youthful Valkyrie" "{1}{W}" "Creature — Angel" 1/3 [.flying,
   whenever (.enters (.tribe .angel &&& .yours &&& .other)) (grow me)]
 
-end MTG.Cards
+end MTG.Cards.FDN

@@ -878,6 +878,8 @@ inductive ManaSpec where
   | oneOf (ms : List ManaType)
   /-- `n` mana of any one color -/
   | anyOneColor (n : Amount)
+  /-- `n` mana of one of these types -/
+  | manyOf (n : Amount) (ms : List ManaType)
   | many (n : Amount) (m : ManaType)
   | chosenColor
   /-- one mana of any color in your commander's color identity (903.4f) -/

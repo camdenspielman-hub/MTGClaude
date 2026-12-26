@@ -2,7 +2,7 @@ import MTG.Cards.FDN.Tokens
 
 /-! # Foundations: black (main set) -/
 
-namespace MTG.Cards
+namespace MTG.Cards.FDN
 
 defcard 54 "Abyssal Harvester" "{1}{B}{B}" "Creature — Demon Warlock" 3/2 [
   act [.tap] (.exile T >> .createCopy .you 1 (.target 0) [.addSubtypes [.creature .nightmare]] >>
@@ -113,4 +113,4 @@ defcard 186 "Vampire Nighthawk" "{1}{B}{B}" "Creature — Vampire Shaman" 2/3 [
 defcard 187 "Zombify" "{3}{B}" "Sorcery" [
   spell (.toBattlefield T) [tgtIn .graveyard (.creature &&& .owned)]]
 
-end MTG.Cards
+end MTG.Cards.FDN

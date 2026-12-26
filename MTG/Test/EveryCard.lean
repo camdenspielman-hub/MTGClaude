@@ -3,7 +3,7 @@ import MTG.Test.Fuzz
 /-!
 # Every card can be played
 
-Each Foundations card is put into a hand with plenty of mana and something for it to work on, then
+Each card of the sets that have been ported is put into a hand with plenty of mana and something for it to work on, then
 played.  It must leave the hand and end up where the rules say, without breaking any invariant.
 -/
 
@@ -86,7 +86,7 @@ def playOne (card : Card) : List String := Id.run do
   return []
 
 def everyCard (part parts : Nat) : List (String × List String) :=
-  (FDN.zipIdx.filter fun (_, i) => i % parts == part).filterMap fun ((_, c), _) =>
+  (allCards.zipIdx.filter fun (_, i) => i % parts == part).filterMap fun (c, _) =>
     match playOne c with
     | [] => none
     | ps => some (c.name, ps)

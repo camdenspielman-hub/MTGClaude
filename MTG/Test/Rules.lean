@@ -1,5 +1,5 @@
 import MTG.Test.Harness
-import MTG.Cards.FDN
+import MTG.Cards.All
 
 /-! # Scenarios for the rules, played with Foundations cards -/
 

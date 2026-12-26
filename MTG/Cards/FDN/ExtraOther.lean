@@ -2,7 +2,7 @@ import MTG.Cards.FDN.Red
 
 /-! # Foundations: multicolored cards, artifacts and lands from #562 on -/
 
-namespace MTG.Cards
+namespace MTG.Cards.FDN
 
 def isGate : Filter := .subtype (.land .gate)
 
@@ -161,4 +161,4 @@ defcard 727 "Maze's End" "" "Land" [entersTapped, tapFor [.colorless],
     (.search .you isGate 1 .battlefield >>
       .whenC (.cmp (.differentNames (field (isGate &&& .yours))) .ge 10) (.winGame .you))]
 
-end MTG.Cards
+end MTG.Cards.FDN

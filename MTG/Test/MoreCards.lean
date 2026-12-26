@@ -11,7 +11,7 @@ namespace MTG.Test
 open MTG.Cards
 
 /-- What's where at the start, by name.  Both players also have three basic lands of each type. -/
-private structure Setup where
+structure Setup where
   field : List String := []
   hand : List String := []
   library : List String := []
@@ -24,7 +24,7 @@ private structure Setup where
   /-- leave out the basic lands -/
   noLands : Bool := false
 
-private def p (name : String) (u : Setup) (script : List Say) (checks : Result → List Bool)
+def p (name : String) (u : Setup) (script : List Say) (checks : Result → List Bool)
     (their : List Say := []) (fix : Game → Game := id) : Test :=
   let lands := if u.noLands then [] else rainbow
   { name, script := [script, their], checks := fun r => (checks r).zipIdx.map fun (b, i) => (s!"check {i}", b)
@@ -33,20 +33,20 @@ private def p (name : String) (u : Setup) (script : List Say) (checks : Result �
         graveyard := u.yard.map c, life := u.life },
       { field := u.theirs.map c ++ lands, hand := u.theirHand.map c, graveyard := u.theirYard.map c }]) }
 
-private def tappedLands (r : Result) (p : PlayerId := 0) : Nat :=
+def tappedLands (r : Result) (p : PlayerId := 0) : Nat :=
   let e := r.game.env
   ((e.visible .battlefield).filter fun o =>
     e.controller o == p && (e.chars o).isLand && (r.game.obj o).tapped).length
-private def landCount (r : Result) (p : PlayerId := 0) : Nat :=
+def landCount (r : Result) (p : PlayerId := 0) : Nat :=
   let e := r.game.env
   ((e.visible .battlefield).filter fun o => e.controller o == p && (e.chars o).isLand).length
-private def canBlock (r : Result) (b a : String) : Bool :=
+def canBlock (r : Result) (b a : String) : Bool :=
   let e := r.game.env
   (r.named .battlefield b).any fun x =>
     e.canBlockAtAll (e.controller x) x && (r.named .battlefield a).any (e.canBlock x)
 private def top (r : Result) (p : PlayerId := 0) : String :=
   ((r.game.player p).library.head?.map fun o => (r.game.obj o).card.name).getD ""
-private def inLibrary (r : Result) (n : String) : Nat := r.count .library n
+def inLibrary (r : Result) (n : String) : Nat := r.count .library n
 /-- Something of yours dies. -/
 private def aDeath : List Say := [.cast "Stab", .pick ["Savannah Lions"], .resolve]
 /-- You attack, and it's your second main phase. -/
