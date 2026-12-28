@@ -30,6 +30,9 @@ def ferocious : Cond := youControl (.creature &&& .powerGE 4)
 /-- for spells that do more with flashback, or with any other way of casting them from there -/
 def castFromYard : Cond := .isA .self (.cameFrom .graveyard)
 
+/-- how many graveyards hold at least seven cards -/
+def fullYards : Amount := .playersWith .each (.cmp (.count (.all .graveyard (.ownedBy .current))) .ge 7)
+
 /-- once for each declaration of attackers of yours -/
 def youAttack : Trigger := .playerAttacks .you .creature 1
 /-- one ability with two occasions -/

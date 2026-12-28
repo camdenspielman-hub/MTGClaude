@@ -40,7 +40,9 @@ defcard 15 "Gleaming Splendor" "{1}{W}" "Enchantment" [
   whenever (.draws .opponents) (make 1 treasure) (given := .cmp (.thisTurn .cardsDrawn .event) .eq 2),
   act [.mana (mana! "{2}{W}")] (.draw .target 1) [{ tgtPlayer with lo := 2, hi := 2 }]]
 defcard 16 "Iron Hills Blacksmith" "{1}{W}" "Creature — Dwarf Artificer" 1/1 [.doubleStrike, etb (make 1 axe)]
--- GAP 17 Kíli the Resourceful
+defcard 17 "Kíli the Resourceful" "{1}{W}" "Legendary Creature — Dwarf Scout" 1/2 [storied,
+  static (.otherAbilityCost .you .equip [.mana (mana! "{0}")]) (story &&& .cmp (.happened (.does .you .equip)) .eq 0),
+  whenever (.enters ((.tribe .dwarf ||| equipment) &&& .yours &&& .other)) (.draw .you 1) (perTurn := some 1)]
 defcard 18 "Lake-town Lookout" "{W}" "Creature — Human Scout" 1/1 [dies Act.recruit]
 defcard 19 "Lake-town Toymaker" "{3}{W}" "Creature — Human Artificer" 3/4 [
   atYour .beginCombat (pump T 3 0 [.has .firstStrike]) [tgt (.mine &&& .other)]
@@ -54,7 +56,8 @@ defcard 22 "The Mountain-king's Return" "{2}{W}" "Enchantment — Saga" [chapter
   chapter [2] (.toBattlefield T) [fromYard (.creature &&& .mvLE 3)], chapter [3] (grow T) [upTo 1 .creature]]
 defcard 23 "Ori, Keeper of Songs" "{2}{W}" "Legendary Creature — Dwarf Bard" 3/3 [storied,
   selfGets 1 0 [.has .vigilance] story]
--- GAP 24 The Queen of Dale
+defcard 24 "The Queen of Dale" "{1}{W}" "Legendary Creature — Human Noble" 2/1 [
+  whenever (.casts .opponents .noncreature) Act.recruit (given := .cmp (.happened (.casts .event .noncreature)) .eq 1)]
 defcard 25 "Roads Go Ever, Ever On" "{1}{W}" "Enchantment — Saga" [
   chapter [1] (.search .you (.basicLand &&& landType .plains) 2 .exile >> .gainLife .you 2),
   chapter [2, 3] (.chooseObjects .you .exile (.exiledWith .self) 1 1 >> .toHand it),

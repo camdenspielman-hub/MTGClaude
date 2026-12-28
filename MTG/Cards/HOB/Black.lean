@@ -9,7 +9,9 @@ open Filter Ability
 open ECL (alsoPay fromYard)
 open FDN (exileIfItDies)
 
--- GAP 60 Along the Crooked Way
+defcard 60 "Along the Crooked Way" "{2}{B}" "Enchantment" [etb (.toHand T) [fromYard .creature],
+  whenever (.goes (.creature &&& .owned) (some .graveyard) none) (goblins 1),
+  act [.mana (mana! "{1}{B}")] (gain (field ((.tribe .goblin ||| .tribe .orc) &&& .yours)) [.has .menace])]
 defcard 61 "Azog, Moria's Ruin" "{2}{B}" "Legendary Creature — Goblin Soldier" 1/3 [
   etb (.destroy T >> .as (.controller .target) (goblins (.stat .power .target)) >>
     .whenC (.isA .target .yours) (.draw .you 1)) [upTo 1 (.creature &&& .other)]]
@@ -52,7 +54,8 @@ defcard 75 "Head of the Hunt" "{2}{B}{B}" "Creature — Wolf" 4/3 [.flash,
     (.whenYouDo (Body.of (make 1 wolf22)))))]
 defcard 76 "Inside Information" "{X}{B}{B}" "Sorcery" [spell (.exileTop .target .x >>
   .mayPlay it { playIt with cost := .alternative [.life (.stat .manaValue .self)] } .endOfTurn) [tgtOpponent]]
--- GAP 77 The Master of Lake-town
+defcard 77 "The Master of Lake-town" "{1}{B}{B}" "Legendary Creature — Human Advisor" 3/2 [.deathtouch,
+  whenever (.losesLife .each) (.mill .event .eventAmount), dies (.draw .you fullYards)]
 defcard 78 "Nighthowl Pursuer" "{B}" "Creature — Wolf" 1/1 [.menace, attacks (pump me 2 2) (given := ferocious)]
 defcard 79 "Rage into the Valley" "{2}{B}" "Sorcery" [spell (.draw .you 1 >> .loseLife .you 1 >> goblins 2)]
 defcard 80 "Ravening Warg" "{1}{B}" "Creature — Wolf" 2/2 [.deathtouch, attacks (.gainLife .you 2) (given := ferocious)]

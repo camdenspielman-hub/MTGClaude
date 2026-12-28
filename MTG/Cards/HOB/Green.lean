@@ -56,7 +56,9 @@ defcard 134 "Part in Friendship" "{4}{G}" "Enchantment" [
     .toLibrary (.all .library (.is (.noted 0))) .bottomRandom) (perTurn := some 1)]
 defcard 135 "Quarrel" "{1}{G}" "Instant" [
   spell (.damage .target (some T2) none (.stat .power .target)) [tgt .mine, tgt .enemy]]
--- GAP 136 Radagast of Rhosgobel
+defcard 136 "Radagast of Rhosgobel" "{2}{G}{G}" "Legendary Creature — Avatar Wizard" 2/5 [
+  static (.spellCost .you .creature (.less 2)) (.cmp (.happened (.casts .you .creature)) .eq 0),
+  static (.player .you (.flashFor .creature)) (.cmp (.happened (.casts .you .creature)) .eq 0)]
 defcard 137 "Through the Forest Gate" "{6}{G}{G}" "Sorcery" [
   spell (.dig 20 .land anyNumber .battlefield (tapped := true) >> .shuffle .you >> .gainLife .you 8)]
 defcard 138 "Troll Negotiations" "{2}{G}{G}" "Sorcery" [spell (grow T 2 >> .fight .target (.target 1)) [tgt .mine, tgt .enemy]]

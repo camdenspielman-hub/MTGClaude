@@ -26,7 +26,10 @@ defcard 173 "Giant's Boulder" "{1}" "Artifact" [etb (.scry 2),
 defcard 174 "Glamdring, Foe-hammer" "{2}" "Legendary Artifact — Equipment" [
   static (.spellCost .you .instantOrSorcery (.less (.stat .power .attached))), .equip (mana! "{2}")]
   adventure "Gleam of Death" "{3}{U}" "Sorcery — Adventure" [spell (.mill .you 6 >> .toHand (.only it .instantOrSorcery))]
--- GAP 175 Key to the Side-Door
+defcard 175 "Key to the Side-Door" "{1}" "Artifact" [
+  act [.mana (mana! "{2}"), .tap] (gain T [.quality .cantBeBlocked]) [tgt .creature],
+  act [.mana (mana! "{1}"), .tap, .discard 1 (.legendary &&& .sameNameAsAny (field (.legendary &&& .yours)))]
+    (.draw .you 2)]
 defcard 176 "My Precious" "{3}" "Legendary Artifact — Equipment" [attachedHas [.has .hexproof, .quality .cantBeBlocked],
   .kwCost .equip [.mana (mana! "{2}"), .life 2]]
   adventure "Allure of Power" "{1}{B}" "Instant — Adventure" [alsoPay (.sacrifice 1 .creature), spell (.draw .you 2)]
@@ -49,7 +52,8 @@ defcard 184 "Hobbit Hole" "" "Land" [act [.tap, .sacrificeSelf] (.search .you .b
 defcard 185 "Iron Hills" "" "Land" (homeland [.red, .white] (mana! "{2}{R}{W}") (.tribe .dwarf))
 defcard 186 "Lake-town" "" "Land" (homeland [.white, .blue] (mana! "{2}{W}{U}") (.tribe .human))
 defcard 187 "The Lonely Mountain" "" "Land — Mountain" [entersTapped (~~~youControl equipment),
-  actSorcery [.generic (4 - countField (equipment &&& .yours)), .mana (mana! "{R}"), .tap] (make 1 dwarf22)]
+  static (.abilityCost .each .self none (.less (countField (equipment &&& .yours)))),
+  actSorcery [.mana (mana! "{4}{R}"), .tap] (make 1 dwarf22)]
 defcard 188 "Mirkwood" "" "Land"
   (homeland [.black, .green] (mana! "{2}{B}{G}") (.tribe .bear ||| .tribe .spider ||| .tribe .wolf))
 reprint 189 "Plains"

@@ -21,18 +21,23 @@ defcard 90 "Burn, Burn, Tree and Fern" "{3}{R}" "Enchantment — Saga" [chapter 
 defcard 91 "Dáin Ironfoot" "{2}{R}" "Legendary Creature — Dwarf Warrior" 1/4 [
   etb (make 1 axe >> .whenC (.cmp .thatMuch .ge 1) (.whenYouDo (Body.of (.attach .it .target) [tgt .mine]))),
   attacks (gain (field (.creature &&& .attacking &&& .equipped)) [.has .doubleStrike])]
--- GAP 92 Desert Were-Worm
+defcard 92 "Desert Were-Worm" "{4}{R}{R}" "Creature — Dragon Wurm" 0/5 [
+  selfGets (2 * countField (landType .mountain &&& .yours)) 0,
+  whenever youAttack (.untap (field (.creature &&& .attacking)) >> .extraCombat false)
+    (given := .cmp (.total .power (field (.mine &&& .attacking))) .ge 12 &&& .cmp (.thisTurn .attackPower .you) .lt 12)]
 defcard 93 "Desolation of Smaug" "{2}{R}{R}" "Sorcery" [spell (damageTo (field (.creature &&& ~~~.tribe .dragon)) 3 >>
   .times 4 (.addMana (.anyOneColor 1) { onlyCast := some (.tribe .dragon) }))]
 defcard 94 "Dori, Bearer of Friends" "{2}{R}" "Legendary Creature — Dwarf Warrior" 3/2 [.trample, etb (make 1 treasure)]
--- GAP 95 Dwarven Mauler
+defcard 95 "Dwarven Mauler" "{R}" "Creature — Dwarf Warrior" 2/1 [
+  static (.abilityCost .you .any (some .equip) (.less 2) (about := .targeting .self))]
 defcard 96 "Gandalf, Goblins' Bane" "{2}{R}" "Legendary Creature — Avatar Wizard" 2/3 [
   whenever (.casts .you .noncreature) (pump me 1 1 >> damageEach .opponents 1)]
   adventure "Flameshape" "{1}{R}" "Sorcery — Adventure" [spell (.lookAt (.top .you 2) >> .exileFaceDown it (some .you) >>
     .mayPlay it { playIt with cond := youControl (.tribe .wizard) } .forever)]
 defcard 97 "Gandalf, Spark Starter" "{4}{R}{R}" "Legendary Creature — Avatar Wizard" 4/3 [.reach,
   etb (.damageDivided .self 0) [{ anyTarget with hi := 3, divide := some 3 }]]
--- GAP 98 Getaway Barrel
+defcard 98 "Getaway Barrel" "{3}{R}" "Artifact" [dies (.reveal (.top .you 13) >> .note 0 >>
+  .atRandom (.only it .creature) 1 >> .toBattlefield it >> .toLibrary (.all .library (.is (.noted 0))) .bottomRandom)]
 defcard 99 "Glóin the Mighty" "{3}{R}" "Legendary Creature — Dwarf Warrior" 4/3 [
   atYour .main1 (.addMana (.exactly [.color .red, .color .red]))]
   adventure "Easy Pickings" "{2}{R}" "Sorcery — Adventure" [spell (damageTo (field .enemy) 1)]

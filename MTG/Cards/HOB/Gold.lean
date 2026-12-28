@@ -6,7 +6,10 @@ import MTG.Cards.HOB.Tokens
 namespace MTG.Cards.HOB
 open Filter Ability
 
--- GAP 144 Bard, King of Dale
+defcard 144 "Bard, King of Dale" "{4}{W}{U}" "Legendary Creature — Human Noble Archer" 3/5 [.reach, .vigilance,
+  static (.replacement (.draw .you (.times 2)))
+    (~~~(.yourTurn &&& .step .draw &&& .cmp (.thisTurn .drawnThisStep .you) .eq 0)),
+  static (.replacement (.createTokens .you (.times 2)))]
 defcard 145 "Bard the Bowman" "{1}{W}{U}" "Legendary Creature — Human Archer" 1/3 [.reach,
   whenever (.draws .you) (grow T >> gain T [.has .lifelink]) [tgt .creature] (given := secondDraw)]
 defcard 146 "Bard's Company" "{2}{W}{U}" "Creature — Human Citizen" 2/3 [
@@ -53,7 +56,10 @@ defcard 163 "Silvan Reveler" "{2}{G}{U}" "Creature — Elf Citizen" 3/2 [
   etb (loot >> .toBattlefield (.all .graveyard (.is .it &&& .land)) (tapped := true)),
   .triggered { event := .enters (.land &&& .yours), zones := [.graveyard]
                body := Body.of (.mayPay .you [.mana (mana! "{1}{G}{U}")] (.toHand me) .skip) }]
--- GAP 164 Smaug, Wicked Worm
+defcard 164 "Smaug, Wicked Worm" "{3}{B}{R}" "Legendary Creature — Dragon" 5/5 [.flying,
+  etb (make (countField (.artifact &&& .theirs)) treasure (tapped := true)),
+  whenever (.casts .you .any) (.draw .you 1 >> .loseLife .you 1)
+    (cond := .isA .event (.paidWithManaFrom (.subtype (.artifact .treasure))))]
 defcard 165 "Thorin Oakenshield" "{R}{W}" "Legendary Creature — Dwarf Noble" 3/2 [.trample, storied,
   teamHas ((.artifact ||| .creature) &&& .yours) [.addAbility (.ward [.mana (mana! "{1}")])] story]
 defcard 166 "Thranduil, Sindarin Liege" "{2}{G/U}{G/U}" "Legendary Creature — Elf Noble" 2/3 [
@@ -62,7 +68,9 @@ defcard 166 "Thranduil, Sindarin Liege" "{2}{G/U}{G/U}" "Legendary Creature — 
     .may (.oneOf (.only (.ref (.noted 0)) .land) >> .note 1) >>
     .may (.oneOf (.only (.ref (.noted 0)) (.land &&& ~~~.is (.noted 1))) >> .note 2) >>
     .toHand (.union (.ref (.noted 1)) (.ref (.noted 2))))]
--- GAP 167 Thranduil, the Elvenking
+defcard 167 "Thranduil, the Elvenking" "{2}{B}{G}{U}" "Legendary Creature — Elf Noble" 5/6 [
+  selfHas [.activatedAbilitiesOf (.all .graveyard (.owned &&& .tribe .elf))],
+  whenever (.enters (.legendary &&& .tribe .elf &&& .yours &&& .other)) (.draw .you 2 >> .discard .you 1)]
 defcard 168 "Thranduil's Company" "{2}{G}{U}" "Creature — Elf Soldier" 3/4 [
   static (.player .you (.extraLands 1)) (youControl (.tribe .elf &&& .other)),
   landfall (grow T 2 >> gain T [.has .vigilance]) [tgt .mine]]
