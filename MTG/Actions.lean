@@ -18,7 +18,7 @@ namespace Token
 private def artifact (t : ArtifactType) (name : String) (abilities : List Ability) : Face :=
   { name, line := { types := [.artifact], subtypes := [.artifact t] }, abilities }
 
-private def onlyArtifacts : ManaRider := { onlyCast := some (.type .artifact), orActivate := some .any }
+private def onlyArtifacts : ManaRider := { notCast := some (~~~(.type .artifact)) }
 
 @[cr "111.10d"]
 def walker : Face := creature "Walker" [.black] [.zombie] 2 2
@@ -169,11 +169,15 @@ def explore (r : Ref) : Effect := .as (.controller r) (
 def adapt (n : Amount) : Effect :=
   .whenC (~~~(.isA .self (.counter .p1p1))) (.putCounters (.ref .self) .p1p1 n)
 
+/-- The word for a creature type. -/
+def _root_.MTG.CreatureType.printed (t : CreatureType) : String :=
+  ((CreatureType.table.find? (·.2 == t)).map (·.1)).getD ""
+
 @[cr "701.47a" "701.47b" "701.47c"]
 def amass (t : CreatureType) (n : Amount) : Effect :=
   let army : Filter := .subtype (.creature .army) &&& creature &&& yours
   .whenC (.cmp (.count (.all .battlefield army)) .eq 0)
-      (.create .you 1 (Token.creature (reprStr t ++ " Army") [.black] [t, .army] 0 0)) >>
+      (.create .you 1 (Token.creature (t.printed ++ " Army") [.black] [t, .army] 0 0)) >>
     .chooseObjects .you .battlefield army 1 1 >> .putCounters (.ref .it) .p1p1 n >>
     .modify (.ref .it) [.addSubtypes [.creature t]] .forever
 
@@ -184,9 +188,9 @@ def learn : Effect := .mayDo .you (.discard .you 1) (.draw .you 1)
   (.wish .you (.subtype (.spell .lesson)) 1 .hand)
 
 @[cr "701.50a" "701.50b" "701.50d" "701.50e"]
-def connive (r : Ref) (n : Amount := 1) : Effect := .as (.controller r) (
-  .draw .you n >> .discard .you n >> .note 1 >>
-    .putCounters (.ref r) .p1p1 (.count (.only (.ref (.noted 1)) (~~~(.type .land)))))
+def connive (r : Ref) (n : Amount := 1) : Effect := .whenC (.cmp n .ge 1) (.as (.controller r) (
+  .wouldDo .connive r (.draw .you n >> .discard .you n >> .note 1 >>
+    .putCounters (.ref r) .p1p1 (.count (.only (.ref (.noted 1)) (~~~(.type .land)))))))
 
 @[cr "701.53a"]
 def incubate (n : Amount) : Effect := .createDoubleFaced .you 1 Token.incubator Token.phyrexian n
@@ -287,7 +291,7 @@ def empowerJace (n : Amount) : Effect :=
   .whenC (.cmp (.count (.all .battlefield jace)) .eq 0) (.create .you 1 jaceToken) >>
     .chooseObjects .you .battlefield jace 1 1 >> .putCounters (.ref .it) .loyalty n
 
-private def borg : List Mod := [.setTypes [.artifact, .creature], .setSubtypes [.creature .borg]]
+private def borg : List Mod := [.addTypes [.artifact, .creature], .setSubtypes [.creature .borg]]
 
 @[cr "701.72a" "701.72c"]
 def assimilate (s : Sel) : Effect :=
@@ -338,7 +342,7 @@ def boast (a : Activated) : Ability :=
 def exhaust (a : Activated) : Ability := .activated { a with once := true, deed := some .exhaust }
 
 @[cr "702.193a"]
-def powerUp (a : Activated) : Ability := .activated { a with once := true, cheaperIfNew := true }
+def powerUp (a : Activated) : Ability := .activated { a with once := true, cheaperIfNew := true, deed := some .powerUp }
 
 @[cr "702.178a" "702.179e" "702.179f"]
 def maxSpeed (as : List Ability) : Ability :=
