@@ -50,7 +50,7 @@ defcard 20 "Luke Cage, Power Man" "{3}{W}" "Legendary Creature — Human Hero" 2
 defcard 21 "The Mind Stone" "{1}{W}" "Legendary Artifact — Infinity Stone" [.indestructible,
   tapFor [.color .white], act [.mana (mana! "{5}{W}"), .tap] Act.harness,
   Ability.whenHarnessed [
-    atYour .endStep (.exile T >> .toBattlefield T) [upTo 1 (.nonland &&& .yours &&& .other)]]]
+    atYour .endStep (.exile T >> .toBattlefield it) [upTo 1 (.nonland &&& .yours &&& .other)]]]
 -- GAP 22 Mockingbird, Ace Agent
 defcard 23 "Monica Rambeau" "{2}{W}" "Legendary Creature — Human Hero" 3/3 [
   .flying, .prowess, turns (mana! "{2}{R}{W}{W}")]

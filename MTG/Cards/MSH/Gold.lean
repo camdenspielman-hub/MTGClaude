@@ -69,7 +69,7 @@ defcard 219 "King T'Challa" "{1}{W}{U}" "Legendary Creature — Human Noble Hero
 defcard 221 "Madame Hydra" "{2}{B}{R}" "Legendary Creature — Human Villain" 2/3 [
   whenever (.casts .you villain) (make 1 villain21)]
 defcard 222 "The Mighty Thor, Jane Foster" "{1}{W}{U}" "Legendary Creature — Human God Hero" 3/3 [.flying,
-  attacks (.exile T >> .toBattlefield T (tapped := true)) [upTo 1 (.nontoken &&& (.artifact ||| .creature))],
+  attacks (.exile T >> .toBattlefield it (tapped := true)) [upTo 1 (.nontoken &&& (.artifact ||| .creature))],
   whenever (.enters (equipment &&& .yours)) (.draw .you 1)]
 defcard 223 "Moon Girl and Devil Dinosaur" "{1}{G}{U}" "Legendary Creature — Human Dinosaur Hero" 2/2 [
   onSecondDraw (gain me [.setPT (some 6) (some 6), .has .trample]),
@@ -110,7 +110,8 @@ defcard 237 "Vision Quest" "{X}{U}{R}" "Sorcery" [
   let yard : Sel := .all .graveyard (f &&& .owned)
   let enter : Effect := .toBattlefield it (counters := [(.p1p1, .x)]) >>
     .whenC (.cmp .x .ge 4) (gain it [.has .haste])
-  spell (.choose .you "library, or both" (.find .you f 1 >> .oneOf (.union it yard) >> enter >> .shuffle .you)
+  -- a player who looks only in the library may find nothing, but whatever is in the graveyard can be found
+  spell (.choose .you "library, or both" (.find .you f 1 >> .may (.oneOf (.union it yard) >> enter) >> .shuffle .you)
     "graveyard only" (.oneOf yard >> enter))]
 defcard 238 "War Machine, Legacy of Iron" "{2}{R/W}" "Legendary Artifact Creature — Human Hero" 1/3 [.flying,
   atYour .beginCombat (pump T (.stat .power .self) 0) [tgt (.mine &&& .other)]]

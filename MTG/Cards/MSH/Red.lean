@@ -87,7 +87,7 @@ defcard 154 "Super Speed" "{R}" "Enchantment — Aura" [.flash, .enchant .creatu
 defcard 155 "Team Tactics" "{1}{R}" "Instant" [teamwork 1,
   spell (gain T [.has .doubleStrike] >> .whenC team (gain T [.has .trample])) [tgt .creature]]
 defcard 156 "Thor, God of Thunder" "{3}{R}{R}" "Legendary Creature — God Warrior Hero" 5/5 [.flying,
-  etb (.exile T >> .mayPlay T playIt .endOfYourNextTurn)
+  etb (.exile T >> .mayPlay it playIt .endOfYourNextTurn)
     [tgtIn .graveyard ((equipment ||| .instantOrSorcery) &&& .owned)],
   whenever (.casts .you .noncreature) (damageAny (.stat .manaValue .event)) [anyTarget]]
 defcard 157 "Truck Toss" "{2}{R}{R}" "Instant" [costsLess 2 (youControl vehicle),

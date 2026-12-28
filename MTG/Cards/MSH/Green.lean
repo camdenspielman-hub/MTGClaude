@@ -10,8 +10,11 @@ open Filter Ability
 defcard 161 "Ant-Man's Army" "{2}{G}" "Creature — Insect" 3/2 [
   etb (.choose .you "Food" (make 1 food) "Treasure" (make 1 treasure))]
 defcard 162 "Call Damage Control" "{1}{G}" "Sorcery" [
-  -- the same card can be the target of two modes, and is then returned once
-  let back (f : Filter) : Mode := mode (.toHand (.all .graveyard (.is .target))) [tgtIn .graveyard (f &&& .owned)]
+  -- both cards are returned at the same time, so the first of two modes only notes its target (and that it
+  -- has been carried out); one card can also be the target of both
+  let back (f : Filter) : Mode := mode (.consider (.union (.ref (.noted 0)) T) >> .note 0 >>
+    .ite (.isA .self (.withTargets 2) &&& ~~~(.isA (.noted 1) .any)) (.consider me >> .note 1)
+      (.toHand (.ref (.noted 0)))) [tgtIn .graveyard (f &&& .owned)]
   spellModes [back .artifact, back .creature, back .enchantment, back .land] 0 2]
 defcard 163 "Claim the Kingdom" "{1}{G}" "Enchantment — Plan" [landfall (grow T >> plan) [tgt .mine],
   planWhenDone 4 (.putCounters T (.keyword .indestructible) 1) [tgt .mine]]
