@@ -28,7 +28,7 @@ defcard 175 "Berta, Wise Extrapolator" "{2}{G}{U}" "Legendary Creature — Frog 
   act [.mana (mana! "{X}"), .tap] (makeFractal .x)]
 defcard 176 "Blech, Loafing Pest" "{1}{B}{G}" "Legendary Creature — Pest" 3/4 [
   whenever (.gainsLife .you)
-    (grow (field (.mine &&& oneOf [.tribe .pest, .tribe .bat, .tribe .insect, .tribe .snake, .tribe .spider])))]
+    (grow (field (.yours &&& oneOf [.tribe .pest, .tribe .bat, .tribe .insect, .tribe .snake, .tribe .spider])))]
 defcard 177 "Bogwater Lumaret" "{B}{G}" "Creature — Spirit Frog" 2/2 [
   whenever (.enters (.self ||| .mine)) (.gainLife .you 1)]
 defcard 178 "Borrowed Knowledge" "{2}{R}{W}" "Sorcery" [
