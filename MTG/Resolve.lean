@@ -436,23 +436,28 @@ def scryOrSurveil (who : PlayerId) (n : Nat) (surveil : Bool) (of : PlayerId := 
 
 /-! ## The interpreter -/
 
+/-- What the creature was attacking that was returned to hand to pay for this.  What a spell cast with sneak
+does is free to attack anything; only the permanent it becomes isn't (`itself`, 702.190b). -/
+def replacedAttack (g : Game) (c : Ctx) (itself : Bool) : Option Defender :=
+  if c.cast.tags.contains "sneak" && !itself then none
+  else (g.combat.departed.find? fun a => c.cast.paid.contains a.obj).map (·.defender)
+
 /-- What a creature "put onto the battlefield attacking" may be attacking: what the creature that was
 returned to hand to pay for it was attacking (702.49c, 702.190b), the player that the effect names, or else
 anything that its controller's creatures could attack (508.4). -/
 @[cr "506.3a" "506.3b" "506.3c" "508.4b" "506.4d" "508.4" "508.4a" "702.49c" "702.190b"]
-def attackPlaces (c : Ctx) : M (List Defender) := do
+def attackPlaces (c : Ctx) (itself : Bool := false) : M (List Defender) := do
   let g ← get
   -- nothing can start attacking outside combat, or for anyone but the active player (506.3b, 506.3c)
   if !g.step.isCombat || c.you != g.active then return []
-  let returned := g.combat.departed.find? fun a => c.cast.paid.contains a.obj
-  return match returned.map (·.defender), c.currentPlayer with
+  return match replacedAttack g c itself, c.currentPlayer with
     | some d, _ => [d]
     | none, some p => [.player p]
     | none, none => g.env.defenders c.you
 
 /-- Did nothing say what a creature that enters attacking is attacking? -/
 def attackIsFree (g : Game) (c : Ctx) : Bool :=
-  !(g.combat.departed.any fun a => c.cast.paid.contains a.obj) && c.currentPlayer.isNone
+  (replacedAttack g c false).isNone && c.currentPlayer.isNone
 
 /-- Create a copy of a card outside the game, which the player may cast.  A copy of a split card has both
 halves, and either can be cast (709.3c). -/
@@ -501,7 +506,7 @@ def lookFor (e : Env) (p : PlayerId) (f : Filter) (n : Nat) (already : List ObjI
 /-- The player chooses up to `n` of these cards that all have different names; a card without a name has none in
 common with anything, but it can't be shown to differ either.  Having found the first, they go on until there
 are enough. -/
-@[cr "201.2" "701.23b" "701.23h"]
+@[cr "201.2b" "701.23b" "701.23h"]
 def pickDifferent (e : Env) (p : PlayerId) (opts : List ObjId) (n : Nat) : M (List ObjId) := do
   let mut opts := opts
   let mut mine : List ObjId := []
@@ -585,7 +590,7 @@ def auraSwap (you : PlayerId) (a : ObjId) : M Unit := do
 
 /-- Carry out an instruction (608.2c).  Each case sets `it` to the objects it affected and `num` to how
 much it did, which is what "if you do" and "that much" ask about. -/
-@[cr "701.27f" "701.28f" "508.7" "702.158d" "608.2" "608.2c" "608.2d" "608.2e" "608.2f" "608.2g" "608.2h" "609.3" "118.12" "118.12a" "603.12"
+@[cr "701.27f" "701.28f" "508.7" "508.7a" "508.7b" "508.7c" "702.158d" "608.2" "608.2c" "608.2d" "608.2e" "608.2f" "608.2g" "608.2h" "609.3" "118.12" "118.12a" "603.12"
      "701.2" "701.10" "701.12" "701.14" "701.14a" "701.14b" "701.18" "701.20" "701.23" "701.23a"
      "701.23d" "701.23b" "701.27" "701.34" "701.34a" "701.36" "702.26a" "114.1" "114.2" "726.1" "732.1" "500.7"
      "500.8" "610.3" "610.3b" "101.3" "101.4" "613.7b" "701.15a" "701.15c" "701.30a" "701.30b" "701.30c"
@@ -2099,7 +2104,7 @@ def resolveTop : M Unit := do
             return
         -- a spell cast with sneak enters attacking in place of the creature that was returned
         let sneak := ob.cast.tags.contains "sneak"
-        let places ← if sneak then attackPlaces c else pure []
+        let places ← if sneak then attackPlaces c true else pure []
         let attacking := places.head?
         let counters := if ob.cast.wasCast && ch.isCreature then ob.cast.counters else []
         let r ← moveAll [{ obj := o, dest := .battlefield, attachTo := if ch.isAura then host else none

@@ -9,7 +9,7 @@
 # `partial` rules may be cited as well.  Columns: class, note, rules.  `702.22a-m` is a range of letters, `805.*` everything with that number.
 # scripts/coverage.py checks that each rule is cited or listed here, never both, and never twice.
 # 1. Game concepts
-info	scope, definitions and what players need	100.1 100.1a 100.1b 100.3 100.5 101.1 102.4 103.2
+info	scope, definitions and what players need	100.1 100.1a 100.1b 100.3 100.5 102.4 103.2
 out	decks, sideboards, formats and tournaments	100.2a-d 100.4 100.4a-d 100.6 100.6a 100.6b 100.7 103.2a 103.2d 103.2e 104.3k 104.4i
 impl	abilities are added and removed in layer 6, so 101.2 never sees them	101.2a
 impl	choices are made one at a time in APNAP order (`Game.apnap`)	101.4e
@@ -115,7 +115,6 @@ out	shared team turns, Archenemy and Attractions	502.2a 505.3 505.5 506.2b
 impl	`Step.main1` and `Step.main2`	505.1a 505.1b 505.2 505.6a
 impl	a creature that starts attacking later has no blockers	506.3d
 impl	being tapped later changes nothing about an attack	506.4b
-impl	`Trigger.attacksAlone` looks at the declaration	506.5
 impl	`declareAttackers` announces attackers once, after the whole declaration	508.2a 508.2b
 impl	`Trigger.attacksUnblocked`	508.3f 509.3g
 impl	a creature put onto the battlefield attacking wasn't declared	508.4c 508.4d
@@ -174,7 +173,7 @@ impl	players scry one after another in APNAP order	701.22c
 impl	`Trigger.scries` and `Trigger.surveils` see the finished action	701.22d 701.25d
 info	what a search may find is left to the player who searches	701.23c
 info	physical handling	701.27b
-impl	`transformObjs` ignores what can't transform	701.27e 701.28d 701.28e
+impl	`transformObjs` ignores what can't transform	701.28d 701.28e
 impl	`EnterHow.back`	701.27j 701.28h
 impl	converting is transforming	701.28g
 out	Planechase, Archenemy, Contraptions, Attractions and teams	701.31a-d 701.32a-c 701.33a 701.33b 701.34b 701.45a 701.51a-c 701.52a
@@ -228,7 +227,7 @@ info	keeping face-down cards apart, and showing them	708.1 708.6 708.12
 impl	`EnterHow.faceDown`; being face down comes after copy effects	708.3 708.10
 impl	a split card is one object with two faces	709.2
 info	both halves are part of the card	709.5b 716.2b 719.2a 721.2b 723.2b
-info	appearance and handling	710.3 711.1 711.3 711.7 712.2a-c 712.3 712.3a-c 712.4 712.5 712.14 713.1 713.1a 713.2 713.2a-g 713.3 713.4 715.1 715.1a 715.2a 716.2c 717.1 717.2c 717.4 719.1 720.1 720.2 721.2c 722.1 722.3 723.1 723.2c
+info	appearance and handling	710.3 711.1 711.3 711.7 712.2a-c 712.3a-c 712.4 712.5 712.14 713.1 713.1a 713.2 713.2a-g 713.3 713.4 715.1 715.1a 715.2a 716.2c 717.1 717.2c 717.4 719.1 720.1 720.2 721.2c 722.1 722.3 723.1 723.2c
 impl	`Effect.flip` ignores what is already flipped	710.4
 impl	any half or face can be named	710.5 712.16 713.9 716.5 721.5 723.5
 impl	outside the battlefield only the printed power and toughness count	711.6

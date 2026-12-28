@@ -18,8 +18,8 @@ rule	class	declarations or note
 100.6a	out	decks, sideboards, formats and tournaments
 100.6b	out	decks, sideboards, formats and tournaments
 100.7	out	decks, sideboards, formats and tournaments
-101.1	info	scope, definitions and what players need
-101.2	cited	MTG.Env.canCast MTG.loseGame MTG.winGame MTG.counterObjs MTG.zero_life_loses MTG.cant_lose
+101.1	cited	MTG.Env.loyaltyAtInstantSpeed
+101.2	cited	MTG.Env.canPhaseIn MTG.Env.canSacrifice MTG.Env.canCast MTG.loseGame MTG.winGame MTG.counterObjs MTG.Env.mayAttack MTG.zero_life_loses MTG.cant_lose
 101.2a	impl	abilities are added and removed in layer 6, so 101.2 never sees them
 101.3	cited	MTG.execWith
 101.4	cited	MTG.Game.turnOrderFrom MTG.Game.apnap MTG.M.together MTG.execWith MTG.putPending MTG.Game.mem_turnOrderFrom MTG.Game.apnap_starts_with_active
@@ -212,11 +212,11 @@ rule	class	declarations or note
 110.5b	cited	MTG.Obj MTG.Game.newPlace
 110.5c	impl	status is kept in `Obj`, outside the characteristics, until something changes it
 110.5d	cited	MTG.Env.visible
-111.1	cited	MTG.ObjKind MTG.createTokens
-111.2	cited	MTG.createTokens
-111.3	cited	MTG.Face MTG.createTokens
-111.4	cited	MTG.createTokens
-111.5	cited	MTG.createTokens
+111.1	cited	MTG.ObjKind MTG.createKinds
+111.2	cited	MTG.createKinds
+111.3	cited	MTG.Face MTG.createKinds
+111.4	cited	MTG.createKinds
+111.5	cited	MTG.createKinds
 111.6	impl	tokens are ordinary objects of kind `token`
 111.7	cited	MTG.Game.newPlace MTG.checkSBA
 111.8	cited	MTG.moveAllAux
@@ -372,7 +372,7 @@ rule	class	declarations or note
 118.5a	impl	a spell that costs {0} is still cast
 118.6	cited	MTG.Env.canCast
 118.6a	cited	MTG.Env.canCast
-118.7	cited	MTG.CostChange MTG.ManaCost.reduce MTG.Env.costChanges
+118.7	cited	MTG.CostChange MTG.ManaCost.reduce MTG.Env.costChanges MTG.Env.abilityCostChanges
 118.7a	cited	MTG.ManaCost.reduce
 118.7b	cited	MTG.ManaCost.reduceBy
 118.7c	cited	MTG.ManaCost.reduce MTG.reduce_keeps_colors
@@ -385,7 +385,7 @@ rule	class	declarations or note
 118.8b	cited	MTG.Env.costChanges
 118.8c	cited	MTG.execWith
 118.8d	impl	the mana cost and what is paid are kept apart; a `Permission` has one alternative cost
-118.9	cited	MTG.Permission MTG.Env.ownWays MTG.Env.permissions MTG.Env.costChanges
+118.9	cited	MTG.Permission MTG.Env.otherCosts MTG.Env.ownWays MTG.Env.permissions MTG.Env.costChanges
 118.9a	cited	MTG.Env.ownWays
 118.9b	cited	MTG.PlayCost
 118.9c	impl	the mana cost and what is paid are kept apart; a `Permission` has one alternative cost
@@ -511,7 +511,7 @@ rule	class	declarations or note
 201.1	info	parts of the card that are printed for people
 201.2	info	parts of the card that are printed for people
 201.2a	cited	MTG.Chars.names MTG.Chars.sameName
-201.2b	cited	MTG.Chars.sameName MTG.Env.sat
+201.2b	cited	MTG.Chars.sameName MTG.Env.sat MTG.pickDifferent
 201.2c	cited	MTG.Env.sat
 201.3	cited	MTG.Chars.names
 201.3a	cited	MTG.Chars.names
@@ -904,13 +904,13 @@ rule	class	declarations or note
 505.6a	impl	`Step.main1` and `Step.main2`
 505.6b	cited	MTG.playLand
 506.1	cited	MTG.Step MTG.Combat MTG.turnSteps MTG.beginStep
-506.2	cited	MTG.Env.canAttack MTG.Env.defenders
+506.2	cited	MTG.Env.defenders MTG.Env.canAttack
 506.2a	cited	MTG.Env.defenders
 506.2b	out	shared team turns, Archenemy and Attractions
 506.3	cited	MTG.Defender MTG.Env.defenders
-506.3a	cited	MTG.attackPlace
-506.3b	cited	MTG.attackPlace
-506.3c	cited	MTG.attackPlace
+506.3a	cited	MTG.attackPlaces
+506.3b	cited	MTG.attackPlaces
+506.3c	cited	MTG.attackPlaces
 506.3d	impl	a creature that starts attacking later has no blockers
 506.3e	cited	MTG.startBlocking
 506.3f	cited	MTG.moveAllAux MTG.startBlocking
@@ -919,10 +919,10 @@ rule	class	declarations or note
 506.4a	cited	MTG.removeFromCombat
 506.4b	impl	being tapped later changes nothing about an attack
 506.4c	cited	MTG.Env.defenderTarget
-506.4d	cited	MTG.attackPlace
+506.4d	cited	MTG.attackPlaces
 506.4e	cited	MTG.Env.stillPrey
-506.5	impl	`Trigger.attacksAlone` looks at the declaration
-506.6	cited	MTG.Env.sat MTG.Trigger.matches
+506.5	cited	MTG.Env.attackTogether
+506.6	cited	MTG.Trigger.matches MTG.Env.sat
 506.7	cited	MTG.Env.sat MTG.Env.hasToAttack
 506.8	cited	MTG.Env.cond
 506.8a	cited	MTG.Env.cond
@@ -937,7 +937,7 @@ rule	class	declarations or note
 508.1	cited	MTG.askAttack MTG.declareAttackers
 508.1a	cited	MTG.Env.canAttack MTG.declareAttackers MTG.tapped_cant_attack
 508.1b	cited	MTG.Defender MTG.Env.defenders
-508.1c	cited	MTG.Quality MTG.Env.canAttack MTG.Env.attackLegal
+508.1c	cited	MTG.Quality MTG.Env.canAttack MTG.Env.mayAttack MTG.Env.attackTogether MTG.Env.attackLegal
 508.1d	cited	MTG.Quality MTG.Env.attackLegal
 508.1e	cited	MTG.declareBands
 508.1f	cited	MTG.declareAttackers
@@ -957,9 +957,9 @@ rule	class	declarations or note
 508.3d	cited	MTG.Trigger.matches
 508.3e	cited	MTG.Trigger.matches
 508.3f	impl	`Trigger.attacksUnblocked`
-508.4	cited	MTG.attackPlace
-508.4a	cited	MTG.attackPlace
-508.4b	cited	MTG.attackPlace
+508.4	cited	MTG.attackPlaces
+508.4a	cited	MTG.attackPlaces
+508.4b	cited	MTG.attackPlaces
 508.4c	impl	a creature put onto the battlefield attacking wasn't declared
 508.4d	impl	a creature put onto the battlefield attacking wasn't declared
 508.4e	cited	MTG.replaceEntering
@@ -967,9 +967,9 @@ rule	class	declarations or note
 508.5a	cited	MTG.Env.defendingPlayer
 508.6	cited	MTG.declareAttackers
 508.7	cited	MTG.execWith
-508.7a	cited	MTG.Env.otherPrey
-508.7b	cited	MTG.Env.otherPrey
-508.7c	cited	MTG.Env.otherPrey
+508.7a	cited	MTG.execWith
+508.7b	cited	MTG.execWith
+508.7c	cited	MTG.execWith
 508.7d	out	only for the attack-one-player and range-of-influence options
 508.7e	out	only for the attack-one-player and range-of-influence options
 508.8	cited	MTG.beginStep
@@ -1025,7 +1025,7 @@ rule	class	declarations or note
 601.2c	cited	MTG.TargetSpec MTG.ModeChoice MTG.Env.canTarget MTG.Env.compatible MTG.chooseTargets MTG.chooseModeTargets MTG.Env.modeFeasible MTG.castSpell
 601.2d	cited	MTG.TargetSpec MTG.ModeChoice MTG.divideAmong MTG.chooseModeTargets MTG.castSpell
 601.2e	cited	MTG.castSpell
-601.2f	cited	MTG.CostChange MTG.ManaCost.reduce MTG.Env.costChanges MTG.castSpell
+601.2f	cited	MTG.CostChange MTG.ManaCost.reduce MTG.Env.costChanges MTG.Env.abilityCostChanges MTG.castSpell
 601.2g	cited	MTG.gatherMana MTG.payAll MTG.castSpell
 601.2h	cited	MTG.CastInfo MTG.spendMana MTG.payOther MTG.payAll MTG.castSpell
 601.2i	cited	MTG.castSpell
@@ -1034,7 +1034,7 @@ rule	class	declarations or note
 601.3b	cited	MTG.Env.permissions
 601.3c	cited	MTG.Env.canCast
 601.3d	cited	MTG.Env.canCast
-601.3e	cited	MTG.Env.asFace MTG.Env.canCast
+601.3e	cited	MTG.Env.asFace MTG.Env.canCast MTG.Env.waysToCast
 601.3f	cited	MTG.Env.peek
 601.4	cited	MTG.castSpell
 601.5	cited	MTG.Env.canCast
@@ -1052,7 +1052,7 @@ rule	class	declarations or note
 602.1e	info	older wordings
 602.2	cited	MTG.M.attempt MTG.Env.canActivate MTG.activateAbility
 602.2a	cited	MTG.activateAbility
-602.2b	cited	MTG.payOther MTG.payAll MTG.activateAbility
+602.2b	cited	MTG.Env.otherCosts MTG.payOther MTG.payAll MTG.Env.abilityCostChanges MTG.activateAbility
 602.3	cited	MTG.chooserFor
 602.3a	cited	MTG.chooserFor
 602.3b	cited	MTG.chooseModeTargets
@@ -1133,7 +1133,7 @@ rule	class	declarations or note
 605.5b	impl	`Activated.isMana` rejects targets, and spells are never mana abilities
 606.1	cited	MTG.Cards.loyalty
 606.2	cited	MTG.Cards.loyalty
-606.3	cited	MTG.Env.canActivate MTG.activateAbility
+606.3	cited	MTG.Env.loyaltyAtInstantSpeed MTG.Env.canActivate MTG.activateAbility
 606.4	cited	MTG.Cost MTG.Env.canActivate MTG.payOther MTG.activateAbility
 606.5	cited	MTG.Env.loyaltyExtra MTG.combineLoyalty
 606.6	cited	MTG.payOther
@@ -1171,8 +1171,8 @@ rule	class	declarations or note
 608.2e	cited	MTG.execWith
 608.2f	cited	MTG.Env.players MTG.execWith
 608.2g	cited	MTG.execWith
-608.2h	cited	MTG.Env.chars MTG.Env.amount MTG.Env.cond MTG.Mod.freeze MTG.execWith
-608.2i	cited	MTG.TurnStat MTG.DamageRecord
+608.2h	cited	MTG.Env.chars MTG.Env.attachments MTG.Env.amount MTG.Env.cond MTG.Mod.freeze MTG.execWith
+608.2i	cited	MTG.TurnStat MTG.Memory MTG.DamageRecord
 608.2j	impl	resolution reads what it needs when it needs it, and triggers wait until it's over
 608.2k	cited	MTG.Ref MTG.EventInfo MTG.Env.refs
 608.2m	cited	MTG.resolveTop
@@ -1277,7 +1277,7 @@ rule	class	declarations or note
 613.10	cited	MTG.PlayerQuality MTG.Env.playerQualities
 613.11	cited	MTG.PlayerQuality MTG.Layer MTG.Env.playerQualities
 614.1	cited	MTG.Replacement MTG.LastingKind MTG.Env.waiting
-614.1a	cited	MTG.Change.apply MTG.countersAfterChanges MTG.gainLife MTG.createTokens
+614.1a	cited	MTG.Change.apply MTG.countersAfterChanges MTG.gainLife MTG.createKinds
 614.1b	impl	`PlayerQuality.skips`
 614.1c	cited	MTG.AsEnters MTG.chooseAs MTG.replaceEntering
 614.1d	cited	MTG.replaceEntering
@@ -1333,7 +1333,7 @@ rule	class	declarations or note
 616.1c	cited	MTG.replaceEntering
 616.1d	cited	MTG.replaceEntering
 616.1e	cited	MTG.replaceEntering
-616.1f	cited	MTG.applyChanges MTG.createTokens
+616.1f	cited	MTG.applyChanges MTG.createKinds
 616.1g	impl	each event inside another one goes through `replaceMove` by itself
 616.2	cited	MTG.replaceEntering
 700.1	cited	MTG.Fact
@@ -1352,7 +1352,7 @@ rule	class	declarations or note
 700.3b	impl	piles are lists of objects (`Effect.piles`)
 700.3c	impl	piles are lists of objects (`Effect.piles`)
 700.3d	impl	piles are lists of objects (`Effect.piles`)
-700.4	cited	MTG.Env.cond MTG.Trigger.matches
+700.4	cited	MTG.Trigger.matches MTG.Env.cond
 700.5	cited	MTG.Env.amount
 700.5a	info	how terms are used
 700.6	cited	MTG.Env.amount MTG.Env.sat
@@ -1389,9 +1389,9 @@ rule	class	declarations or note
 701.6	cited	MTG.counterObjs
 701.6a	cited	MTG.leaveStack MTG.counterObjs
 701.6b	cited	MTG.counterObjs
-701.7	cited	MTG.createTokens
-701.7a	cited	MTG.createTokens
-701.7b	cited	MTG.createTokens
+701.7	cited	MTG.createKinds
+701.7a	cited	MTG.createKinds
+701.7b	cited	MTG.createKinds
 701.7c	info	how terms are used
 701.8	cited	MTG.destroyObjs
 701.8a	cited	MTG.doomed MTG.destroyObjs
@@ -1458,7 +1458,7 @@ rule	class	declarations or note
 701.20d	cited	MTG.Game.renew MTG.shuffleLibrary
 701.20e	cited	MTG.Game.learn MTG.lookAt
 701.21	cited	MTG.sacrificeObjs
-701.21a	cited	MTG.sacrificeObjs MTG.payOther
+701.21a	cited	MTG.Env.canSacrifice MTG.sacrificeObjs MTG.payOther
 701.22	cited	MTG.scryOrSurveil
 701.22a	cited	MTG.scryOrSurveil
 701.22b	cited	MTG.scryOrSurveil
@@ -1466,13 +1466,13 @@ rule	class	declarations or note
 701.22d	impl	`Trigger.scries` and `Trigger.surveils` see the finished action
 701.23	cited	MTG.lookFor MTG.execWith
 701.23a	cited	MTG.lookFor MTG.execWith
-701.23b	cited	MTG.lookFor MTG.execWith
+701.23b	cited	MTG.lookFor MTG.pickDifferent MTG.execWith
 701.23c	info	what a search may find is left to the player who searches
 701.23d	cited	MTG.lookFor MTG.execWith
 701.23e	cited	MTG.lookFor
 701.23f	cited	MTG.lookFor
 701.23g	cited	MTG.execWith
-701.23h	cited	MTG.lookFor
+701.23h	cited	MTG.lookFor MTG.pickDifferent
 701.23i	cited	MTG.lookFor
 701.23j	cited	MTG.execWith
 701.24	cited	MTG.shuffleLibrary
@@ -1496,7 +1496,7 @@ rule	class	declarations or note
 701.27b	info	physical handling
 701.27c	cited	MTG.Game.canTurnOver MTG.transformObjs
 701.27d	cited	MTG.Game.canTurnOver MTG.transformObjs
-701.27e	impl	`transformObjs` ignores what can't transform
+701.27e	cited	MTG.Game.canTurnOver
 701.27f	cited	MTG.execWith
 701.27g	cited	MTG.resolveTop
 701.27h	cited	MTG.Env.sat
@@ -1705,11 +1705,11 @@ rule	class	declarations or note
 702.5c	cited	MTG.Env.canAttach
 702.5d	cited	MTG.Env.canAttach
 702.6	info	title
-702.6a	cited	MTG.Keyword.expand
+702.6a	cited	MTG.Keyword.text
 702.6b	info	"X is a static ability", older cards and cross-references
-702.6c	cited	MTG.Keyword.expand
+702.6c	cited	MTG.Keyword.text
 702.6d	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
-702.6e	cited	MTG.Keyword.expand
+702.6e	cited	MTG.Keyword.text
 702.7	info	title
 702.7a	info	"X is a static ability", older cards and cross-references
 702.7b	cited	MTG.combatDamage MTG.Env.needsFirstStrikeStep
@@ -1792,7 +1792,7 @@ rule	class	declarations or note
 702.20b	cited	MTG.declareAttackers
 702.20c	impl	having a keyword twice is no different when only its presence is checked (`Chars.hasKeyword`)
 702.21	info	title
-702.21a	cited	MTG.Keyword.expand
+702.21a	cited	MTG.Keyword.text
 702.21b	cited	MTG.settleCost
 702.22	info	title
 702.22a	cited	MTG.Env.hasBanding
@@ -1808,19 +1808,19 @@ rule	class	declarations or note
 702.22k	cited	MTG.Env.bandedTogether MTG.assignBlocker
 702.22m	cited	MTG.Env.hasBanding
 702.23	info	title
-702.23a	cited	MTG.Keyword.expand
+702.23a	cited	MTG.Keyword.text
 702.23b	impl	the bonus is computed as the ability resolves
 702.23c	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.24	info	title
-702.24a	cited	MTG.Keyword.expand MTG.settleCost
-702.24b	cited	MTG.Keyword.expand
+702.24a	cited	MTG.Keyword.text MTG.settleCost
+702.24b	cited	MTG.Keyword.text
 702.25	info	title
-702.25a	cited	MTG.Keyword.expand
+702.25a	cited	MTG.Keyword.text
 702.25b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.26	info	title
 702.26a	cited	MTG.execWith MTG.untapStep
 702.26b	cited	MTG.Env.visible
-702.26c	cited	MTG.Game.phaseOut MTG.Game.phaseIn MTG.phaseOutObjs MTG.untapStep
+702.26c	cited	MTG.Env.canPhaseIn MTG.Game.phaseOut MTG.Game.phaseIn MTG.phaseOutObjs MTG.untapStep
 702.26d	cited	MTG.Env.visible
 702.26e	impl	effects keep naming a phased-out permanent, but nothing sees it (`Env.visible`)
 702.26f	impl	effects keep naming a phased-out permanent, but nothing sees it (`Env.visible`)
@@ -1839,34 +1839,34 @@ rule	class	declarations or note
 702.28b	cited	MTG.Env.canBlock MTG.shadow_evasion
 702.28c	impl	having a keyword twice is no different when only its presence is checked (`Chars.hasKeyword`)
 702.29	info	title
-702.29a	cited	MTG.Keyword.expand MTG.activateAbility
+702.29a	cited	MTG.Keyword.text MTG.activateAbility
 702.29b	impl	these abilities say in which zone they function, and exist in the others too
 702.29c	cited	MTG.activateAbility
 702.29d	cited	MTG.Trigger.cyclesOrDiscards
-702.29e	cited	MTG.Keyword.expand
+702.29e	cited	MTG.Keyword.text
 702.29f	impl	typecycling is cycling with a search
 702.30	info	title
-702.30a	cited	MTG.Keyword.expand
+702.30a	cited	MTG.Keyword.text
 702.30b	info	"X is a static ability", older cards and cross-references
 702.31	info	title
 702.31a	info	"X is a static ability", older cards and cross-references
 702.31b	cited	MTG.Env.canBlock
 702.31c	impl	having a keyword twice is no different when only its presence is checked (`Chars.hasKeyword`)
 702.32	info	title
-702.32a	cited	MTG.Keyword.expand
+702.32a	cited	MTG.Keyword.text
 702.33	info	title
-702.33a	cited	MTG.Keyword.expand
+702.33a	cited	MTG.Keyword.text
 702.33b	cited	MTG.castSpell
-702.33c	cited	MTG.Keyword.expand
+702.33c	cited	MTG.Keyword.text
 702.33d	cited	MTG.Env.cond MTG.castSpell
 702.33e	impl	`Cond.kicked`, `Cond.paid` and `CastInfo.tags` record which costs were paid
 702.33f	impl	`Cond.kicked`, `Cond.paid` and `CastInfo.tags` record which costs were paid
 702.33g	impl	`Cond.kicked`, `Cond.paid` and `CastInfo.tags` record which costs were paid
 702.33h	out	stickers
 702.34	info	title
-702.34a	cited	MTG.Keyword.expand MTG.leaveStack
+702.34a	cited	MTG.Keyword.text MTG.leaveStack
 702.35	info	title
-702.35a	cited	MTG.Keyword.expand MTG.discardCards
+702.35a	cited	MTG.Keyword.text MTG.discardCards
 702.35b	cited	MTG.discardCards
 702.35c	cited	MTG.discardCards
 702.36	info	title
@@ -1874,7 +1874,7 @@ rule	class	declarations or note
 702.36b	cited	MTG.Env.canBlock
 702.36c	impl	having a keyword twice is no different when only its presence is checked (`Chars.hasKeyword`)
 702.37	info	title
-702.37a	cited	MTG.Keyword.expand
+702.37a	cited	MTG.Keyword.text
 702.37b	cited	MTG.perform
 702.37c	impl	`Permission.faceDown`
 702.37d	impl	`Permission.faceDown`
@@ -1882,33 +1882,33 @@ rule	class	declarations or note
 702.37f	cited	MTG.perform
 702.37g	info	"X is a static ability", older cards and cross-references
 702.38	info	title
-702.38a	cited	MTG.Keyword.expand MTG.replaceEntering
+702.38a	cited	MTG.Keyword.text MTG.replaceEntering
 702.38b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.39	info	title
-702.39a	cited	MTG.Keyword.expand MTG.Env.mustBlockWhich
+702.39a	cited	MTG.Keyword.text MTG.Env.mustBlockWhich
 702.39b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.40	info	title
-702.40a	cited	MTG.Keyword.expand
+702.40a	cited	MTG.Keyword.text
 702.40b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.41	info	title
-702.41a	cited	MTG.Keyword.expand
+702.41a	cited	MTG.Keyword.text
 702.41b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.42	info	title
-702.42a	cited	MTG.Keyword.expand MTG.chooseModes
+702.42a	cited	MTG.Keyword.text MTG.chooseModes
 702.42b	cited	MTG.chooseModes
 702.43	info	title
-702.43a	cited	MTG.Keyword.expand
+702.43a	cited	MTG.Keyword.text
 702.43b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.44	info	title
-702.44a	cited	MTG.Keyword.expand
+702.44a	cited	MTG.Keyword.text
 702.44b	impl	`CastInfo.manaSpent`
-702.44c	cited	MTG.Keyword.expand
+702.44c	cited	MTG.Keyword.text
 702.44d	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.45	info	title
-702.45a	cited	MTG.Keyword.expand
+702.45a	cited	MTG.Keyword.text
 702.45b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.46	info	title
-702.46a	cited	MTG.Keyword.expand
+702.46a	cited	MTG.Keyword.text
 702.46b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.47	info	title
 702.47a	cited	MTG.castSpell
@@ -1917,14 +1917,14 @@ rule	class	declarations or note
 702.47d	cited	MTG.castSpell
 702.47e	cited	MTG.castSpell
 702.48	info	title
-702.48a	cited	MTG.Keyword.expand MTG.castSpell
+702.48a	cited	MTG.Keyword.text MTG.castSpell
 702.48b	cited	MTG.castSpell
 702.48c	cited	MTG.ManaCost.reduceBy
 702.49	info	title
-702.49a	cited	MTG.Keyword.expand
-702.49b	cited	MTG.Keyword.expand
-702.49c	cited	MTG.attackPlace
-702.49d	cited	MTG.Keyword.expand
+702.49a	cited	MTG.Keyword.text
+702.49b	cited	MTG.Keyword.text
+702.49c	cited	MTG.attackPlaces
+702.49d	cited	MTG.Keyword.text
 702.50	info	title
 702.50a	cited	MTG.leaveStack
 702.50b	cited	MTG.leaveStack
@@ -1937,10 +1937,10 @@ rule	class	declarations or note
 702.52a	cited	MTG.drawOne
 702.52b	impl	dredge needs enough cards in the library
 702.53	info	title
-702.53a	cited	MTG.Keyword.expand
+702.53a	cited	MTG.Keyword.text
 702.53b	impl	these abilities say in which zone they function, and exist in the others too
 702.54	info	title
-702.54a	cited	MTG.Keyword.expand
+702.54a	cited	MTG.Keyword.text
 702.54b	impl	`Amount.thisTurn`
 702.54c	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.55	info	title
@@ -1948,104 +1948,104 @@ rule	class	declarations or note
 702.55b	cited	MTG.Ability.haunt
 702.55c	cited	MTG.Ability.haunt
 702.56	info	title
-702.56a	cited	MTG.Keyword.expand
+702.56a	cited	MTG.Keyword.text
 702.56b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.57	info	title
 702.57a	cited	MTG.Ability.forecast
 702.57b	cited	MTG.Ability.forecast
 702.58	info	title
-702.58a	cited	MTG.Keyword.expand
+702.58a	cited	MTG.Keyword.text
 702.58b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.59	info	title
-702.59a	cited	MTG.Keyword.expand
+702.59a	cited	MTG.Keyword.text
 702.60	info	title
-702.60a	cited	MTG.Keyword.expand
+702.60a	cited	MTG.Keyword.text
 702.60b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.61	info	title
 702.61a	cited	MTG.Env.splitSecond MTG.Env.canActivate
 702.61b	cited	MTG.Env.splitSecond
 702.61c	impl	having a keyword twice is no different when only its presence is checked (`Chars.hasKeyword`)
 702.62	info	title
-702.62a	cited	MTG.Keyword.expand MTG.Env.asides MTG.perform
+702.62a	cited	MTG.Keyword.text MTG.Env.asides MTG.perform
 702.62b	impl	time counters in exile, and a `Permission` when the last is gone
 702.62c	cited	MTG.Env.asides
 702.62d	impl	time counters in exile, and a `Permission` when the last is gone
 702.63	info	title
-702.63a	cited	MTG.Keyword.expand
-702.63b	cited	MTG.Keyword.expand
+702.63a	cited	MTG.Keyword.text
+702.63b	cited	MTG.Keyword.text
 702.63c	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.64	info	title
-702.64a	cited	MTG.Keyword.expand
+702.64a	cited	MTG.Keyword.text
 702.64b	impl	one `Replacement.damage` for each instance and source
 702.64c	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.65	info	title
-702.65a	cited	MTG.Keyword.expand MTG.auraSwap
+702.65a	cited	MTG.Keyword.text MTG.auraSwap
 702.65b	cited	MTG.auraSwap
 702.66	info	title
 702.66a	cited	MTG.payWithHelp
 702.66b	cited	MTG.payWithHelp
 702.66c	impl	having a keyword twice is no different when only its presence is checked (`Chars.hasKeyword`)
 702.67	info	title
-702.67a	cited	MTG.Keyword.expand
+702.67a	cited	MTG.Keyword.text
 702.67b	info	"X is a static ability", older cards and cross-references
 702.67c	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.68	info	title
-702.68a	cited	MTG.Keyword.expand
+702.68a	cited	MTG.Keyword.text
 702.68b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.69	info	title
-702.69a	cited	MTG.Keyword.expand
+702.69a	cited	MTG.Keyword.text
 702.69b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.70	info	title
-702.70a	cited	MTG.Keyword.expand
+702.70a	cited	MTG.Keyword.text
 702.70b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.71	info	title
-702.71a	cited	MTG.Keyword.expand
+702.71a	cited	MTG.Keyword.text
 702.72	info	title
-702.72a	cited	MTG.Keyword.expand
-702.72b	cited	MTG.Keyword.expand
-702.72c	cited	MTG.Keyword.expand
+702.72a	cited	MTG.Keyword.text
+702.72b	cited	MTG.Keyword.text
+702.72c	cited	MTG.Keyword.text
 702.73	info	title
 702.73a	cited	MTG.Chars.hasSubtype MTG.Chars.sharesCreatureType
 702.74	info	title
-702.74a	cited	MTG.Keyword.expand
+702.74a	cited	MTG.Keyword.text
 702.75	info	title
-702.75a	cited	MTG.Keyword.expand
+702.75a	cited	MTG.Keyword.text
 702.75b	info	"X is a static ability", older cards and cross-references
 702.76	info	title
-702.76a	cited	MTG.DamageRecord MTG.Env.cond MTG.Keyword.expand
+702.76a	cited	MTG.DamageRecord MTG.Env.cond MTG.Keyword.text
 702.77	info	title
-702.77a	cited	MTG.Keyword.expand
+702.77a	cited	MTG.Keyword.text
 702.77b	impl	these abilities say in which zone they function, and exist in the others too
 702.78	info	title
-702.78a	cited	MTG.Keyword.expand
+702.78a	cited	MTG.Keyword.text
 702.78b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.79	info	title
-702.79a	cited	MTG.Keyword.expand
+702.79a	cited	MTG.Keyword.text
 702.80	info	title
 702.80a	cited	MTG.dealDamage
 702.80b	impl	damage looks at the source's characteristics, or its last known ones, wherever it is (`dealDamage`)
 702.80c	impl	damage looks at the source's characteristics, or its last known ones, wherever it is (`dealDamage`)
 702.80d	impl	having a keyword twice is no different when only its presence is checked (`Chars.hasKeyword`)
 702.81	info	title
-702.81a	cited	MTG.Keyword.expand
+702.81a	cited	MTG.Keyword.text
 702.82	info	title
 702.82a	cited	MTG.replaceEntering
 702.82b	cited	MTG.replaceEntering
 702.82c	cited	MTG.replaceEntering
 702.83	info	title
-702.83a	cited	MTG.Keyword.expand
+702.83a	cited	MTG.Keyword.text
 702.83b	info	see 506.5
 702.84	info	title
-702.84a	cited	MTG.Keyword.expand
+702.84a	cited	MTG.Keyword.text
 702.85	info	title
 702.85a	cited	MTG.execWith
 702.85b	cited	MTG.execWith
 702.85c	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.86	info	title
-702.86a	cited	MTG.Keyword.expand
+702.86a	cited	MTG.Keyword.text
 702.86b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.87	info	title
-702.87a	cited	MTG.Keyword.expand
+702.87a	cited	MTG.Keyword.text
 702.87b	info	"X is a static ability", older cards and cross-references
 702.87c	info	"X is a static ability", older cards and cross-references
 702.88	info	title
@@ -2063,18 +2063,18 @@ rule	class	declarations or note
 702.90e	impl	damage looks at the source's characteristics, or its last known ones, wherever it is (`dealDamage`)
 702.90f	impl	having a keyword twice is no different when only its presence is checked (`Chars.hasKeyword`)
 702.91	info	title
-702.91a	cited	MTG.Keyword.expand
+702.91a	cited	MTG.Keyword.text
 702.91b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.92	info	title
-702.92a	cited	MTG.Keyword.expand
+702.92a	cited	MTG.Keyword.text
 702.93	info	title
-702.93a	cited	MTG.Keyword.expand
+702.93a	cited	MTG.Keyword.text
 702.94	info	title
 702.94a	cited	MTG.drawOne
 702.94b	cited	MTG.drawOne
 702.95	info	title
-702.95a	cited	MTG.Keyword.expand
-702.95b	cited	MTG.Keyword.expand
+702.95a	cited	MTG.Keyword.text
+702.95b	cited	MTG.Keyword.text
 702.95c	cited	MTG.Env.canPair
 702.95d	cited	MTG.Env.canPair
 702.95e	cited	MTG.noteChanges
@@ -2083,20 +2083,20 @@ rule	class	declarations or note
 702.96b	cited	MTG.Ability.altText
 702.96c	cited	MTG.Ability.altText
 702.97	info	title
-702.97a	cited	MTG.Keyword.expand
+702.97a	cited	MTG.Keyword.text
 702.98	info	title
-702.98a	cited	MTG.Keyword.expand
+702.98a	cited	MTG.Keyword.text
 702.99	info	title
 702.99a	cited	MTG.chooseCipher
 702.99b	cited	MTG.chooseCipher
 702.99c	cited	MTG.chooseCipher
 702.100	info	title
-702.100a	cited	MTG.Keyword.expand
+702.100a	cited	MTG.Keyword.text
 702.100b	impl	evolve compares creatures only
 702.100c	impl	evolve compares creatures only
 702.100d	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.101	info	title
-702.101a	cited	MTG.Keyword.expand
+702.101a	cited	MTG.Keyword.text
 702.101b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.102	info	title
 702.102a	cited	MTG.Env.permissions
@@ -2104,8 +2104,8 @@ rule	class	declarations or note
 702.102c	cited	MTG.castSpell
 702.102d	cited	MTG.Chars.spellBody
 702.103	info	title
-702.103a	cited	MTG.Keyword.expand
-702.103b	cited	MTG.Keyword.expand
+702.103a	cited	MTG.Keyword.text
+702.103b	cited	MTG.Keyword.text
 702.103c	impl	`CastInfo.tags` of a copy are those of the original
 702.103d	impl	`CastInfo.tags` of a copy are those of the original
 702.103e	cited	MTG.Obj.unbestow MTG.resolveTop
@@ -2115,7 +2115,7 @@ rule	class	declarations or note
 702.104a	cited	MTG.replaceEntering
 702.104b	impl	the tribute that was paid is a designation
 702.105	info	title
-702.105a	cited	MTG.Keyword.expand
+702.105a	cited	MTG.Keyword.text
 702.105b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.106	info	title
 702.106a	out	conspiracies and Attractions
@@ -2125,57 +2125,57 @@ rule	class	declarations or note
 702.106e	out	conspiracies and Attractions
 702.106f	out	conspiracies and Attractions
 702.107	info	title
-702.107a	cited	MTG.Keyword.expand
+702.107a	cited	MTG.Keyword.text
 702.108	info	title
-702.108a	cited	MTG.Keyword.expand
+702.108a	cited	MTG.Keyword.text
 702.108b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.109	info	title
-702.109a	cited	MTG.Keyword.expand MTG.endOfTurnFates
+702.109a	cited	MTG.Keyword.text MTG.endOfTurnFates
 702.110	info	title
-702.110a	cited	MTG.Keyword.expand
-702.110b	cited	MTG.Deed MTG.Keyword.expand
+702.110a	cited	MTG.Keyword.text
+702.110b	cited	MTG.Deed MTG.Keyword.text
 702.111	info	title
 702.111a	info	"X is a static ability", older cards and cross-references
 702.111b	cited	MTG.Env.minBlockers MTG.Env.blocksLegal
 702.111c	impl	having a keyword twice is no different when only its presence is checked (`Chars.hasKeyword`)
 702.112	info	title
-702.112a	cited	MTG.Keyword.expand
+702.112a	cited	MTG.Keyword.text
 702.112b	impl	the tribute that was paid is a designation
 702.112c	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.113	info	title
 702.113a	cited	MTG.Ability.altText MTG.Ability.awakenLand
 702.113b	cited	MTG.Ability.altText
 702.114	info	title
-702.114a	cited	MTG.Keyword.expand
+702.114a	cited	MTG.Keyword.text
 702.115	info	title
-702.115a	cited	MTG.Keyword.expand
+702.115a	cited	MTG.Keyword.text
 702.115b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.116	info	title
-702.116a	cited	MTG.Keyword.expand
+702.116a	cited	MTG.Keyword.text
 702.116b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.117	info	title
-702.117a	cited	MTG.Keyword.expand
+702.117a	cited	MTG.Keyword.text
 702.118	info	title
 702.118a	info	"X is a static ability", older cards and cross-references
 702.118b	cited	MTG.Env.canBlock
 702.118c	impl	having a keyword twice is no different when only its presence is checked (`Chars.hasKeyword`)
 702.119	info	title
 702.119a	cited	MTG.castSpell
-702.119b	cited	MTG.Keyword.expand
+702.119b	cited	MTG.Keyword.text
 702.119c	cited	MTG.castSpell
 702.120	info	title
 702.120a	cited	MTG.castSpell
 702.121	info	title
-702.121a	cited	MTG.Keyword.expand
+702.121a	cited	MTG.Keyword.text
 702.121b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.122	info	title
-702.122a	cited	MTG.Keyword.expand
+702.122a	cited	MTG.Keyword.text
 702.122b	cited	MTG.Deed MTG.activateAbility
 702.122c	cited	MTG.Deed MTG.Env.sat MTG.activateAbility
-702.122d	cited	MTG.Quality MTG.Keyword.expand
-702.122e	cited	MTG.Deed MTG.Keyword.expand MTG.Trigger.matches
+702.122d	cited	MTG.Quality MTG.Keyword.text
+702.122e	cited	MTG.Deed MTG.Trigger.matches MTG.Keyword.text
 702.123	info	title
-702.123a	cited	MTG.Keyword.expand
+702.123a	cited	MTG.Keyword.text
 702.123b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.124	cited	MTG.Partner
 702.124a	cited	MTG.Partner MTG.Card.canPartner MTG.canLead
@@ -2192,7 +2192,7 @@ rule	class	declarations or note
 702.124m	cited	MTG.Card.canPartner
 702.124n	cited	MTG.Env.sat
 702.125	info	title
-702.125a	cited	MTG.Keyword.expand
+702.125a	cited	MTG.Keyword.text
 702.125b	impl	players who left aren't opponents any more
 702.125c	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.126	info	title
@@ -2202,12 +2202,12 @@ rule	class	declarations or note
 702.127	info	title
 702.127a	cited	MTG.Card.twoWays MTG.Env.permissions
 702.128	info	title
-702.128a	cited	MTG.Keyword.expand
+702.128a	cited	MTG.Keyword.text
 702.128b	impl	`Obj.designations`
 702.129	info	title
-702.129a	cited	MTG.Keyword.expand
+702.129a	cited	MTG.Keyword.text
 702.130	info	title
-702.130a	cited	MTG.Keyword.expand
+702.130a	cited	MTG.Keyword.text
 702.130b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.131	info	title
 702.131a	cited	MTG.resolveTop
@@ -2217,21 +2217,21 @@ rule	class	declarations or note
 702.132	info	title
 702.132a	cited	MTG.payWithHelp
 702.133	info	title
-702.133a	cited	MTG.Keyword.expand
+702.133a	cited	MTG.Keyword.text
 702.134	info	title
-702.134a	cited	MTG.Keyword.expand
+702.134a	cited	MTG.Keyword.text
 702.134b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
-702.134c	cited	MTG.Deed MTG.Keyword.expand MTG.Trigger.matches
+702.134c	cited	MTG.Deed MTG.Trigger.matches MTG.Keyword.text
 702.135	info	title
-702.135a	cited	MTG.Keyword.expand
+702.135a	cited	MTG.Keyword.text
 702.135b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.136	info	title
-702.136a	cited	MTG.Keyword.expand
+702.136a	cited	MTG.Keyword.text
 702.136b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.137	info	title
-702.137a	cited	MTG.Keyword.expand
+702.137a	cited	MTG.Keyword.text
 702.138	info	title
-702.138a	cited	MTG.Keyword.expand
+702.138a	cited	MTG.Keyword.text
 702.138b	impl	`Cond.kicked`, `Cond.paid` and `CastInfo.tags` record which costs were paid
 702.138c	impl	`Cond.paid` with the tag "escape", and `Cost.tapToReduce` while paying
 702.138d	impl	`Cond.paid` with the tag "escape", and `Cost.tapToReduce` while paying
@@ -2241,26 +2241,26 @@ rule	class	declarations or note
 702.139c	cited	MTG.perform
 702.139d	cited	MTG.perform
 702.140	info	title
-702.140a	cited	MTG.Keyword.expand
+702.140a	cited	MTG.Keyword.text
 702.140b	cited	MTG.resolveTop
 702.140c	cited	MTG.merge
 702.140d	cited	MTG.Trigger.matches MTG.merge
 702.140e	cited	MTG.merge
 702.140f	cited	MTG.merge
 702.141	info	title
-702.141a	cited	MTG.Keyword.expand
+702.141a	cited	MTG.Keyword.text
 702.142	info	title
 702.142a	cited	MTG.Ability.boast
 702.142b	cited	MTG.Deed MTG.Trigger.matches MTG.activateAbility
 702.143	info	title
 702.143a	cited	MTG.Env.asides MTG.perform
 702.143b	cited	MTG.perform
-702.143c	cited	MTG.Keyword.expand
+702.143c	cited	MTG.Keyword.text
 702.143d	cited	MTG.Act.becomeForetold
 702.143e	info	how face-down cards are kept and shown
 702.143f	info	how face-down cards are kept and shown
 702.144	info	title
-702.144a	cited	MTG.Keyword.expand
+702.144a	cited	MTG.Keyword.text
 702.145	info	title
 702.145a	info	"X is a static ability", older cards and cross-references
 702.145b	cited	MTG.noteChanges
@@ -2270,7 +2270,7 @@ rule	class	declarations or note
 702.145f	cited	MTG.noteChanges
 702.145g	cited	MTG.noteChanges
 702.146	info	title
-702.146a	cited	MTG.Keyword.expand
+702.146a	cited	MTG.Keyword.text
 702.146b	impl	`CastInfo.tags` of a copy are those of the original
 702.147	info	title
 702.147a	cited	MTG.Env.canBlockAtAll MTG.Env.canBlock
@@ -2278,22 +2278,22 @@ rule	class	declarations or note
 702.148a	cited	MTG.Ability.altText
 702.148b	cited	MTG.Ability.altText
 702.149	info	title
-702.149a	cited	MTG.Keyword.expand
+702.149a	cited	MTG.Keyword.text
 702.149b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
-702.149c	cited	MTG.Deed MTG.Keyword.expand MTG.Trigger.matches
+702.149c	cited	MTG.Deed MTG.Trigger.matches MTG.Keyword.text
 702.150	info	title
 702.150a	cited	MTG.replaceEntering
 702.151	info	title
-702.151a	cited	MTG.Keyword.expand
-702.151b	cited	MTG.Keyword.expand
+702.151a	cited	MTG.Keyword.text
+702.151b	cited	MTG.Keyword.text
 702.152	info	title
-702.152a	cited	MTG.Keyword.expand MTG.endOfTurnFates
+702.152a	cited	MTG.Keyword.text MTG.endOfTurnFates
 702.152b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.153	info	title
-702.153a	cited	MTG.Keyword.expand
+702.153a	cited	MTG.Keyword.text
 702.153b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.154	info	title
-702.154a	cited	MTG.Keyword.expand
+702.154a	cited	MTG.Keyword.text
 702.154b	cited	MTG.declareAttackers
 702.154c	cited	MTG.declareAttackers
 702.154d	cited	MTG.declareAttackers
@@ -2302,9 +2302,9 @@ rule	class	declarations or note
 702.155b	cited	MTG.replaceEntering
 702.155c	impl	having a keyword twice is no different when only its presence is checked (`Chars.hasKeyword`)
 702.156	info	title
-702.156a	cited	MTG.Keyword.expand
+702.156a	cited	MTG.Keyword.text
 702.157	info	title
-702.157a	cited	MTG.Keyword.expand
+702.157a	cited	MTG.Keyword.text
 702.157b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.158	info	title
 702.158a	cited	MTG.checkSBA
@@ -2318,11 +2318,11 @@ rule	class	declarations or note
 702.160	info	title
 702.160a	cited	MTG.Env.permissions
 702.161	info	title
-702.161a	cited	MTG.Keyword.expand
+702.161a	cited	MTG.Keyword.text
 702.162	info	title
-702.162a	cited	MTG.Keyword.expand
+702.162a	cited	MTG.Keyword.text
 702.163	info	title
-702.163a	cited	MTG.Keyword.expand
+702.163a	cited	MTG.Keyword.text
 702.164	info	title
 702.164a	info	"X is a static ability", older cards and cross-references
 702.164b	impl	`Amount.thatMuch` of all toxic abilities
@@ -2333,7 +2333,7 @@ rule	class	declarations or note
 702.165c	cited	MTG.Ability.backup
 702.165d	cited	MTG.Effect.settleBackup
 702.166	info	title
-702.166a	cited	MTG.Keyword.expand
+702.166a	cited	MTG.Keyword.text
 702.166b	impl	`Cond.kicked`, `Cond.paid` and `CastInfo.tags` record which costs were paid
 702.166c	impl	`Cond.kicked`, `Cond.paid` and `CastInfo.tags` record which costs were paid
 702.166d	impl	`Cond.kicked`, `Cond.paid` and `CastInfo.tags` record which costs were paid
@@ -2357,18 +2357,18 @@ rule	class	declarations or note
 702.170a	cited	MTG.Env.asides MTG.perform
 702.170b	cited	MTG.perform
 702.170c	cited	MTG.Act.becomePlotted
-702.170d	cited	MTG.Keyword.expand
+702.170d	cited	MTG.Keyword.text
 702.170e	cited	MTG.Deed MTG.perform
 702.170f	cited	MTG.Env.asides
 702.171	info	title
-702.171a	cited	MTG.Keyword.expand
+702.171a	cited	MTG.Keyword.text
 702.171b	impl	`Obj.designations`
 702.171c	cited	MTG.Deed MTG.activateAbility
 702.172	info	title
 702.172a	info	"X is a static ability", older cards and cross-references
 702.172b	info	"X is a static ability", older cards and cross-references
 702.173	info	title
-702.173a	cited	MTG.DamageRecord MTG.Env.cond MTG.Keyword.expand
+702.173a	cited	MTG.DamageRecord MTG.Env.cond MTG.Keyword.text
 702.174	info	title
 702.174a	cited	MTG.castSpell MTG.Ability.mayGift
 702.174b	cited	MTG.Ability.gift MTG.Ability.giftSpell
@@ -2383,10 +2383,10 @@ rule	class	declarations or note
 702.174k	cited	MTG.Ability.mayGift
 702.174m	impl	`Cond.kicked`, `Cond.paid` and `CastInfo.tags` record which costs were paid
 702.175	info	title
-702.175a	cited	MTG.Keyword.expand
+702.175a	cited	MTG.Keyword.text
 702.175b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.176	info	title
-702.176a	cited	MTG.Keyword.expand
+702.176a	cited	MTG.Keyword.text
 702.177	info	title
 702.177a	cited	MTG.Ability.exhaust
 702.177b	cited	MTG.Deed MTG.Env.amount MTG.activateAbility
@@ -2401,47 +2401,47 @@ rule	class	declarations or note
 702.179e	cited	MTG.Ability.maxSpeed
 702.179f	cited	MTG.Ability.maxSpeed
 702.180	info	title
-702.180a	cited	MTG.Keyword.expand
+702.180a	cited	MTG.Keyword.text
 702.180b	impl	`Cond.paid` with the tag "escape", and `Cost.tapToReduce` while paying
 702.181	info	title
-702.181a	cited	MTG.Keyword.expand
+702.181a	cited	MTG.Keyword.text
 702.182	info	title
-702.182a	cited	MTG.Keyword.expand
+702.182a	cited	MTG.Keyword.text
 702.183	info	title
 702.183a	info	"X is a static ability", older cards and cross-references
 702.184	info	title
-702.184a	cited	MTG.Keyword.expand
+702.184a	cited	MTG.Keyword.text
 702.184b	info	"X is a static ability", older cards and cross-references
-702.184c	cited	MTG.Quality MTG.Env.amount MTG.Keyword.expand
+702.184c	cited	MTG.Quality MTG.Env.amount MTG.Keyword.text
 702.185	info	title
-702.185a	cited	MTG.Keyword.expand MTG.endOfTurnFates
+702.185a	cited	MTG.Keyword.text MTG.endOfTurnFates
 702.185b	cited	MTG.endOfTurnFates
 702.185c	cited	MTG.Deed MTG.Env.amount MTG.castSpell
 702.186	info	title
 702.186a	info	"X is a static ability", older cards and cross-references
 702.186b	cited	MTG.Ability.whenHarnessed
 702.187	info	title
-702.187a	cited	MTG.Keyword.expand
-702.187b	cited	MTG.Keyword.expand
-702.187c	cited	MTG.Keyword.expand
+702.187a	cited	MTG.Keyword.text
+702.187b	cited	MTG.Keyword.text
+702.187c	cited	MTG.Keyword.text
 702.188	info	title
-702.188a	cited	MTG.Keyword.expand
+702.188a	cited	MTG.Keyword.text
 702.189	info	title
-702.189a	cited	MTG.Keyword.expand
-702.189b	cited	MTG.Deed MTG.Keyword.expand
+702.189a	cited	MTG.Keyword.text
+702.189b	cited	MTG.Deed MTG.Keyword.text
 702.190	info	title
-702.190a	cited	MTG.Keyword.expand
-702.190b	cited	MTG.attackPlace MTG.resolveTop
+702.190a	cited	MTG.Keyword.text
+702.190b	cited	MTG.attackPlaces MTG.resolveTop
 702.191	info	title
-702.191a	cited	MTG.Keyword.expand
+702.191a	cited	MTG.Keyword.text
 702.191b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.192	info	title
 702.192a	cited	MTG.leaveStack
 702.193	info	title
-702.193a	cited	MTG.Ability.powerUp
+702.193a	cited	MTG.Env.powerUps MTG.Ability.powerUp
 702.193b	cited	MTG.ManaCost.reduceBy
 702.194	info	title
-702.194a	cited	MTG.Keyword.expand
+702.194a	cited	MTG.Keyword.text
 702.194b	impl	`Cond.kicked`, `Cond.paid` and `CastInfo.tags` record which costs were paid
 702.194c	impl	`Cond.kicked`, `Cond.paid` and `CastInfo.tags` record which costs were paid
 702.195	info	title
@@ -2449,8 +2449,8 @@ rule	class	declarations or note
 702.195b	cited	MTG.checkSBA
 702.195c	impl	a player's designations are permanent and are seen by the next computation
 702.196	info	title
-702.196a	cited	MTG.Keyword.expand
-702.196b	cited	MTG.Quality MTG.Keyword.expand
+702.196a	cited	MTG.Keyword.text
+702.196b	cited	MTG.Quality MTG.Keyword.text
 703.1	info	how turn-based and state-based actions work
 703.1a	info	how turn-based and state-based actions work
 703.2	info	how turn-based and state-based actions work
@@ -2512,8 +2512,8 @@ rule	class	declarations or note
 704.7	cited	MTG.checkSBA
 704.8	cited	MTG.checkSBA
 705.1	cited	MTG.Query MTG.flipCoin MTG.execWith
-705.2	cited	MTG.flipCoin MTG.execWith
-705.3	cited	MTG.flipCoin
+705.2	cited	MTG.flipCoin MTG.countHeads MTG.execWith
+705.3	cited	MTG.flipCoin MTG.countHeads
 706.1	cited	MTG.Query MTG.rollDice MTG.execWith
 706.1a	cited	MTG.rollDice MTG.execWith
 706.1b	info	dice and result tables
@@ -2623,7 +2623,7 @@ rule	class	declarations or note
 712.2a	info	appearance and handling
 712.2b	info	appearance and handling
 712.2c	info	appearance and handling
-712.3	info	appearance and handling
+712.3	cited	MTG.Game.canTurnOver
 712.3a	info	appearance and handling
 712.3b	info	appearance and handling
 712.3c	info	appearance and handling

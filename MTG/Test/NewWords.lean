@@ -147,6 +147,7 @@ private def payingTests : List Test :=
 private def turnTests : List Test :=
   let shy := cr "Shy" 1 3 3 [selfHas [.quality .cantAttackAlone]]
   let guarded := walker "Jace" 5 [selfHas [.quality (.attackedByAtMost 1)]]
+  let raid := sorcery "Raid" 3 [kw .sneak 0 (g 1), spell (.create .you 1 (tok "Imp" [.red] [.imp] 2 2) (tapped := true) (attacking := true))]
   let light := sorcery "Light" 1 [spell (.destroy T) [{ upTo 9 .creature with totalAtMost := some (.power, 4) }]]
   let up := cr "Hero" 9 2 2 [.powerUp { cost := g 1, body := Body.of (grow me) }]
   let lens := card "Lens" [.generic 1] { types := [.artifact] } [selfHas [.quality .mayStayTapped], act [.tap] (.modify T [.modPT 3 0] .whileSourceTapped) [tgt .creature]]
@@ -164,6 +165,12 @@ private def turnTests : List Test :=
     loyal "Jace" 5 <| k "one attacker for a planeswalker" [{ field := [bear "A", bear "B"] }, { field := [guarded] }]
       [[.attack ["A attacks Jace", "B attacks Jace"], .attack ["A attacks Jace", "B"], .wait .main2]]
       fun r => [("one each", r.counters "Jace" .loyalty == 3 && r.life 1 == 18)],
+    loyal "Jace" 5 <| k "tokens of a spell cast with sneak attack anyone" [{ field := bear :: wastes 1, hand := [raid] }, { field := [walker "Jace" 5 []] }]
+      [[.attack ["Bear attacks Jace"], .wait .declareBlockers, .cast "Raid" 1, .pick ["player 1"], .wait .main2]]
+      fun r => [("the player", r.life 1 == 18 && r.counters "Jace" .loyalty == 5), ("Bear is back", has r .hand "Bear")],
+    loyal "Jace" 5 <| k "a creature cast with sneak attacks the same" [{ field := bear :: wastes 1, hand := [cr "Sly" 3 2 2 [kw .sneak 0 (g 1)]] }, { field := [walker "Jace" 5 []] }]
+      [[.attack ["Bear attacks Jace"], .wait .declareBlockers, .cast "Sly" 1, .wait .main2]]
+      fun r => [("Jace", r.life 1 == 20 && r.counters "Jace" .loyalty == 3)],
     k "total power of the targets" [{ field := wastes 1, hand := [light] }, { field := [bear "Three" 3 3, bear "Two" 2 2, bear "Too" 2 2] }]
       [[.cast "Light", .pick ["Three"], .pick ["Two"]]] (unfinished := true) fun r => [("only one fits", r.count .graveyard "Three" == 1 && has r .battlefield "Two" && has r .battlefield "Too")],
     k "the total grows" [{ field := wastes 1, hand := [light] }, { field := [bear "Two" 2 2, bear "Too" 2 2] ++ wastes 1, hand := [instant "Pump" 1 [spell (pump T 1 1) [tgt .creature]]] }]
