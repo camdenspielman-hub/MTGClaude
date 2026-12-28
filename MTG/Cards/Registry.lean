@@ -8,8 +8,10 @@ import MTG.Cards.Prelude
 that `cards_in% FDN` can list everything that has been declared for a set.  Costs and type lines are
 checked as they are read: a misspelled subtype is a compile-time error.
 
-The back face of a double-faced card follows its front face: `back "Name" "G" "Creature — Elf" 2/2 [ … ]`,
-where the second string gives the color indicator.  `reprint 264 "Evolving Wilds"` lists a card that was
+The other face of a card follows its front face.  For a double-faced card that transforms that's
+`back "Name" "G" "Creature — Elf" 2/2 [ … ]`, where the second string gives the color indicator.  The others
+have a mana cost there: `adventure`, `prepare` (the prepare spell of a preparation card, 723) and `other`
+(the back of a modal double-faced card).  `reprint 264 "Evolving Wilds"` lists a card that was
 declared for an earlier set.
 -/
 
@@ -25,8 +27,10 @@ initialize cardExt : SimplePersistentEnvExtension (String × Nat × Name) (Array
 
 syntax cardStats := (ppSpace num "/" num)? (&" loyalty " num)? (ppSpace term:max)?
 
+syntax otherFace := &"back " <|> &"adventure " <|> &"prepare " <|> &"other "
+
 syntax (name := cardDecl)
-  "defcard " num str str str cardStats (ppLine &"back " str str str cardStats)? : command
+  "defcard " num str str str cardStats (ppLine otherFace str str str cardStats)? : command
 
 syntax (name := reprintDecl) "reprint " num str : command
 
@@ -60,16 +64,23 @@ private def faceTerm (name line : TSyntax `str) (cost indicator : Term) (stats :
 def elabDefcard : CommandElab := fun stx => do
   match stx with
   | `(defcard $n:num $name:str $cost:str $line:str $stats:cardStats
-        $[back $name':str $colors:str $line':str $stats':cardStats]?) => do
+        $[$kind:otherFace $name':str $second:str $line':str $stats':cardStats]?) => do
     let id := mkIdentFrom name (Name.mkSimple name.getString)
-    let cost ← if cost.getString == "" then `(none) else `(some (mana! $cost))
-    let front ← faceTerm name line cost (← `([])) stats
-    match name', colors, line', stats' with
-    | some name', some colors, some line', some stats' =>
-      let other ← faceTerm name' line' (← `(none)) (← colorLetters colors) stats'
-      elabCommand (← `(def $id : Card :=
-        { front := $front, back := some $other, layout := .transforming }))
-    | _, _, _, _ => elabCommand (← `(def $id : Card := { front := $front }))
+    let costTerm (cost : TSyntax `str) : CommandElabM Term :=
+      if cost.getString == "" then `(none) else `(some (mana! $cost))
+    let front ← faceTerm name line (← costTerm cost) (← `([])) stats
+    match kind, name', second, line', stats' with
+    | some kind, some name', some second, some line', some stats' =>
+      let word := (kind.raw.find? (·.isAtom)).elim "" (·.getAtomVal.trimAscii.toString)
+      let layout : Term ← match word with
+        | "back" => `(Layout.transforming)
+        | "adventure" => `(Layout.adventure)
+        | "prepare" => `(Layout.preparation)
+        | _ => `(Layout.modalDoubleFaced)
+      let other ← if word == "back" then faceTerm name' line' (← `(none)) (← colorLetters second) stats'
+        else faceTerm name' line' (← costTerm second) (← `([])) stats'
+      elabCommand (← `(def $id : Card := { front := $front, back := some $other, layout := $layout }))
+    | _, _, _, _, _ => elabCommand (← `(def $id : Card := { front := $front }))
     record n.getNat ((← getCurrNamespace) ++ id.getId)
   | _ => throwUnsupportedSyntax
 

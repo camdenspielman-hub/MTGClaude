@@ -81,6 +81,10 @@ def cycling (m : ManaCost) (f : Filter := .any) : Ability :=
   .keyword { kind := .cycling, cost := [.mana m], quality := f }
 def morph (m : ManaCost) : Ability := .keyword { kind := .morph, cost := [.mana m] }
 def affinity (f : Filter) : Ability := .keyword { kind := .affinity, quality := f }
+/-- a keyword with a number, such as `.kwN .toxic 1` -/
+def kwN (k : KeywordKind) (n : Nat) : Ability := .keyword { kind := k, n }
+/-- a keyword with a cost, such as `.kwCost .sneak [.mana (mana! "{1}{U}")]` -/
+def kwCost (k : KeywordKind) (cost : List Cost) (n : Nat := 0) : Ability := .keyword { kind := k, cost, n }
 end Ability
 
 /-- "gains flying", "has flying" -/
@@ -172,6 +176,10 @@ def attacks (e : Effect) (targets : List TargetSpec := []) (cond : Cond := .alwa
 /-- "At the beginning of your …" -/
 def atYour (s : Step) (e : Effect) (targets : List TargetSpec := []) (cond : Cond := .always) : Ability :=
   whenever (.begins s .you) e targets cond
+
+/-- A chapter ability of a Saga: `chapter [2, 3]` is "II, III — …". -/
+def chapter (ns : List Nat) (e : Effect) (targets : List TargetSpec := []) : Ability :=
+  whenever (.chapter ns) e targets
 
 /-- "Whenever this deals combat damage to a player, …" -/
 def hitsPlayer (e : Effect) (targets : List TargetSpec := []) : Ability :=

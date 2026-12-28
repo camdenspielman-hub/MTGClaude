@@ -40,7 +40,7 @@ COLOR = dict(W="white", U="blue", B="black", R="red", G="green")
 # reprints are defined in the files of an earlier set
 source = "\n".join(p.read_text() for p in sorted((root / "MTG/Cards").glob("*/*.lean")))
 defs = {}
-for m in re.finditer(r'^(?:defcard \d+|  back) "([^"]*)" (.*?)(?=^defcard|^  back|^reprint|^/--|^def |^end )',
+for m in re.finditer(r'^(?:defcard \d+|  (?:back|adventure|prepare|other)) "([^"]*)" (.*?)(?=^defcard|^  (?:back|adventure|prepare|other) "|^reprint|^/--|^def |^end )',
                      source, re.S | re.M):
     defs[m[1]] = m[2]
 

@@ -13,6 +13,12 @@ import MTG.Test.Whole
 import MTG.Test.Remaining
 import MTG.Test.Order
 import MTG.Test.LorwynRulings
+import MTG.Test.TMT
+import MTG.Test.SOS
+import MTG.Test.MSH
+import MTG.Test.HOB
+import MTG.Test.FRA
+import MTG.Test.TRK
 import MTG.Test.Sight
 
 /-!
@@ -29,7 +35,8 @@ open MTG.Test
 
 def allTests : List Test :=
   ruleTests ++ keywordTests ++ mechanicTests ++ moreKeywordTests ++ cardTests ++ moreCardTests ++
-    missingRuleTests ++ deedTests ++ moreCombatTests ++ choiceTests ++ detailTests ++ copyTests ++ wholeTests ++ remainingTests ++ orderTests ++ sightTests ++ lorwynTests ++ lorwynBlue ++ lorwynBlack ++ lorwynRed ++ lorwynGreen ++ lorwynGold ++ lorwynRulings
+    missingRuleTests ++ deedTests ++ moreCombatTests ++ choiceTests ++ detailTests ++ copyTests ++ wholeTests ++ remainingTests ++ orderTests ++ sightTests ++ lorwynTests ++ lorwynBlue ++ lorwynBlack ++ lorwynRed ++ lorwynGreen ++ lorwynGold ++ lorwynRulings ++
+    allTMT ++ allSOS ++ allMSH ++ allHOB ++ allFRA ++ allTRK
 
 /-- Run the scenarios with these names, or all of them; of those, every `parts`-th one. -/
 def scenarios (names : List String) (part : Nat := 0) (parts : Nat := 1) : IO Bool := do

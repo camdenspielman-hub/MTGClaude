@@ -94,5 +94,5 @@ def main (args : List String) : IO UInt32 := do
   | ["watch"] => watch 1
   | ["watch", seed] => watch (seed.toNat?.getD 1)
   | _ =>
-    IO.println "usage: mtg cards [SET]   list the cards of FDN and ECL, or of one of them\n       mtg watch [SEED]  watch two random players"
+    IO.println "usage: mtg cards [SET]   list the cards of all sets, or of one of them\n       mtg watch [SEED]  watch two random players"
     return 1
