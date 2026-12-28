@@ -127,7 +127,7 @@ def planMana (e : Env) (p : PlayerId) (cost : ManaCost) (pu : Purpose) : Option 
 def purposeNow (g : Game) : Purpose :=
   match g.stack.head? with
   | some s => match (g.obj s).text with
-    | some t => .activate t.ctx.source
+    | some t => .activate t.ctx.source (g.env.keywordOf t.key)
     | none => .cast s
   | none => .other
 
@@ -194,9 +194,11 @@ def affordable (g : Game) (p : PlayerId) (a : Action) : Bool :=
       (planMana e p (mana.reduceBy lessMana) (.cast o)).isSome
   | .activate k => match (e.activatable p).find? (·.1.key == k) with
     | none => false
-    | some (_, a) =>
+    | some (i, a) =>
       let mana := a.cost.flatMap fun | .mana m => m | _ => []
-      mana.isEmpty || (planMana e p (roughCostFor e p (.activate k.obj) mana) (.activate k.obj)).isSome
+      let (more, less, lessBy) := e.abilityCostChanges p i a
+      let mana := ManaCost.reduce (.generic more :: roughCostFor e p (.activate k.obj (e.keywordOf k)) mana) less
+      (planMana e p (mana.reduceBy lessBy) (.activate k.obj (e.keywordOf k))).isSome
   | _ => true
 
 /-- Answer the questions that come up while paying mana.  `none` for other questions. -/

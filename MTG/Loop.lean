@@ -69,6 +69,7 @@ def Game.snapshot (g : Game) (who : Option (PlayerId × Nat) := none) : Snapshot
     tallies := ([g.creaturesDied, g.permanentsDied, g.deeds.length, g.damageLog.length, g.arrivals.length] ++
       players.flatMap fun p => [p.stats.lifeGained, p.stats.lifeLost, p.stats.cardsDrawn, p.stats.spellsCast,
         p.stats.descended, p.stats.damageTaken]).map Int.ofNat
+    past := g.memory.length
     special := players.flatMap fun p => [(.tokensCreated, (p.stats.tokensCreated : Int)),
       (.countersOnCreatures, (p.stats.countersOnCreatures : Int))] }
 
@@ -110,30 +111,47 @@ def loopsEvery (bound times n : Nat) (seen : List Snapshot) : Bool :=
       rows.all (fun r => r.length == columns.length) && columns.all (steady bound) &&
         moving.all fun c => columns.all (apart c)
 
-/-- Writes down the greatest number in a text, and which statistics of the turn it asks for. -/
-private def numberReader : Words (StateM (Nat × List TurnStat)) where
+/-- What a text says that could decide whether a loop goes on. -/
+private structure Reading where
+  /-- the greatest number in it -/
+  number : Nat := 0
+  /-- the statistics of the turn it asks for -/
+  stats : List TurnStat := []
+  /-- the events it looks back at -/
+  past : List Trigger := []
+
+private def numberReader : Words (StateM Reading) where
   color := pure
   subtype := pure
   creature := pure
   land := pure
   symbol := pure
   mana := pure
-  number n := do modify fun (m, l) => (max n m, l); return n
-  integer n := do modify fun (m, l) => (max n.natAbs m, l); return n
-  stat s := do modify fun (m, l) => (m, if l.contains s then l else s :: l); return s
+  number n := do modify fun r => { r with number := max n r.number }; return n
+  integer n := do modify fun r => { r with number := max n.natAbs r.number }; return n
+  stat s := do modify fun r => { r with stats := if r.stats.contains s then r.stats else s :: r.stats }; return s
+  past t := do modify fun r => { r with past := if r.past.contains t then r.past else t :: r.past }; return t
   token _ new := pure new
 
-/-- The greatest number written on anything in the game that could matter for what goes on by itself, and the
-statistics of the turn that are read there. -/
-def Game.written (g : Game) : Nat × List TurnStat :=
+/-- The greatest number written on anything in the game that could matter for what goes on by itself, the
+statistics of the turn that are read there, and the events of the turn that are counted, each with the object
+that counts them. -/
+def Game.written (g : Game) : Nat × List TurnStat × List (ObjId × Trigger) :=
   let e := g.env
-  let abilities := (e.visible .battlefield ++ g.stack ++ g.exile ++ g.command).flatMap fun o =>
-    (e.chars o).abilities.map (·.ability)
+  let sources := (e.visible .battlefield ++ g.stack ++ g.exile ++ g.command).map fun o =>
+    (o, (e.chars o).abilities.map (·.ability))
   let bodies := g.stack.filterMap (fun o => (g.obj o).text.map (·.body)) ++ g.pending.map (·.body)
-  let read : StateM (Nat × List TurnStat) Unit := do
-    for a in abilities.eraseDups do let _ ← a.walk numberReader Reword.depth
-    for b in bodies.eraseDups do let _ ← b.walk numberReader Reword.depth
-  (read.run (0, [])).2
+  let read (as : List Ability) (bs : List Body) : Reading :=
+    let all : StateM Reading Unit := do
+      for a in as do let _ ← a.walk numberReader Reword.depth
+      for b in bs do let _ ← b.walk numberReader Reword.depth
+    (all.run {}).2
+  let all := read (sources.flatMap (·.2)).eraseDups bodies.eraseDups
+  let past := if all.past.isEmpty then [] else
+    (sources.flatMap fun (o, as) => (read as []).past.map (o, ·)) ++
+      (g.stack.filterMap (fun o => (g.obj o).text) |>.flatMap fun t => (read [] [t.body]).past.map (t.ctx.source, ·)) ++
+      g.pending.flatMap fun p => (read [] [p.body]).past.map (p.ctx.source, ·)
+  (all.number, all.stats, past)
 
 /-- The same things keep happening, and nothing suggests that they will ever stop. -/
 @[cr "104.4b" "733.4"]
@@ -144,11 +162,15 @@ def Game.looping (g : Game) : Bool :=
       | some a, some b => a.objects.length == b.objects.length && a.cards == b.cards && a.step == b.step
       | _, _ => false
   !periods.isEmpty && (
-    let (number, stats) := g.written
+    let (number, stats, past) := g.written
     -- every number in the rules that a player's life or counters are compared with is at most 21
     let bound := 2 * max 21 number
+    let e := g.env
+    let count (n : Nat) (o : ObjId) (t : Trigger) : Int :=
+      ({ e with g := { g with memory := g.memory.take n }, c := ctxFor g (e.controller o) o }).amount (.happened t)
     let seen := seen.map fun s => { s with
-      tallies := s.tallies ++ (s.special.filter fun (t, _) => stats.contains t).map (·.2) }
+      tallies := s.tallies ++ (s.special.filter fun (t, _) => stats.contains t).map (·.2) ++
+        past.map fun (o, t) => count s.past o t }
     periods.any fun n => loopsEvery bound 3 n seen)
 
 /-- Called whenever the game has gone one step further without anybody doing or choosing anything.  If it is
@@ -185,7 +207,8 @@ players each did something of their own accord, then the active player, or the f
 order, must do something else than before (733.3). -/
 @[cr "733.3"]
 def Game.exhausted (g : Game) (p : PlayerId) (now : Snapshot) : List (String × Nat × Nat) :=
-  let same (s : Snapshot) : Bool := { s with tallies := [], special := [] } == { now with tallies := [], special := [] }
+  let same (s : Snapshot) : Bool := 
+    { s with tallies := [], special := [], past := 0 } == { now with tallies := [], special := [], past := 0 }
   match g.choices.findIdx? fun (s, _) => same s with
   | none => []
   | some _ =>

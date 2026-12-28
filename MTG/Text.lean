@@ -51,6 +51,7 @@ def words (r : Reword) : Words Id where
   number := id
   integer := id
   stat := id
+  past := id
   token old new := if old.name == tokenName old then { new with name := tokenName new } else new
 
 end Reword
@@ -67,6 +68,7 @@ def symbolReader : Words (StateM (List Color)) where
   number := pure
   integer := pure
   stat := pure
+  past := pure
   symbol s := do
     let cs := Color.all.filter (ManaCost.colors [s]).contains
     modify (· ++ cs)

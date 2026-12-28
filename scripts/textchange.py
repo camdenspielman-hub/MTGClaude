@@ -201,6 +201,9 @@ def generate():
             vs = [f"a{i}" for i in range(len(fields))]
             pat = f"⟨{', '.join(vs)}⟩" if kind == "structure" else f".{c} {' '.join(vs)}"
             args = [f"(← ({f}) {v})" if f else v for f, v in zip(fs, vs)]
+            # the events that an amount looks back at are handed over as a whole
+            if c == "happened":
+                args = [f"(← h.past {a})" for a in args]
             build = f"{name}.{c} {' '.join(args)}"
             lines += [f"  | n + 1, {pat} => do", f"    return {build}"]
         if plain:
@@ -248,6 +251,8 @@ structure Words (m : Type → Type) where
   integer : Int → m Int
   /-- something that is counted during a turn -/
   stat : TurnStat → m TurnStat
+  /-- an event of the turn that is counted afterwards -/
+  past : Trigger → m Trigger
   /-- a token that something creates, before and after its words were changed -/
   token : Face → Face → m Face
 

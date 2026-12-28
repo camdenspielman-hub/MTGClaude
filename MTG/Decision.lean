@@ -98,6 +98,8 @@ inductive Prompt where
   | whichFirst
   /-- which of the objects that enter together gets an earlier timestamp (613.7m) -/
   | timestamps
+  /-- which permanents aren't untapped during the untap step (502.3) -/
+  | stayTapped
   | may (source : ObjId)
   | choose (source : ObjId)
   | search | discard | sacrifice | scryBottom | surveilGraveyard

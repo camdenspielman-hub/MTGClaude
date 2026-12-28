@@ -37,32 +37,51 @@ def busy (card : Card) : Game :=
     else g
   g.battlefield.foldl fix g
 
-/-- Play one card; report what went wrong. -/
-def playOne (card : Card) : List String := Id.run do
+/-- What has to be going on for a card to be playable. -/
+inductive Setting where
+  /-- your main phase -/
+  | calm
+  /-- the other player has just cast this in theirs -/
+  | answering (spell : String)
+  /-- you are attacking -/
+  | attacking
+
+/-- Which part of a card is played. -/
+inductive Part where
+  | front
+  /-- the adventure, or the other face of a modal double-faced card -/
+  | other
+  /-- the prepare spell of a creature that is on the battlefield and prepared (723) -/
+  | prepared
+  deriving BEq
+
+/-- Play one card in one setting; report what went wrong. -/
+def playIn (card : Card) (part : Part) (setting : Setting) : List String := Id.run do
   let name := card.name
   let isLand := card.front.line.types.contains .land
-  let g₀ := busy card
-  let some it := (g₀.player 0).hand.head? | return ["no hand"]
-  -- some spells need a spell to respond to, or an attacker
-  let counters := [("Refute", "Raging Redcap"), ("Essence Scatter", "Raging Redcap"), ("Cancel", "Raging Redcap"),
-    ("An Offer You Can't Refuse", "Stab"), ("Flashfreeze", "Raging Redcap"), ("Negate", "Stab"),
-    ("Bolt Bend", "Stab"), ("Spell Snare", "Bear Cub"), ("Wild Unraveling", "Raging Redcap")]
-  let combat := ["Joust Through", "Elspeth's Smite", "Protective Response"]
-  let bait := counters.lookup name
-  let script : List (List Say) :=
-    if isLand then [[.play name]]
-    else if let some b := bait then [[.wait .main1, .cast b], [.cast name]]
-    else if combat.contains name then [[.attack ["Bear Cub"], .wait .declareAttackers, .cast name]]
-    else [[.cast name]]
-  -- for counterspells the other player holds the card
-  let g₀ := if let some b := bait then
-      let g := busy (named b)
-      let g := (g.newObj fun id => { id, owner := 1, controller := 1, zone := .hand, card }).1
-      g
+  let play : List Say := match part with
+    | .front => [if isLand then .play name else .cast name]
+    | .other => [.cast name 1]
+    | .prepared => [.cast ((card.back.map (·.name)).getD "")]
+  -- when answering, the other player has the turn and this one holds the card
+  let mine := match setting with | .answering _ => 1 | _ => 0
+  let g₀ := match setting with
+    | .answering s => busy (named s)
+    | _ => busy card
+  let g₀ := if mine == 1 then
+      (g₀.newObj fun id => { id, owner := 1, controller := 1, zone := .hand, card }).1 else g₀
+  let some it := (g₀.player mine).hand.find? fun o => (g₀.obj o).card.name == name | return ["no hand"]
+  let g₀ := if part == .prepared then
+      { (g₀.modifyObj it fun ob => { ob with zone := .battlefield, designations := ["prepared"] })
+          with battlefield := it :: g₀.battlefield }.modifyPlayer mine fun p => { p with hand := p.hand.erase it }
     else g₀
+  let script : List (List Say) := match setting with
+    | .calm => [play, []]
+    | .answering s => [[.wait .main1, .cast s], play]
+    | .attacking => [.attack ["Bear Cub"] :: .wait .declareAttackers :: play, []]
   let total := g₀.objs.size
   let mut g := g₀
-  let mut st : Script := { lines := script ++ List.replicate (2 - script.length) [] }
+  let mut st : Script := { lines := script }
   let mut problems : List String := []
   for _ in List.range 400 do
     let quiet := g.stack.isEmpty && g.pending.isEmpty && (g.stage matches .priority _ 0)
@@ -75,12 +94,21 @@ def playOne (card : Card) : List String := Id.run do
       if !problems.isEmpty then return problems
     | (.error e, _) => return [s!"stopped: {reprStr e}"]
   if st.lines.any (!·.isEmpty) then return ["couldn't be played"]
-  if g.outcome.isSome then return []
-  if bait.isSome then
-    return if (g.player 1).hand.any fun o => (g.obj o).card.name == name then ["still in hand"] else []
-  let now := (g.obj it).movedTo
-  if now.isNone then return ["still in hand"]
+  if g.outcome.isNone && part != .prepared && (g.obj it).movedTo.isNone then return ["still in hand"]
   return []
+
+/-- Play a card in the first setting that allows it. -/
+def playOne (card : Card) : List String :=
+  let settings : List Setting :=
+    [.calm, .answering "Raging Redcap", .answering "Stab", .answering "Bear Cub", .attacking]
+  let try_ (part : Part) : List String :=
+    (settings.foldl (init := (none : Option (List String))) fun found s => match found with
+      | some ["couldn't be played"] | none => some (playIn card part s)
+      | done => done).getD []
+  try_ .front ++ match card.layout with
+    | .adventure | .modalDoubleFaced => (try_ .other).map (s!"other face: {·}")
+    | .preparation => (try_ .prepared).map (s!"prepare spell: {·}")
+    | _ => []
 
 def everyCard (part parts : Nat) : List (String × List String) :=
   (allCards.zipIdx.filter fun (_, i) => i % parts == part).filterMap fun (c, _) =>
