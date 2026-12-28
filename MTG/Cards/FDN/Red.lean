@@ -75,7 +75,7 @@ defcard 191 "Brazen Scourge" "{1}{R}{R}" "Creature — Gremlin" 3/3 [.haste]
 defcard 192 "Burst Lightning" "{R}" "Instant" [.kicker (mana! "{4}"),
   spell (damageAny (.ite .kicked 4 2)) [anyTarget]]
 defcard 193 "Drakuseth, Maw of Flames" "{4}{R}{R}{R}" "Legendary Creature — Dragon" 7/7 [.flying,
-  attacks (damageAny 4 >> damageAny 3 1)
+  attacks (.damageParts .self [(some T, some (.target 0), 4), (some T2, some (.target 1), 3)])
     [anyTarget, { anyTarget with lo := 0, hi := 2, distinct := true }]]
 defcard 194 "Etali, Primal Storm" "{4}{R}{R}" "Legendary Creature — Elder Dinosaur" 6/6 [
   attacks (.exileTop .each 1 >> .castFree it anyNumber)]

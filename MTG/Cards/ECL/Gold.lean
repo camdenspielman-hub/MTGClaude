@@ -195,7 +195,7 @@ defcard 261 "Stalactite Dagger" "{2}" "Artifact — Equipment" [etb (make 1 shap
   attachedGets 1 1 [.allCreatureTypes], .equip (mana! "{2}")]
 
 /-- "As this land enters, you may pay 2 life.  If you don't, it enters tapped." -/
-def shockland : List Ability := [static (.replacement (.entersTappedUnless 2))]
+def shockland : List Ability := [static (.replacement (.entersTappedUnless [.life 2]))]
 
 defcard 262 "Blood Crypt" "" "Land — Swamp Mountain" shockland
 defcard 263 "Eclipsed Realms" "" "Land" [
