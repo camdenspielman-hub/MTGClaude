@@ -22,7 +22,7 @@ defcard 8 "Generous Revival" "{2}{W}" "Sorcery" [
   spell (.toBattlefield T (counters := [(.p1p1, 1)])) [fromYard (.creature &&& .mvLE 3)],
   .flashback [.mana (mana! "{4}{W}")]]
 defcard 9 "Germinate Recruits" "{2}{W}" "Instant" [spell (make (.thisTurn .lifeGained .you) cadet)]
--- GAP 10 Graft Surgeon
+defcard 10 "Graft Surgeon" "{2}{W}" "Creature — Human Cleric" 2/2 [entersWith 1, dies (.putSameCounters T .event) [upTo 1 .mine]]
 defcard 11 "Guiding Hydra" "{X}{W}" "Creature — Hydra Horror" 1/0 [entersWith .x,
   atYour .beginCombat (.mayPay .you [.removeCounters .p1p1 1] (grow (field (.mine &&& .other))) .skip)]
 defcard 12 "Hexhaven Battalion" "{4}{W}{W}" "Sorcery" [spell (make 3 cadet >> Act.empowerJace 2), basicLandcycling2]
@@ -52,8 +52,12 @@ defcard 24 "Your Fate Ends Here" "{2}{W}" "Instant" [
 defcard 195 "Ajani Resolute" "{1}{W}" "Legendary Planeswalker — Ajani" loyalty 2 [
   whenever (.gainsLife .you) (.putCounters me .loyalty 1), loyalty 0 (.gainLife .you 1), loyalty (-4) (make 1 pridemate),
   loyalty (-10) (.emblem .you [teamGets .mine 2 2])]
--- GAP 196 Danitha, Sword of Hope
--- GAP 197 Ghalta the Immovable
+defcard 196 "Danitha, Sword of Hope" "{2}{W}" "Legendary Creature — Human Knight" 2/2 [.firstStrike,
+  whenever (.casts .you (.subtype (.artifact .equipment) ||| .targeting (.mine &&& .inZone .battlefield))) (.draw .you 1)
+    (perTurn := some 1)]
+defcard 197 "Ghalta the Immovable" "{8}{W}" "Legendary Creature — Elder Dinosaur" 0/7 [
+  costsLess (.greatest .toughness (field .mine)), teamHas .mine [.quality .attacksDespiteDefender],
+  teamHas (.mine &&& .stat .toughnessMinusPower .ge 1) [.quality (.assignsWith .toughness)]]
 defcard 198 "Gideon's Memorial" "{1}{W}" "Legendary Artifact" [teamGets (.mine &&& .token) 1 0 [.has .vigilance],
   act [.tap] (.addMana (.anyOneColor 1) { onlyCast := some .planeswalker }),
   fromHand (mana! "{1}{W}") (damageTo T 4) [tgt (.creature &&& (.attacking ||| .blocking))]]
@@ -73,7 +77,9 @@ defcard 204 "Teyo, Lightshield Expert" "{1}{W}" "Legendary Creature — Human Cl
     .whenC (.isA (.target 0) .planeswalker) (.putCounters T .loyalty 1)) [tgt .yours]]
 defcard 205 "Thalia, the Survivor" "{3}{W}" "Legendary Creature — Human Soldier" 3/4 [.lifelink,
   static (.spellCost .opponents .noncreature (.more 1))]
--- GAP 206 Tomik, Orzhov Lawmage
+defcard 206 "Tomik, Orzhov Lawmage" "{1}{W}" "Legendary Creature — Human Advisor" 2/1 [.flying,
+  teamHas walkers [.addAbility (selfHas [.quality (.attackedByAtMost 1)])],
+  act [.tap] (gain T [.has .flying]) [tgt (.creature &&& .withP1P1)]]
 defcard 207 "Way of the Healer" "{3}{W}" "Legendary Enchantment" [etb (Act.empowerJace 5),
   walkersCan (-2) (make 1 cadet >> surveil 1)]
 defcard 208 "Way of the Mentor" "{2}{W}" "Legendary Enchantment" [etb (Act.empowerJace 5),

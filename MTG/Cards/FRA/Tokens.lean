@@ -93,6 +93,17 @@ def regrows (m : ManaCost) : Ability :=
 def walkersCan (n : Int) (e : Effect) (targets : List TargetSpec := []) : Ability :=
   teamHas walkers [.addAbility (loyalty n e targets)]
 
+/-! ## Things that happened this turn -/
+
+/-- "you've scried or surveilled this turn" -/
+def lookedAhead : Cond := .cmp (.happened scriesOrSurveils) .ge 1
+/-- "an opponent was dealt noncombat damage this turn" -/
+def stung : Cond := .cmp (.happened (.isDealtDamage none (some .opponents) (some false))) .ge 1
+
+/-- Return this card from the graveyard with a finality counter, if the condition holds. -/
+def returnsIf (cond : Cond) (m : ManaCost) : Ability :=
+  .activated { cost := [.mana m], zone := .graveyard, cond, body := Body.of (.toBattlefield me (counters := [(.finality, 1)])) }
+
 /-! ## Amounts and effects -/
 
 /-- How many of these kinds of things there are at all, when `n` counts the things of one kind. -/

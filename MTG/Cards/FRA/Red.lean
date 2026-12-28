@@ -13,17 +13,22 @@ defcard 74 "Awaken the Inferno" "{4}{R}" "Sorcery" [
 -- LATER reprint 75 "Blazing Crescendo"
 defcard 76 "Chandra's Emberling" "{2}{R}" "Creature — Gremlin Elemental" 2/2 [.haste,
   whenever (.casts .you .noncreature) (grow me)]
--- GAP 77 Command the Stage
+defcard 77 "Command the Stage" "{2}{R}" "Sorcery" [
+  spell (make 1 cadet >> grow (field (.tribe .wizard &&& .token &&& .yours &&& ~~~(.is .it)))),
+  .triggered { event := .begins .upkeep .each, zones := [.graveyard], body := Body.of (.toHand me)
+               cond := .cmp (.happenedLastTurn (.isDealtDamage none (some .opponents) (some false))) .ge 1 }]
 defcard 78 "Craterclaw Colossus" "{4}{R}{R}{R}" "Artifact Creature — Beast Construct" 5/5 [.haste,
   etb (pump (field .mine) (countField (.artifact &&& .yours)) 0 [.has .trample])]
 defcard 79 "Curse-Marred Demon" "{2}{R}{R}" "Creature — Demon" 4/4 [.flying, .trample,
   etb (.search .you .any 1 .hand >> .discard .you 1 .any .random)]
--- GAP 80 Draconic Visitor
+defcard 80 "Draconic Visitor" "{3}{R}{R}" "Creature — Dragon" 5/5 [.flying, static (.replacement (.tokensAre .artifact dragon55))]
 defcard 81 "Eardrum Rattler" "{1}{R}" "Creature — Human Bard" 2/2 [
   act [.mana (mana! "{1}"), .tap] (gain T [.quality .cantBeBlocked]) [tgt (.mine &&& .other &&& .powerLE 2)]]
 defcard 82 "Essence Burn" "{1}{R}" "Instant" [
   spell (damageTo T 5 >> exileIfItDies T) [tgt (cp &&& (.color .black ||| .color .green))]]
--- GAP 83 Face Yourself
+defcard 83 "Face Yourself" "{5}{R}{R}" "Sorcery" [
+  spell (.consider (field (.creature &&& .controlledBy (.target 0))) >> .createCopy .you 1 .it [.has .haste,
+    .addAbility (whenever (.begins .endStep .each) (.sacrificeThose me) (cond := ~~~(youControl .planeswalker)))]) [tgtPlayer]]
 defcard 84 "Fulminous Forte" "{2}{R}" "Instant" [
   spellModes [mode (damageTo (field (cp &&& .theirs)) 1), mode (damageTo T 5) [tgt cp]]]
 defcard 85 "Hallway Heckler" "{2}{R}" "Creature — Elemental Sorcerer" 2/3 [prepared,
@@ -51,7 +56,10 @@ defcard 95 "Violent Echoes" "{2}{R}{R}" "Instant" [
   spell (damageTo T 6 >> .whenC (.cmp .excess .ge 1) (Act.empowerJace .excess)) [tgt cp]]
 defcard 96 "Wrath of the Bloodmane" "{2}{R}" "Instant" [costsLess 1 (youControl (.creature &&& .legendary)),
   spell (damageTo T 4) [tgt cp]]
--- GAP 242 Ajani Unrelenting
+defcard 242 "Ajani Unrelenting" "{4}{R}{R}" "Legendary Planeswalker — Ajani" loyalty 5 [
+  whenever (.does .you .useLoyalty) (make 1 cadet), loyalty 1 (pump (field .mine) 1 0 [.has .haste]),
+  loyalty (-2) (.discardHand .you >> .draw .you (countField .mine)),
+  loyalty (-3) (damageTo (field (.creature &&& ~~~(.token &&& .yours))) 4)]
 defcard 243 "Arni, Renowned Champion" "{3}{R}" "Legendary Creature — Human Berserker" 1/5 [.trample,
   whenever (.enters (.mine &&& .other)) (pump me (.stat .power .event) 0)]
 defcard 244 "Chandra, Torch of Defiance" "{2}{R}{R}" "Legendary Planeswalker — Chandra" loyalty 4 [
@@ -62,7 +70,9 @@ defcard 244 "Chandra, Torch of Defiance" "{2}{R}{R}" "Legendary Planeswalker —
 defcard 245 "Gallia, the Merrymaker" "{1}{R}" "Legendary Creature — Satyr" 2/1 [.haste,
   teamHas (.mine &&& .other &&& .withP1P1) [.has .haste],
   act [.mana (mana! "{1}{R}"), .tap] (grow T) [tgt (.creature &&& .arrivedThisTurn)]]
--- GAP 246 Jiang Yanggu, Alone
+defcard 246 "Jiang Yanggu, Alone" "{4}{R}" "Legendary Creature — Human Berserker" 4/4 [.menace,
+  whenever (.attacksPlayerAlone .mine)
+    (.discard .you 1 >> .draw .you 1 >> grow (.ref .event) (.happened (.discards .you .any)))]
 defcard 247 "Kiora of Fire and Ashes" "{4}{R}{R}" "Legendary Creature — Merfolk Noble" 2/2 [
   etb (make 1 dragon55), act [.mana (mana! "{8}")] (make 1 dragon55)]
 defcard 248 "Koth, the Geomancer" "{2}{R}" "Legendary Creature — Human Warrior" 3/2 [.reach,

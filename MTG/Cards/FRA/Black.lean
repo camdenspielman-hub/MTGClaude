@@ -15,13 +15,16 @@ defcard 50 "Break Under Pressure" "{2}{B}" "Instant" [
   spell (.sacrifice (.target 0) 1 (cp &&& .stat .manaValue .eq
     (.greatest .manaValue (field (cp &&& .controlledBy (.target 0))))) >> .gainLife .you 2) [tgtOpponent]]
 defcard 51 "Cast Away Doubt" "{2}{B}" "Sorcery" [spell (.draw .you 2 >> damageEach .each 2)]
--- GAP 52 Dark Matter Manipulator
+defcard 52 "Dark Matter Manipulator" "{B}" "Creature — Human Warlock" 1/2 [
+  etb (.mill .you 3), selfGets (2 * .per 7 (countYard .any)) 0]
 defcard 53 "Darklight Phoenix" "{3}{B}" "Creature — Phoenix" 3/2 [.flying, .haste,
   .triggered { event := .begins .beginCombat .you, cond := .cmp .creaturesDiedThisTurn .ge 2
                body := Body.of (.toBattlefield me), zones := [.graveyard] }]
 defcard 54 "Extended Absence" "{3}{B}" "Instant" [
   spell (.exile T >> damageEach .opponents 1 >> .gainLife .you 1) [tgt cp]]
--- GAP 55 Extrapolate the Impossible
+defcard 55 "Extrapolate the Impossible" "{1}{B}" "Sorcery" [
+  spell (.findAnywhere .you .any 2 [.outside] >> .reveal it >>
+    .whenC (.cmp .thatMuch .eq 2) (.choosePlayer .opponents (.pick .current it 1 1) >> .toHand it))]
 -- LATER reprint 56 "Last Gasp"
 defcard 57 "Lich's Relic" "{B}" "Artifact — Equipment" [
   etb (.mayPay .you [.mana (mana! "{2}")] (.whenYouDo (Body.of (.destroy T) [eachOpp cp])) .skip),
@@ -37,7 +40,8 @@ defcard 62 "Rewrite Regrets" "{3}{B}" "Sorcery" [
 defcard 63 "Rise of the Deathbringer" "{4}{B}" "Instant" [
   spellModes [mode (.draw .you (.greatest .power (field .mine)) >> .loseLife .you .thatMuch),
     mode (pump (field .creature) (-3) (-3))]]
--- GAP 64 Sanctum Lurker
+defcard 64 "Sanctum Lurker" "{2}{B}" "Creature — Horror" 3/2 [etb (Act.empowerJace 1),
+  teamHas walkers [.quality .survivesNoLoyalty], walkersCan 2 (damageEach .opponents 1 >> .gainLife .you 1)]
 defcard 65 "Screeching Soulbreaker" "{2}{B}" "Creature — Siren Bard" 1/4 [.flying,
   attacks (damageEach .opponents 1 >> .gainLife .you 1)]
 defcard 66 "Silence the Echo" "{1}{B}" "Sorcery" [alsoPay (.either (.sacrifice 1 cp) (.mana (mana! "{3}"))),
@@ -53,9 +57,10 @@ defcard 70 "Void Extrapolator" "{1}{B}" "Creature — Aetherborn Warlock" 2/2 [p
   prepare "Omit Variables" "{U/B}" "Sorcery" omitVariables
 defcard 71 "Vraska's Final Mercy" "{B}{B}" "Sorcery" [
   spellModes [mode (.loseLife .you 2 >> .destroy T) [tgt cp], mode (.loseLife .you 2 >> Act.empowerJace 6)]]
--- GAP 227 Danitha, Spear of Agony
+defcard 227 "Danitha, Spear of Agony" "{2}{B}" "Legendary Creature — Human Knight" 2/2 [.firstStrike,
+  whenever (.casts .you (.targetingPlayer .opponents ||| .targeting (.enemy &&& .inZone .battlefield))) (grow me)]
 defcard 228 "Gallia, Tragic Host" "{1}{B}" "Legendary Creature — Zombie Satyr" 2/1 [.menace,
-  .activated { cost := [.mana (mana! "{4}{B}"), .exileFrom .graveyard 1 .creature], zone := .graveyard
+  .activated { cost := [.mana (mana! "{4}{B}"), .exileFrom .graveyard 1 (.creature &&& .other)], zone := .graveyard
                body := Body.of (.toBattlefield me (tapped := true) (counters := [(.p1p1, 1)])) }]
 defcard 229 "Garruk, Veiled Butcher" "{3}{B}{B}" "Legendary Planeswalker — Garruk" loyalty 5 [
   static (.replacement (.goesElsewhere .enemy (some .battlefield) .graveyard .exile .top)),
@@ -63,20 +68,28 @@ defcard 229 "Garruk, Veiled Butcher" "{3}{B}{B}" "Legendary Planeswalker — Gar
   loyalty (-2) (.sacrifice .each 1 .creature >> .whenC (.cmp (.count (.only it .yours)) .ge 1) (make 1 beast44)),
   loyalty (-3) (.discard .opponents 2 >> .note 0 >> .eachPlayer .opponents
     (.whenC (.cmp (.count (.only (.ref (.noted 0)) (.nonland &&& .ownedBy .current))) .lt 2) (.draw .you 1)))]
--- GAP 230 Gideon the Oathless
+defcard 230 "Gideon the Oathless" "{2}{B}" "Legendary Creature — Human Mercenary" 3/3 [.ward [.discard 1 .any],
+  whenever (.enters .enemy) (damageEach (.controller .event) 1),
+  whenever (.does .opponents .useLoyalty) (damageEach .event 1)]
 defcard 231 "Liliana the Repentant" "{1}{B}" "Legendary Creature — Human Warlock" 2/2 [
   whenever (.enters (cp &&& .yours &&& .other)) (.mill .you 2),
   .exhaust { cost := [.mana (mana! "{5}{B}")], sorcerySpeed := true
              body := Body.of (.toBattlefield T >> grow me) [fromYard cp] }]
--- GAP 232 Loot, the Anomaly
--- GAP 233 Mabel, Bitter Recluse
--- GAP 234 Massacre Girl, Most Wanted
+defcard 232 "Loot, the Anomaly" "{2}{B}" "Legendary Creature — Beast Horror" -2/4 [
+  selfHas [.quality (.assignsWith .absPower)] (.cmp (.stat .power .self) .lt 0),
+  .activated { cost := [.sacrifice 1 (cp &&& .other)], cond := threshold, body := Body.of (pump me (-2) 0) }]
+defcard 233 "Mabel, Bitter Recluse" "{B}" "Legendary Creature — Mouse Warlock" 1/1 [.deathtouch,
+  etb (.removeAmong T 0 3) [tgt (cp &&& .other)]]
+defcard 234 "Massacre Girl, Most Wanted" "{4}{B}" "Legendary Creature — Human Assassin" 4/4 [
+  whenever (.dies (cp &&& .yours &&& .other)) (damageEach (.target 0) 1 >> .gainLife .you 1) [tgtOpponent],
+  whenever (.isDealtDamage none (some .opponents) (some false)) (grow me)]
 defcard 235 "Proft, Sinister Mastermind" "{2}{B}" "Legendary Creature — Human Rogue" 5/5 [
   static .castOnly threshold, .menace, fromHand (mana! "{B}") (pump T (-3) (-1)) [tgt .creature]]
 defcard 236 "Teyo, Diamondblade Mage" "{3}{B}" "Legendary Creature — Human Warlock" 3/1 [.flash,
   etb (gain T [.has .deathtouch] >> .whenC (.isA (.target 0) .creature) (grow T) >>
     .whenC (.isA (.target 0) .planeswalker) (.putCounters T .loyalty 1)) [tgt .yours]]
--- GAP 237 Tinybones, Pocket Nuisance
+defcard 237 "Tinybones, Pocket Nuisance" "{2}{B}" "Legendary Creature — Skeleton Rogue" 2/1 [
+  etb (.discard .opponents 1), whenever (.perPlayer (.discards .each .any)) (damageEach .opponents 1)]
 defcard 238 "Way of the Deathbringer" "{2}{B}" "Legendary Enchantment" [etb (Act.empowerJace 5),
   walkersCan (-2) (.mayPay .you [.sacrifice 1 .creature] (make 1 beast44) .skip)]
 defcard 239 "Way of the Necromancer" "{1}{B}" "Legendary Enchantment" [etb (Act.empowerJace 2),

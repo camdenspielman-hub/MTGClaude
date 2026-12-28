@@ -26,13 +26,14 @@ defcard 127 "Craftwork Crusher" "{3}{R}{R}{G}{G}" "Artifact Creature — Boar Co
     modes := [mode (damageTo T 4) [tgt cp], mode (make 1 cadet), mode (.draw .you 1)] } }]
 defcard 128 "Denzilore Fatehold" "{1}{W}{U}{U}" "Legendary Creature — Elder Sphinx" 3/4 [.flash, .flying,
   whenever scriesOrSurveils (grow (field .mine))]
--- GAP 129 Desperate Futurescribe
+defcard 129 "Desperate Futurescribe" "{2}{W}{U}" "Creature — Kor Scout" 3/4 [.flying,
+  atYour .beginCombat (.ite lookedAhead (grow T) (pump T 1 1)) [tgt (.mine &&& .other)]]
 defcard 130 "Emergency Phytomedic" "{G/W}" "Creature — Dryad Cleric" 1/1 [prepared]
   prepare "Seed Suture" "{G/W}" "Sorcery" seedSuture
 defcard 131 "Entrust the Spark" "{3}{G}{U}" "Sorcery" [
   spell (.mayPay .you [.sacrifice 1 .planeswalker] (.search .you .planeswalker 1 .battlefield) .skip)]
 defcard 132 "Fatehold Charm" "{W}{U}" "Instant" [
-  spellModes [mode (.draw .you 1 >> Act.empowerJace 2), mode (.toHand T) [{ tgt .creature with orSpell := true }],
+  spellModes [mode (.draw .you 1 >> Act.empowerJace 2), mode (.toHand T) [{ tgt (.creature ||| .spell) with orSpell := true }],
     mode (pump (field .mine) 1 2)]]
 defcard 133 "Fatehold Chronologist" "{1}{W/U}" "Creature — Bird Wizard" 1/2 [.flying, prepared]
   prepare "Peer Review" "{2}{W/U}" "Sorcery" peerReview
@@ -40,7 +41,7 @@ defcard 134 "Ferocity of the Hunt" "{1}{B/G}" "Enchantment — Aura" [.flash, .e
   attachedGets 1 0 [.has .deathtouch], whenever (.dies (.is .attached)) (.toBattlefield (.ref .eventCard) (tapped := true))]
 defcard 135 "Frostbite Pyromental" "{U}{R}{R}" "Creature — Elemental" 4/4 [.trample, .haste,
   hitsPlayer (.draw .you 2), whenever (.begins .endStep .each) (.sacrificeThose me)]
--- GAP 136 Grim Repriser
+defcard 136 "Grim Repriser" "{B}{R}" "Creature — Zombie Bard" 2/2 [.prowess, returnsIf stung (mana! "{B}{R}")]
 defcard 137 "Ingris Stingerquill" "{B}{R}{R}" "Legendary Creature — Elder Sphinx" 1/4 [.flying,
   whenever (.attacks .mine) (.damage .event none (some .opponents) 1),
   act [.mana (mana! "{4}")] (make 1 cadet >> gain (field .mine) [.has .haste])]
@@ -63,11 +64,14 @@ defcard 143 "Paradox Shaper" "{1}{U/B}" "Creature — Octopus Wizard" 1/3 [repre
 defcard 144 "Primal Witchstalker" "{1}{B}{G}" "Creature — Wolf" 2/1 [.menace,
   etb (.mill .you 4 >> .whenC (.cmp .thatMuch .ge 1)
     (.whenYouDo (Body.of (.toBattlefield T (tapped := true)) [fromYard .land])))]
--- GAP 145 Proctor of Potential
+defcard 145 "Proctor of Potential" "{W}{U}" "Creature — Human Cleric" 3/1 [
+  whenever (.enters (.self ||| .mine)) (surveil 1), returnsIf lookedAhead (mana! "{W}{U}")]
 defcard 146 "Prudent Fateseer" "{1}{W/U}{W/U}" "Creature — Dwarf Wizard" 1/4 [prepared,
   whenever scriesOrSurveils (pump (field .mine) 1 0) (perTurn := some 1)]
   prepare "Peer Review" "{2}{W/U}" "Sorcery" peerReview
--- GAP 147 Recursive Recruitment
+defcard 147 "Recursive Recruitment" "{2}{U}{B}" "Sorcery" [
+  spell (make 2 cadet >> .whenC (.isA .self (.cameFrom .graveyard)) (grow it (.per 3 (countYard .any)))),
+  flashback [.mana (mana! "{6}{U}{B}")]]
 defcard 148 "Solarium Sentry" "{G}{W}" "Creature — Cat Soldier" 3/3 [
   whenever (.casts .opponents (.mvLE 2)) (.gainLife .you 2)]
 defcard 149 "Solitary Cell" "{R}{W}" "Artifact" [etb (.exileUntilLeaves T) [tgt (.nonland &&& .theirs &&& .mvLE 3)],
@@ -93,7 +97,12 @@ defcard 157 "Twinned Vision" "{1}{U/R}" "Instant" [spell (.draw .you (.ite .wasC
   .flashback [.mana (mana! "{1}{U/R}{U/R}"), .discard 1 .any]]
 defcard 158 "Twisted Fates" "{2}{W}{W}{B}" "Sorcery" [
   spell (.destroy T >> grow (field (.creature &&& .controlledBy (.target 1)))) [tgt .nonland, tgtPlayer]]
--- GAP 159 Uldaros Theorix
+defcard 159 "Uldaros Theorix" "{3}{U}{B}{B}" "Legendary Creature — Elder Sphinx" 5/5 [.flying,
+  let kinds := [CardType.artifact, .battle, .creature, .enchantment, .instant, .kindred, .planeswalker, .sorcery]
+  etb (.exile ((List.range 8).foldl (fun s i => .union s (.ref (.target i))) (.ref (.target 0))) >>
+      .copyCards it 1 >> .castWithin it 6)
+    (kinds.map fun t => { fromYard (.nonland &&& .type t) with lo := 0, distinct := true })
+    (cond := .isA .self (.wasCastBy .you))]
 defcard 160 "Vigorbloom Charm" "{G}{W}" "Instant" [
   spellModes [mode (gain T [.has .hexproof, .has .indestructible]) [tgt .yours], mode (.draw .you 1 >> .gainLife .you 3),
     mode (grow T >> .fight (.target 0) (.target 1)) [tgt .mine, tgt .enemy]]]
@@ -105,8 +114,12 @@ defcard 162 "Vindictive Triumph" "{W}{B}{B}" "Instant" [
     (.exile T >> .toBattlefield it (underYou := true) (tapped := true) >>
       .delayed (.begins .endStep .each) (Body.of (.exile it)))
     (.exile T)) [tgt cp]]
--- GAP 163 Warrior's Blades
--- GAP 164 Whiplash Wordsmith
+defcard 163 "Warrior's Blades" "{2}{R}{W}" "Artifact — Equipment" [
+  etb (damageAny 3 >> .gainLife .you 3) [anyTarget], attachedGets 2 1, equip (mana! "{3}"),
+  static (.abilityCost .each .self (some .equip) (.less (.counters .p1p1 .eventTargets)))]
+defcard 164 "Whiplash Wordsmith" "{3}{B/R}" "Creature — Vampire Sorcerer" 3/3 [prepared,
+  selfHas [.has .flying, .has .haste] stung]
+  prepare "Vicious Verse" "{B/R}" "Sorcery" viciousVerse
 defcard 165 "Woodwork Prodigy" "{2}{R/G}" "Creature — Cat Druid" 3/3 [reprepares]
   prepare "Soul Tether" "{2}{R/G}" "Sorcery" soulTether
 defcard 270 "Edgar, Ancient Bloodlord" "{W}{B}" "Legendary Creature — Vampire Noble" 2/3 [
@@ -116,7 +129,10 @@ defcard 271 "Hapatra, the Desert Fang" "{2}{B}{B}{G}" "Legendary Creature — Hu
   etb (.putCounters T .m1m1 (.greatest .manaValue (.all .graveyard .owned))) [eachOpp .creature]]
 defcard 272 "Karn, Gilded Guardian" "{2/W}{2/U}{2/B}{2/R}{2/G}" "Legendary Artifact Creature — Golem" 5/5 [
   .vigilance, .trample, etb (.draw .you (.colorsOf (field (.artifact &&& .yours &&& .other))))]
--- GAP 273 Kiora of Salt and Sand
+defcard 273 "Kiora of Salt and Sand" "{1}{G}{U}" "Legendary Creature — Merfolk Noble" 2/4 [
+  whenever (.playerAttacks .you .any 1) (.untap T >> gain T [.quality .cantBeBlocked]) [tgt (.creature &&& .attacking)]
+    (cond := .cmp (.happened (.does .you .useLoyalty)) .ge 1),
+  walkersCan (-8) (make 1 leviathan88)]
 defcard 274 "Mabel, Valley Hero" "{1}{R}{W}" "Legendary Creature — Mouse Soldier" 1/2 [
   whenever (.enters (.self ||| .mine)) (grow T) [tgt (.creature &&& .arrivedThisTurn)]]
 defcard 275 "Saheeli, Jewel of Avishkar" "{2}{U}{R}" "Legendary Creature — Human Artificer" 2/4 [

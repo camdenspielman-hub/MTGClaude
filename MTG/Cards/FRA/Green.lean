@@ -25,8 +25,11 @@ defcard 103 "Gardenize" "{1}{G}{G}" "Enchantment" [
   atYour .main1 (.addMana (.many (.counters (.named "charge") .self) (.color .green)))]
 defcard 104 "Greenhouse Propagator" "{2}{G}" "Creature — Cat Druid" 2/3 [
   whenever (.enters (.mine &&& .other)) (.gainLife .you 1), tapFor [.color .green]]
--- GAP 105 Heartwood Crafter
--- GAP 106 Hexhaven Invigorator
+defcard 105 "Heartwood Crafter" "{G}" "Creature — Elf Artificer" 1/1 [prepared,
+  act [.tap] (.addMana (.exactly [.colorless]) { notCast := some (.cameFrom .hand) })]
+  prepare "Soul Tether" "{2}{R/G}" "Sorcery" soulTether
+defcard 106 "Hexhaven Invigorator" "{G}{G}{G}{G}" "Creature — Chimera Horror" 6/6 [.vigilance,
+  whenever (.isDealtDamage (some .self) none none) (.may (.search .you .land .eventAmount .battlefield (tapped := true)))]
 defcard 107 "Hungering Puppetbeast" "{3}{G}{G}" "Artifact Creature — Beast Construct" 5/5 [etb (make 1 heartwood),
   act [.mana (mana! "{1}"), .sacrifice 1 (.artifact &&& .other)]
     (grow me >> .choose .you "trample" (gain me [.has .trample]) "hexproof or haste"
@@ -65,20 +68,30 @@ defcard 120 "Wrecking Gecko" "{4}{G}" "Artifact Creature — Lizard Construct" 5
 defcard 257 "Edgar, Moonlit Sovereign" "{3}{G}{G}" "Legendary Creature — Werewolf Noble" 4/4 [.flash,
   atYour .endStep (grow me 2) (cond := .cmp (.thisTurn .spellsCast .you) .eq 0),
   act [.mana (mana! "{4}{G}")] (grow (field (.mine &&& .withP1P1)))]
--- GAP 258 Fblthp, Knows the Way
--- GAP 259 Garruk, Curse Breaker
+defcard 258 "Fblthp, Knows the Way" "{X}{G}{G}" "Legendary Creature — Homunculus Scout" 0/2 [
+  staticIn everywhere (.defines [.setPT (some (.domain .you)) none]),
+  etb (.search .you .basicLand .x .hand (differentNames := true))]
+defcard 259 "Garruk, Curse Breaker" "{3}{G}{G}" "Legendary Planeswalker — Garruk" loyalty 5 [
+  whenever (.enters (.mine &&& .powerGE 4)) (.draw .you 1), loyalty 2 (.untap T) [upTo 2 .land], loyalty (-3) (make 1 beast44),
+  loyalty (-4) (.delayed (.playerAttacksPlayer .each .opponents) (Body.of (pump (.ref .eventOthers) 2 2 [.has .trample]))
+    (once := false) .untilYourNextTurn)]
 defcard 260 "Ghalta the Unstoppable" "{8}{G}" "Legendary Creature — Elder Dinosaur" 8/8 [
   costsLess (.greatest .power (field .mine)), .trample, teamHas (.mine &&& .other) [.has .trample]]
 defcard 261 "Jiang Yanggu, Never Alone" "{3}{G}" "Legendary Creature — Human Druid" 2/2 [etb (make 1 mowu),
   atYour .endStep (.untap (field (.token &&& .yours)))]
--- GAP 262 Loot, the Nexus
+defcard 262 "Loot, the Nexus" "{2}{G}" "Legendary Creature — Beast Noble" 2/1 [
+  act [.tap] (.addMana (.anyOneColor (.different .power (field .mine))))]
 defcard 263 "Marwyn, the Preserver" "{1}{G}" "Legendary Creature — Elf Druid" 3/2 [
   teamHas (.land &&& .yours) [.has .hexproof], act [.mana (mana! "{2}")] (.toHand T) [fromYard .land]]
 defcard 264 "Pia, Aether Ascetic" "{2}{G}" "Legendary Creature — Human Druid" 2/2 [
   etb (.mayPay .you [.discard 1 .any] (.search .you .enchantment 1 .hand) .skip)]
--- GAP 265 Ruric Thar, Magecrusher
--- GAP 266 Titanbones, Towering Heart
--- GAP 267 Way of the Paradox
+defcard 265 "Ruric Thar, Magecrusher" "{5}{G}{G}" "Legendary Creature — Ogre Warrior" 7/7 [
+  cantBeCountered, .reach, .vigilance, .trample, selfHas [.has .hexproof] (~~~(.designated "dealt combat damage"))]
+defcard 266 "Titanbones, Towering Heart" "{3}{G}" "Legendary Creature — Skeleton Druid" 4/3 [.reach,
+  whenever (.gainsLife .you) (grow me 2),
+  .triggered { event := .discards .you .self, zones := everywhere, body := Body.of (.gainLife .you 3) }]
+defcard 267 "Way of the Paradox" "{2}{G}" "Legendary Enchantment" [etb (Act.empowerJace 5),
+  whenever (.does .you .useLoyalty) (.gainLife .you 1 >> .playerGets .you (.extraLands 1) .endOfTurn)]
 defcard 268 "Way of the Wildspeaker" "{4}{G}" "Legendary Enchantment" [etb (Act.empowerJace 7),
   walkersCan (-4) (make 1 beast44)]
 defcard 269 "Yoshimaru, Scrappy Stray" "{1}{G}" "Legendary Creature — Dog" 1/1 [
