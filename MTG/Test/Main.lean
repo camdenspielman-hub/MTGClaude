@@ -26,6 +26,7 @@ import MTG.Test.Sight
 
 * `lake test` runs everything below at the same time: all scenarios, all cards, some random games;
 * `lake test -- scenarios` runs every scenario, `lake test -- NAME …` the ones named;
+* `lake test -- set SET PART PARTS` runs one part of the scenarios for a newer set;
 * `lake test -- cards PART PARTS` plays each card once (one part of the list);
 * `lake test -- trace NAME` prints every question and answer of one scenario;
 * `lake test -- fuzz FIRST COUNT [PLAYERS]` plays random games with the given seeds.
@@ -33,14 +34,17 @@ import MTG.Test.Sight
 
 open MTG.Test
 
+/-- The scenarios for each of the newer sets. -/
+def setTests : List (String × List Test) := [("TMT", allTMT), ("SOS", allSOS), ("MSH", allMSH), ("HOB", allHOB), ("FRA", allFRA), ("TRK", allTRK)]
+
 def allTests : List Test :=
   ruleTests ++ keywordTests ++ mechanicTests ++ moreKeywordTests ++ cardTests ++ moreCardTests ++
     missingRuleTests ++ deedTests ++ moreCombatTests ++ choiceTests ++ detailTests ++ copyTests ++ wholeTests ++ remainingTests ++ orderTests ++ sightTests ++ lorwynTests ++ lorwynBlue ++ lorwynBlack ++ lorwynRed ++ lorwynGreen ++ lorwynGold ++ lorwynRulings ++
-    allTMT ++ allSOS ++ allMSH ++ allHOB ++ allFRA ++ allTRK
+    setTests.flatMap (·.2)
 
 /-- Run the scenarios with these names, or all of them; of those, every `parts`-th one. -/
-def scenarios (names : List String) (part : Nat := 0) (parts : Nat := 1) : IO Bool := do
-  let chosen := if names.isEmpty then allTests else allTests.filter fun t => names.contains t.name
+def scenarios (names : List String) (part : Nat := 0) (parts : Nat := 1) (all := allTests) : IO Bool := do
+  let chosen := if names.isEmpty then all else all.filter fun t => names.contains t.name
   let chosen := chosen.zipIdx.filterMap fun (t, i) => if i % parts == part then some t else none
   let mut ok := 0
   for t in chosen do if ← t.run then ok := ok + 1
@@ -84,6 +88,8 @@ def everything : IO Bool := do
 
 def main (args : List String) : IO UInt32 := do
   let ok ← match args with
+    | ["set", s, a, b] =>
+      scenarios [] (a.toNat?.getD 0) (b.toNat?.getD 1) ((setTests.lookup s).getD [])
     | "fuzz" :: a :: b :: rest =>
       fuzz (a.toNat?.getD 0) (b.toNat?.getD 10) ((rest.head?.bind (·.toNat?)).getD 2)
         (rest.contains "commander")
