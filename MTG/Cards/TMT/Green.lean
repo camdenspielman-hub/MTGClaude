@@ -19,7 +19,7 @@ defcard 117 "Leatherhead, Swamp Stalker" "{2}{G}{G}" "Legendary Creature — Cro
   entersWith 1 (.keyword .hexproof),
   hitsPlayer (.mayPay .you [ECL.removeCounter] (.whenYouDo (Body.of (.destroy T)
     [tgt ((.artifact ||| .enchantment) &&& .controlledBy .event)])) .skip)]
--- GAP 118 Michelangelo, Game Master
+defcard 118 "Michelangelo, Game Master" "{2}{G}" "Legendary Creature — Mutant Ninja Turtle" 3/3 [disappear (grow me)]
 defcard 119 "Michelangelo, Improviser" "{3}{G}" "Legendary Creature — Mutant Ninja Turtle" 4/4 [
   sneak (mana! "{2}{G}{G}"),
   hitsPlayer (.chooseObjects .you .hand (.owned &&& .creature) 0 1 >> .note 0 >>
@@ -37,7 +37,8 @@ defcard 122 "Michelangelo's Technique" "{4}{G}" "Sorcery" [sneak (mana! "{3}{G}"
     .toBattlefield (.union it (.ref (.noted 1))) >> .toLibrary (.all .library (.is (.noted 0))) .bottomRandom)]
 defcard 123 "Mona Lisa, Science Geek" "{2}{G}" "Legendary Creature — Lizard Mutant" 1/3 [.reach,
   act [.tap] (.addMana (.anyOneColor (.stat .power .self)))]
--- GAP 124 Mutagen Man, Living Ooze
+defcard 124 "Mutagen Man, Living Ooze" "{X}{G}{G}" "Legendary Creature — Ooze Mutant" 2/3 [.trample,
+  static (.abilityCost .each (.artifact &&& .token &&& .yours) none (.less 1)), etb (make .x mutagen)]
 defcard 125 "Mutant Chain Reaction" "{2}{G}" "Sorcery" [
   spell (.destroy T >> make 1 mutagen) [upTo 1 (.artifact ||| .enchantment ||| .creature &&& .flying)]]
 defcard 126 "New Generation's Technique" "{3}{G}" "Sorcery" [sneak (mana! "{2}{G}"),
@@ -65,8 +66,12 @@ defcard 133 "Tenderize" "{1}{G}" "Instant" [
 defcard 134 "Transdimensional Bovine" "{2}{G}" "Creature — Ox Avatar" 0/4 [.flying,
   act [.tap] (.addMana (.anyOneColor 2))]
 defcard 135 "Turtle Power!" "{2}{G}" "Enchantment" [.flash, teamGets (.tribe .turtle &&& .yours) 2 2]
--- GAP 136 Venus, Torn Between Worlds
--- GAP 137 West Wind Avatar
+defcard 136 "Venus, Torn Between Worlds" "{4}{G}" "Legendary Creature — Mutant Frog Turtle" 5/5 [
+  whenever (.isDealtDamage (some .self) none none) (grow me .eventAmount),
+  whenever (.dealsDamage (.mine &&& .anyCounter) none (some .each) (some true))
+    (.mayPay .you [.mana (mana! "{U}")] (.draw .you 1) .skip)]
+defcard 137 "West Wind Avatar" "{5}{G}{G}" "Creature — Cat Spirit Avatar" 7/7 [.trample,
+  entersOrAttacks (.mayDo .you (.sacrifice .you 1 (.token ||| .land)) (.gainLife .you 3) .skip), disappear (.draw .you 1)]
 defcard 138 "Zoo Escapees" "{1}{G}" "Creature — Boar Rhino" 2/2 [whenever (.leaves .self) (make 1 mutagen)]
 
 end MTG.Cards.TMT

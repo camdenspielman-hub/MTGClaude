@@ -41,7 +41,9 @@ defcard 151 "Karai, Future of the Foot" "{1}{W}{B}" "Legendary Creature — Huma
     [ECL.fromYard .creature]]
 defcard 152 "Karai's Technique" "{1}{W}{B}" "Sorcery" [sneak (mana! "{W}{B}"),
   spellModes [mode (pump T 3 3) [tgt .creature], mode (pump T (-3) (-3)) [tgt .creature]] 1 2]
--- GAP 153 Krang & Shredder
+defcard 153 "Krang & Shredder" "{4}{U/B}{U/B}" "Legendary Creature — Utrom Human Ninja" 6/7 [
+  entersOrAttacks (.turnOver .opponents (.cmp (.count (.only it .nonland)) .ge 1) (exile := true)),
+  disappear (.castFree (.all .exile (.exiledWith .self)) 1)]
 defcard 154 "The Last Ronin" "{4}{B}{G}" "Enchantment — Saga" [
   chapter [1] (.destroy (field .creature)),
   chapter [2] (.mill .you 4 >> .whenC (.cmp .thatMuch .ge 1)
@@ -51,7 +53,10 @@ defcard 154 "The Last Ronin" "{4}{B}{G}" "Enchantment — Saga" [
 defcard 155 "Lessons from Life" "{2}{G}{U}" "Sorcery" [
   spell (.draw .you 3 >> .chooseObjects .you .hand (.owned &&& .land) 0 1 >> .toBattlefield it (tapped := true))]
 defcard 156 "Mechanized Ninja Cavalry" "{1}{R/W}" "Artifact Creature — Robot Ninja" 1/1 [etb (make 1 robot11)]
--- GAP 157 Mikey & Don, Party Planners
+defcard 157 "Mikey & Don, Party Planners" "{2}{G/U}{G/U}" "Legendary Creature — Mutant Ninja Turtle" 3/3 [
+  .ward [.mana (mana! "{2}")], static (.player .you .lookAtTop),
+  static (.permission { zone := .library, topOnly := true, lands := true, filter := .owned &&& (.land ||| mutantNinjaTurtle)
+                        counters := [(.p1p1, 1)] })]
 defcard 158 "Mikey & Leo, Chaos & Order" "{G/W}{G/W}" "Legendary Creature — Mutant Ninja Turtle" 2/2 [
   whenever (.countersPut .you none .mine) (.draw .you 1) (perTurn := some 1)]
 defcard 159 "Mouser Mark III" "{1}{U/R}" "Artifact Creature — Robot" 2/3 [
@@ -63,10 +68,14 @@ defcard 161 "Nobody" "{1}{U/R}{U/R}" "Artifact Creature — Human Hero" 3/2 [
   etb (.toHand T >> .scry 1) [upTo 1 (.artifact &&& .yours &&& .other)]]
 defcard 162 "North Wind Avatar" "{2}{U}{U}{R}" "Creature — Dragon Spirit Avatar" 5/5 [.flying,
   etb (.wish .you .any 1 .hand) (cond := .wasCast)]
--- GAP 163 Pizza Face, Gastromancer
+defcard 163 "Pizza Face, Gastromancer" "{3}{B}{G}" "Legendary Artifact Creature — Food Mutant" 2/4 [etb (make 1 food),
+  disappear (grow T 3 >> awaken .mutant) [upTo 1 ((.artifact ||| .creature) &&& .other)],
+  act [.mana (mana! "{10}"), .tap, .sacrificeSelf] (.gainLife .you 15)]
 defcard 164 "Punk Frogs" "{3}{G/U}{G/U}" "Creature — Frog Mutant Rebel" 4/5 [.ward [.mana (mana! "{3}")]]
--- GAP 165 Putrid Pals
--- GAP 166 Raph & Leo, Sibling Rivals
+defcard 165 "Putrid Pals" "{2}{B/G}{B/G}" "Creature — Human Ooze Mutant" 3/3 [.deathtouch,
+  entersWith 2 (cond := vanished)]
+defcard 166 "Raph & Leo, Sibling Rivals" "{1}{R/W}{R/W}" "Legendary Creature — Mutant Ninja Turtle" 2/4 [
+  attacks (.untap T >> .extraCombat false) [tgt (.creature &&& .attacking) 1 2] (cond := .firstCombat)]
 defcard 167 "Raph & Mikey, Troublemakers" "{5}{R/G}{R/G}" "Legendary Creature — Mutant Ninja Turtle" 7/7 [
   .trample, .haste,
   attacks (.turnOver .you (.cmp (.count (.only it .creature)) .ge 1) >> .note 0 >>

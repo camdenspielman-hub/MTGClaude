@@ -44,10 +44,15 @@ defcard 15 "Leonardo, Cutting Edge" "{1}{W}" "Legendary Creature — Mutant Ninj
 defcard 16 "Leonardo, Leader in Blue" "{W}" "Legendary Creature — Mutant Ninja Turtle" 2/1 [
   sneak (mana! "{3}{W}{W}"), etb (pump (field .mine) 2 0) (cond := sneaked),
   act [.mana (mana! "{1}{W}")] (gain me [.has .firstStrike])]
--- GAP 17 Leonardo, Sewer Samurai
+defcard 17 "Leonardo, Sewer Samurai" "{3}{W}" "Legendary Creature — Mutant Ninja Turtle Samurai" 3/3 [
+  sneak (mana! "{2}{W}{W}"), .doubleStrike,
+  static (.permission { zone := .graveyard, filter := .creature &&& .owned &&& (.powerLE 1 ||| .stat .toughness .le 1)
+                        counters := [(.finality, 1)] }) (cond := .yourTurn)]
 defcard 18 "Leonardo's Technique" "{3}{W}" "Sorcery" [sneak (mana! "{1}{W}"),
   spell (.toBattlefield T) [tgtIn .graveyard (.owned &&& .creature &&& .mvLE 3) 1 2]]
--- GAP 19 Lita, Little Orphan Amphibian
+defcard 19 "Lita, Little Orphan Amphibian" "{1}{W}" "Legendary Creature — Mutant Ninja Turtle" 2/1 [
+  .triggered { event := .enters (.mine &&& .other)
+               body := { modes := [mode (grow me), mode (make 1 food), mode (.scry 1)], modal := true, unchosenThisTurn := true } }]
 reprint 20 "Make Your Move"
 defcard 21 "Mighty Mutanimals" "{2}{W}{W}" "Creature — Mutant Rebel" 2/1 [
   etb (make 1 mutant22), alliance (grow T) [tgt .mine]]
@@ -66,7 +71,10 @@ defcard 25 "Triceraton Commander" "{X}{X}{W}{W}" "Creature — Dinosaur Soldier"
   attacks (pump (field (.tribe .dinosaur &&& .yours &&& .other)) 1 1 [.has .flying])]
 defcard 26 "Turncoat Kunoichi" "{2}{W}" "Creature — Mutant Ninja Fox" 3/2 [sneak (mana! "{2}{W}{B}"),
   etb (.ite sneaked (.exile T) (.exileUntilLeaves T)) [tgt .enemy]]
--- GAP 27 Turtles Forever
+defcard 27 "Turtles Forever" "{3}{W}" "Instant" [
+  spell (.findAnywhere .you (.legendary &&& .creature) 4 >> .reveal it >> .note 0 >>
+    .choosePlayer .opponents (.pick .current (.ref (.noted 0)) 2 2) >> .note 1 >> .toHand it >>
+    .toLibrary (.only (.ref (.noted 0)) (~~~.among (.ref (.noted 1)))) .shuffled)]
 defcard 28 "Uneasy Alliance" "{1}{W}" "Enchantment — Aura" [.enchant .creature,
   attachedHas [.quality .cantAttack, .quality .cantBlock],
   actSorcery [.mana (mana! "{5}"), .sacrificeSelf] (.exile (.ref .attached) >> make 1 ninja11)]

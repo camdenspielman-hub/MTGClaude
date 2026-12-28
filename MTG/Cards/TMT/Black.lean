@@ -20,13 +20,19 @@ defcard 60 "The Cloning of Shredder" "{4}{B}{B}" "Enchantment — Saga" [
   chapter [2, 3] (.oneOf (.all .exile (.exiledWith .self)) >> mutantClone .it)]
 defcard 61 "Death in the Family" "{1}{B}" "Instant" [spell (.exile T) [tgt (.creature &&& .mvLE 3)]]
 defcard 62 "Dream Beavers" "{B}" "Creature — Beaver Nightmare" 1/1 [.flying, etb (drain 1 >> .scry 1)]
--- GAP 63 Foot Mystic
--- GAP 64 Insectoid Exterminator
--- GAP 65 Lord Dregg, Insect Invader
+defcard 63 "Foot Mystic" "{3}{B}" "Creature — Human Ninja Warlock" 2/4 [.lifelink,
+  etb (make 1 ninja11) (cond := vanished)]
+defcard 64 "Insectoid Exterminator" "{2}{B}" "Creature — Insect Mutant" 2/2 [.flying, disappear (.scry 1)]
+defcard 65 "Lord Dregg, Insect Invader" "{3}{B}" "Legendary Creature — Insect Warrior" 3/2 [.flying,
+  disappear (make 1 insect11), act [.mana (mana! "{3}{G}"), .sacrifice 1 .token] (.draw .you 1)]
 defcard 66 "Madame Null, Power Broker" "{2}{B}" "Legendary Creature — Demon Advisor" 1/3 [.deathtouch,
   whenever (.enters (.mine &&& .other)) (.noteNumber .self (.stat .power .event) >>
     .mayPay .you [.life (.notedNumber .self)] (grow (.ref .event) (.notedNumber .self)) .skip)]
--- GAP 67 Ninja Teen
+defcard 67 "Ninja Teen" "{2}{B}" "Enchantment — Class" ([whenever (.leaves .mine) (.loseLife .opponents 1)] ++
+  classLevel 2 [.mana (mana! "{1}{B}")] [teamGets .mine 1 0 [.has .menace]] ++
+  classLevel 3 [.mana (mana! "{B}")] [
+    static (.modifyIn .graveyard (.creature &&& .owned) [.addAbility (sneak (mana! "{3}{B}"))]),
+    static (.permission { zone := .graveyard, filter := .creature &&& .owned, onlyOwn := some "sneak" })])
 defcard 68 "Oroku Saki, Shredder Rising" "{2}{B}" "Legendary Creature — Human Ninja" 3/1 [sneak (mana! "{1}{B}"),
   hitsPlayer (.draw .you 1 >> .loseLife .you 1)]
 defcard 69 "Pain 101" "{1}{B}" "Instant" [
@@ -35,7 +41,10 @@ defcard 69 "Pain 101" "{1}{B}" "Instant" [
 defcard 70 "Paramecia Coloniex" "{1}{B}" "Creature — Zombie Worm" 2/2 [etb (.mill .you 3),
   dies (.mayDo .you (.exile (.ref .eventCard)) (.whenYouDo (Body.of (.toLibrary T .top) [ECL.fromYard .creature]))
     .skip)]
--- GAP 71 Rat King, Verminister
+defcard 71 "Rat King, Verminister" "{1}{B}" "Legendary Creature — Rat Avatar" 1/1 [
+  disappear (make 1 rat11 >> grow me),
+  act [.tap, .sacrifice 3 (.tribe .rat)]
+    (.toBattlefield (.union T (.all .graveyard (.owned &&& .sameNameAs .target))) (tapped := true)) [ECL.fromYard .creature]]
 defcard 72 "Savanti Romero, Time's Exile" "{3}{B}{B}" "Legendary Creature — Demon Wizard" 4/4 [.trample,
   atYour .beginCombat (grow me >> .draw .you (.allCounters .self) >> .loseLife .you (.allCounters .self))]
 defcard 73 "Shark Shredder, Killer Clone" "{2}{B}{B}" "Legendary Creature — Shark Octopus Ninja" 4/4 [
@@ -44,7 +53,9 @@ defcard 73 "Shark Shredder, Killer Clone" "{2}{B}{B}" "Legendary Creature — Sh
     [tgtIn .graveyard (.creature &&& .ownedBy .event) 0 1]]
 defcard 74 "Shredder, Unrelenting" "{4}{B}" "Legendary Creature — Human Ninja" 6/4 [sneak (mana! "{3}{B}"),
   .deathtouch, entersOrAttacks (gain T [.has .deathtouch]) [tgt (.mine &&& .other)]]
--- GAP 75 Shredder's Armor
+defcard 75 "Shredder's Armor" "{1}{B}" "Artifact — Equipment" [attachedGets 2 1,
+  etb (.attach .self .target) [tgt .mine],
+  .keyword { kind := .equip, cost := [.sacrifice 1 (.nonland &&& .other)], perTurn := some 1 }]
 defcard 76 "Shredder's Revenge" "{2}{B}" "Sorcery" [
   spellModes [mode (.discard .target 2) [tgtPlayer], mode (.draw .target 2 >> .loseLife .target 2) [tgtPlayer]]]
 defcard 77 "Shredder's Technique" "{2}{B}" "Sorcery" [sneak (mana! "{B}"),
