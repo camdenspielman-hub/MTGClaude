@@ -24,6 +24,8 @@ structure Words (m : Type → Type) where
   integer : Int → m Int
   /-- something that is counted during a turn -/
   stat : TurnStat → m TurnStat
+  /-- an event of the turn that is counted afterwards -/
+  past : Trigger → m Trigger
   /-- a token that something creates, before and after its words were changed -/
   token : Face → Face → m Face
 
@@ -92,6 +94,8 @@ def Amount.walk (h : Words m) : Nat → Amount → m Amount
     return Amount.allCounters (← (Ref.walk h n) a0)
   | n + 1, .colorsOf a0 => do
     return Amount.colorsOf (← (Sel.walk h n) a0)
+  | n + 1, .cardTypesOf a0 => do
+    return Amount.cardTypesOf (← (Sel.walk h n) a0)
   | n + 1, .manaSpentOf a0 => do
     return Amount.manaSpentOf (← (h.mana) a0)
   | n + 1, .spellsBefore a0 => do
@@ -110,6 +114,8 @@ def Amount.walk (h : Words m) : Nat → Amount → m Amount
     return Amount.domain (← (Who.walk h n) a0)
   | n + 1, .deeds a0 a1 => do
     return Amount.deeds a0 (← (Who.walk h n) a1)
+  | n + 1, .happened a0 => do
+    return Amount.happened (← h.past (← (Trigger.walk h n) a0))
   | n + 1, .creaturesEntered a0 a1 => do
     return Amount.creaturesEntered (← (Who.walk h n) a0) a1
   | n + 1, .attackedWith a0 a1 => do
@@ -222,6 +228,116 @@ def Sel.walk (h : Words m) : Nat → Sel → m Sel
     return Sel.top (← (Who.walk h n) a0) (← (Amount.walk h n) a1)
   | n + 1, .only a0 a1 => do
     return Sel.only (← (Sel.walk h n) a0) (← (Filter.walk h n) a1)
+  | n + 1, .past a0 => do
+    return Sel.past (← (Trigger.walk h n) a0)
+
+def Trigger.walk (h : Words m) : Nat → Trigger → m Trigger
+  | 0, same => pure same
+  | n + 1, .enters a0 => do
+    return Trigger.enters (← (Filter.walk h n) a0)
+  | n + 1, .leaves a0 => do
+    return Trigger.leaves (← (Filter.walk h n) a0)
+  | n + 1, .dies a0 => do
+    return Trigger.dies (← (Filter.walk h n) a0)
+  | n + 1, .putIntoGraveyard a0 a1 => do
+    return Trigger.putIntoGraveyard (← (Filter.walk h n) a0) a1
+  | n + 1, .exiled a0 => do
+    return Trigger.exiled (← (Filter.walk h n) a0)
+  | n + 1, .goes a0 a1 a2 => do
+    return Trigger.goes (← (Filter.walk h n) a0) a1 a2
+  | n + 1, .attacks a0 => do
+    return Trigger.attacks (← (Filter.walk h n) a0)
+  | n + 1, .playerAttacks a0 a1 a2 => do
+    return Trigger.playerAttacks (← (Who.walk h n) a0) (← (Filter.walk h n) a1) (← (h.number) a2)
+  | n + 1, .attacksAlone a0 => do
+    return Trigger.attacksAlone (← (Filter.walk h n) a0)
+  | n + 1, .blocks a0 => do
+    return Trigger.blocks (← (Filter.walk h n) a0)
+  | n + 1, .blocksA a0 a1 => do
+    return Trigger.blocksA (← (Filter.walk h n) a0) (← (Filter.walk h n) a1)
+  | n + 1, .becomesBlocked a0 => do
+    return Trigger.becomesBlocked (← (Filter.walk h n) a0)
+  | n + 1, .damagePrevented a0 a1 a2 => do
+    return Trigger.damagePrevented (← (Filter.walk h n) a0) (← (fun z0 => z0.mapM (Filter.walk h n)) a1) (← (fun z0 => z0.mapM (Who.walk h n)) a2)
+  | n + 1, .becomesBlockedBy a0 a1 => do
+    return Trigger.becomesBlockedBy (← (Filter.walk h n) a0) (← (Filter.walk h n) a1)
+  | n + 1, .attacksUnblocked a0 => do
+    return Trigger.attacksUnblocked (← (Filter.walk h n) a0)
+  | n + 1, .dealsDamage a0 a1 a2 a3 => do
+    return Trigger.dealsDamage (← (Filter.walk h n) a0) (← (fun z0 => z0.mapM (Filter.walk h n)) a1) (← (fun z0 => z0.mapM (Who.walk h n)) a2) a3
+  | n + 1, .isDealtDamage a0 a1 a2 => do
+    return Trigger.isDealtDamage (← (fun z0 => z0.mapM (Filter.walk h n)) a0) (← (fun z0 => z0.mapM (Who.walk h n)) a1) a2
+  | n + 1, .casts a0 a1 => do
+    return Trigger.casts (← (Who.walk h n) a0) (← (Filter.walk h n) a1)
+  | n + 1, .becomesTarget a0 a1 => do
+    return Trigger.becomesTarget (← (Filter.walk h n) a0) (← (Who.walk h n) a1)
+  | n + 1, .gainsLife a0 => do
+    return Trigger.gainsLife (← (Who.walk h n) a0)
+  | n + 1, .losesLife a0 => do
+    return Trigger.losesLife (← (Who.walk h n) a0)
+  | n + 1, .draws a0 => do
+    return Trigger.draws (← (Who.walk h n) a0)
+  | n + 1, .discards a0 a1 => do
+    return Trigger.discards (← (Who.walk h n) a0) (← (Filter.walk h n) a1)
+  | n + 1, .sacrifices a0 a1 => do
+    return Trigger.sacrifices (← (Who.walk h n) a0) (← (Filter.walk h n) a1)
+  | n + 1, .countersPut a0 a1 a2 => do
+    return Trigger.countersPut (← (Who.walk h n) a0) (← (fun z0 => z0.mapM (CounterKind.walk h n)) a1) (← (Filter.walk h n) a2)
+  | n + 1, .lastCounterRemoved a0 a1 => do
+    return Trigger.lastCounterRemoved (← (CounterKind.walk h n) a0) (← (Filter.walk h n) a1)
+  | n + 1, .taps a0 => do
+    return Trigger.taps (← (Filter.walk h n) a0)
+  | n + 1, .untaps a0 => do
+    return Trigger.untaps (← (Filter.walk h n) a0)
+  | n + 1, .begins a0 a1 => do
+    return Trigger.begins a0 (← (Who.walk h n) a1)
+  | n + 1, .scries a0 => do
+    return Trigger.scries (← (Who.walk h n) a0)
+  | n + 1, .surveils a0 => do
+    return Trigger.surveils (← (Who.walk h n) a0)
+  | n + 1, .cycles a0 => do
+    return Trigger.cycles (← (Filter.walk h n) a0)
+  | n + 1, .transforms a0 => do
+    return Trigger.transforms (← (Filter.walk h n) a0)
+  | n + 1, .becomes a0 a1 => do
+    return Trigger.becomes a0 (← (Filter.walk h n) a1)
+  | n + 1, .turnedFaceUp a0 => do
+    return Trigger.turnedFaceUp (← (Filter.walk h n) a0)
+  | n + 1, .doesTo a0 a1 a2 a3 => do
+    return Trigger.doesTo (← (Who.walk h n) a0) a1 (← (Filter.walk h n) a2) (← (Filter.walk h n) a3)
+  | n + 1, .nthCounter a0 a1 a2 => do
+    return Trigger.nthCounter (← (CounterKind.walk h n) a0) (← (h.number) a1) (← (Filter.walk h n) a2)
+  | n + 1, .playerAttacksPlayer a0 a1 => do
+    return Trigger.playerAttacksPlayer (← (Who.walk h n) a0) (← (Who.walk h n) a1)
+  | n + 1, .attacksPlayerAlone a0 => do
+    return Trigger.attacksPlayerAlone (← (Filter.walk h n) a0)
+  | n + 1, .blocksNumber a0 a1 a2 => do
+    return Trigger.blocksNumber (← (Filter.walk h n) a0) a1 (← (h.number) a2)
+  | n + 1, .blockedByNumber a0 a1 a2 => do
+    return Trigger.blockedByNumber (← (Filter.walk h n) a0) a1 (← (h.number) a2)
+  | n + 1, .playsLand a0 => do
+    return Trigger.playsLand (← (Who.walk h n) a0)
+  | n + 1, .losesGame a0 => do
+    return Trigger.losesGame (← (Who.walk h n) a0)
+  | n + 1, .fullyUnlocks a0 => do
+    return Trigger.fullyUnlocks (← (Who.walk h n) a0)
+  | n + 1, .mutates a0 => do
+    return Trigger.mutates (← (Filter.walk h n) a0)
+  | n + 1, .commitsCrime a0 => do
+    return Trigger.commitsCrime (← (Who.walk h n) a0)
+  | n + 1, .expends a0 a1 => do
+    return Trigger.expends (← (Who.walk h n) a0) (← (h.number) a1)
+  | n + 1, .tapsForMana a0 a1 => do
+    return Trigger.tapsForMana (← (Who.walk h n) a0) (← (Filter.walk h n) a1)
+  | n + 1, .state a0 => do
+    return Trigger.state (← (Cond.walk h n) a0)
+  | n + 1, .chapter a0 => do
+    return Trigger.chapter (← (fun z0 => z0.mapM (h.number)) a0)
+  | n + 1, .oneOrMore a0 => do
+    return Trigger.oneOrMore (← (Trigger.walk h n) a0)
+  | n + 1, .either a0 a1 => do
+    return Trigger.either (← (Trigger.walk h n) a0) (← (Trigger.walk h n) a1)
+  | _, same => pure same
 
 end
 
@@ -241,8 +357,8 @@ def Cost.walk (h : Words m) : Nat → Cost → m Cost
     return Cost.exileFrom a0 (← (h.number) a1) (← (Filter.walk h n) a2)
   | n + 1, .removeCounters a0 a1 => do
     return Cost.removeCounters (← (CounterKind.walk h n) a0) (← (h.number) a1)
-  | n + 1, .removeCountersAmong a0 a1 => do
-    return Cost.removeCountersAmong (← (h.number) a0) (← (Filter.walk h n) a1)
+  | n + 1, .removeCountersAmong a0 a1 a2 => do
+    return Cost.removeCountersAmong (← (h.number) a0) (← (Filter.walk h n) a1) (← (fun z0 => z0.mapM (CounterKind.walk h n)) a2)
   | n + 1, .putCounters a0 a1 => do
     return Cost.putCounters (← (CounterKind.walk h n) a0) (← (h.number) a1)
   | n + 1, .loyalty a0 => do
@@ -285,115 +401,13 @@ def Cost.walk (h : Words m) : Nat → Cost → m Cost
 
 def Keyword.walk (h : Words m) : Nat → Keyword → m Keyword
   | 0, same => pure same
-  | n + 1, ⟨a0, a1, a2, a3, a4, a5⟩ => do
-    return Keyword.mk a0 (← (h.number) a1) (← (fun z0 => z0.mapM (Cost.walk h n)) a2) (← (Filter.walk h n) a3) (← (fun z0 => z0.mapM (Who.walk h n)) a4) (← (fun z0 => z0.mapM (Amount.walk h n)) a5)
+  | n + 1, ⟨a0, a1, a2, a3, a4, a5, a6⟩ => do
+    return Keyword.mk a0 (← (h.number) a1) (← (fun z0 => z0.mapM (Cost.walk h n)) a2) (← (Filter.walk h n) a3) (← (fun z0 => z0.mapM (Who.walk h n)) a4) (← (fun z0 => z0.mapM (Amount.walk h n)) a5) (← (fun z0 => z0.mapM (h.number)) a6)
 
 def TargetSpec.walk (h : Words m) : Nat → TargetSpec → m TargetSpec
   | 0, same => pure same
   | n + 1, ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11⟩ => do
     return TargetSpec.mk a0 (← (fun z0 => z0.mapM (Filter.walk h n)) a1) (← (fun z0 => z0.mapM (Who.walk h n)) a2) (← (Amount.walk h n) a3) (← (Amount.walk h n) a4) a5 a6 a7 a8 (← (fun z0 => z0.mapM (Amount.walk h n)) a9) a10 (← (fun z0 => z0.mapM (Who.walk h n)) a11)
-
-def Trigger.walk (h : Words m) : Nat → Trigger → m Trigger
-  | 0, same => pure same
-  | n + 1, .enters a0 => do
-    return Trigger.enters (← (Filter.walk h n) a0)
-  | n + 1, .leaves a0 => do
-    return Trigger.leaves (← (Filter.walk h n) a0)
-  | n + 1, .dies a0 => do
-    return Trigger.dies (← (Filter.walk h n) a0)
-  | n + 1, .putIntoGraveyard a0 a1 => do
-    return Trigger.putIntoGraveyard (← (Filter.walk h n) a0) a1
-  | n + 1, .exiled a0 => do
-    return Trigger.exiled (← (Filter.walk h n) a0)
-  | n + 1, .attacks a0 => do
-    return Trigger.attacks (← (Filter.walk h n) a0)
-  | n + 1, .playerAttacks a0 a1 a2 => do
-    return Trigger.playerAttacks (← (Who.walk h n) a0) (← (Filter.walk h n) a1) (← (h.number) a2)
-  | n + 1, .attacksAlone a0 => do
-    return Trigger.attacksAlone (← (Filter.walk h n) a0)
-  | n + 1, .blocks a0 => do
-    return Trigger.blocks (← (Filter.walk h n) a0)
-  | n + 1, .blocksA a0 a1 => do
-    return Trigger.blocksA (← (Filter.walk h n) a0) (← (Filter.walk h n) a1)
-  | n + 1, .becomesBlocked a0 => do
-    return Trigger.becomesBlocked (← (Filter.walk h n) a0)
-  | n + 1, .damagePrevented a0 a1 a2 => do
-    return Trigger.damagePrevented (← (Filter.walk h n) a0) (← (fun z0 => z0.mapM (Filter.walk h n)) a1) (← (fun z0 => z0.mapM (Who.walk h n)) a2)
-  | n + 1, .becomesBlockedBy a0 a1 => do
-    return Trigger.becomesBlockedBy (← (Filter.walk h n) a0) (← (Filter.walk h n) a1)
-  | n + 1, .attacksUnblocked a0 => do
-    return Trigger.attacksUnblocked (← (Filter.walk h n) a0)
-  | n + 1, .dealsDamage a0 a1 a2 a3 => do
-    return Trigger.dealsDamage (← (Filter.walk h n) a0) (← (fun z0 => z0.mapM (Filter.walk h n)) a1) (← (fun z0 => z0.mapM (Who.walk h n)) a2) a3
-  | n + 1, .casts a0 a1 => do
-    return Trigger.casts (← (Who.walk h n) a0) (← (Filter.walk h n) a1)
-  | n + 1, .becomesTarget a0 a1 => do
-    return Trigger.becomesTarget (← (Filter.walk h n) a0) (← (Who.walk h n) a1)
-  | n + 1, .gainsLife a0 => do
-    return Trigger.gainsLife (← (Who.walk h n) a0)
-  | n + 1, .losesLife a0 => do
-    return Trigger.losesLife (← (Who.walk h n) a0)
-  | n + 1, .draws a0 => do
-    return Trigger.draws (← (Who.walk h n) a0)
-  | n + 1, .discards a0 a1 => do
-    return Trigger.discards (← (Who.walk h n) a0) (← (Filter.walk h n) a1)
-  | n + 1, .sacrifices a0 a1 => do
-    return Trigger.sacrifices (← (Who.walk h n) a0) (← (Filter.walk h n) a1)
-  | n + 1, .countersPut a0 a1 a2 => do
-    return Trigger.countersPut (← (Who.walk h n) a0) (← (fun z0 => z0.mapM (CounterKind.walk h n)) a1) (← (Filter.walk h n) a2)
-  | n + 1, .lastCounterRemoved a0 a1 => do
-    return Trigger.lastCounterRemoved (← (CounterKind.walk h n) a0) (← (Filter.walk h n) a1)
-  | n + 1, .taps a0 => do
-    return Trigger.taps (← (Filter.walk h n) a0)
-  | n + 1, .untaps a0 => do
-    return Trigger.untaps (← (Filter.walk h n) a0)
-  | n + 1, .begins a0 a1 => do
-    return Trigger.begins a0 (← (Who.walk h n) a1)
-  | n + 1, .scries a0 => do
-    return Trigger.scries (← (Who.walk h n) a0)
-  | n + 1, .surveils a0 => do
-    return Trigger.surveils (← (Who.walk h n) a0)
-  | n + 1, .cycles a0 => do
-    return Trigger.cycles (← (Filter.walk h n) a0)
-  | n + 1, .transforms a0 => do
-    return Trigger.transforms (← (Filter.walk h n) a0)
-  | n + 1, .turnedFaceUp a0 => do
-    return Trigger.turnedFaceUp (← (Filter.walk h n) a0)
-  | n + 1, .does a0 a1 a2 a3 => do
-    return Trigger.does (← (Who.walk h n) a0) a1 (← (Filter.walk h n) a2) (← (Filter.walk h n) a3)
-  | n + 1, .nthCounter a0 a1 a2 => do
-    return Trigger.nthCounter (← (CounterKind.walk h n) a0) (← (h.number) a1) (← (Filter.walk h n) a2)
-  | n + 1, .playerAttacksPlayer a0 a1 => do
-    return Trigger.playerAttacksPlayer (← (Who.walk h n) a0) (← (Who.walk h n) a1)
-  | n + 1, .attacksPlayerAlone a0 => do
-    return Trigger.attacksPlayerAlone (← (Filter.walk h n) a0)
-  | n + 1, .blocksNumber a0 a1 a2 => do
-    return Trigger.blocksNumber (← (Filter.walk h n) a0) a1 (← (h.number) a2)
-  | n + 1, .blockedByNumber a0 a1 a2 => do
-    return Trigger.blockedByNumber (← (Filter.walk h n) a0) a1 (← (h.number) a2)
-  | n + 1, .playsLand a0 => do
-    return Trigger.playsLand (← (Who.walk h n) a0)
-  | n + 1, .losesGame a0 => do
-    return Trigger.losesGame (← (Who.walk h n) a0)
-  | n + 1, .fullyUnlocks a0 => do
-    return Trigger.fullyUnlocks (← (Who.walk h n) a0)
-  | n + 1, .mutates a0 => do
-    return Trigger.mutates (← (Filter.walk h n) a0)
-  | n + 1, .commitsCrime a0 => do
-    return Trigger.commitsCrime (← (Who.walk h n) a0)
-  | n + 1, .expends a0 a1 => do
-    return Trigger.expends (← (Who.walk h n) a0) (← (h.number) a1)
-  | n + 1, .tapsForMana a0 a1 => do
-    return Trigger.tapsForMana (← (Who.walk h n) a0) (← (Filter.walk h n) a1)
-  | n + 1, .state a0 => do
-    return Trigger.state (← (Cond.walk h n) a0)
-  | n + 1, .chapter a0 => do
-    return Trigger.chapter (← (fun z0 => z0.mapM (h.number)) a0)
-  | n + 1, .oneOrMore a0 => do
-    return Trigger.oneOrMore (← (Trigger.walk h n) a0)
-  | n + 1, .either a0 a1 => do
-    return Trigger.either (← (Trigger.walk h n) a0) (← (Trigger.walk h n) a1)
-  | _, same => pure same
 
 def Quality.walk (h : Words m) : Nat → Quality → m Quality
   | 0, same => pure same
@@ -456,8 +470,8 @@ def PlayCost.walk (h : Words m) : Nat → PlayCost → m PlayCost
 
 def Permission.walk (h : Words m) : Nat → Permission → m Permission
   | 0, same => pure same
-  | n + 1, ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20⟩ => do
-    return Permission.mk (← (Who.walk h n) a0) a1 (← (Filter.walk h n) a2) a3 a4 (← (PlayCost.walk h n) a5) (← (fun z0 => z0.mapM (Cost.walk h n)) a6) a7 a8 a9 a10 a11 a12 a13 a14 a15 (← (Cond.walk h n) a16) a17 a18 a19 a20
+  | n + 1, ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21, a22, a23⟩ => do
+    return Permission.mk (← (Who.walk h n) a0) a1 (← (Filter.walk h n) a2) a3 a4 (← (PlayCost.walk h n) a5) (← (fun z0 => z0.mapM (Cost.walk h n)) a6) a7 a8 a9 a10 a11 a12 a13 a14 a15 (← (Cond.walk h n) a16) a17 a18 a19 a20 a21 a22 (← (fun z0 => z0.mapM (fun (y1_0, y1_1) => do return ((← (CounterKind.walk h n) y1_0), (← (h.number) y1_1)))) a23)
 
 def DeckCond.walk (h : Words m) : Nat → DeckCond → m DeckCond
   | 0, same => pure same
@@ -559,6 +573,8 @@ def Effect.walk (h : Words m) : Nat → Effect → m Effect
     return Effect.ite (← (Cond.walk h n) a0) (← (Effect.walk h n) a1) (← (Effect.walk h n) a2)
   | n + 1, .mayDo a0 a1 a2 a3 => do
     return Effect.mayDo (← (Who.walk h n) a0) (← (Effect.walk h n) a1) (← (Effect.walk h n) a2) (← (Effect.walk h n) a3)
+  | n + 1, .eachMay a0 a1 => do
+    return Effect.eachMay (← (Who.walk h n) a0) (← (Effect.walk h n) a1)
   | n + 1, .mayPay a0 a1 a2 a3 => do
     return Effect.mayPay (← (Who.walk h n) a0) (← (fun z0 => z0.mapM (Cost.walk h n)) a1) (← (Effect.walk h n) a2) (← (Effect.walk h n) a3)
   | n + 1, .eachPlayer a0 a1 => do
@@ -585,6 +601,8 @@ def Effect.walk (h : Words m) : Nat → Effect → m Effect
     return Effect.oneOf (← (Sel.walk h n) a0)
   | n + 1, .damage a0 a1 a2 a3 => do
     return Effect.damage (← (Ref.walk h n) a0) (← (fun z0 => z0.mapM (Sel.walk h n)) a1) (← (fun z0 => z0.mapM (Who.walk h n)) a2) (← (Amount.walk h n) a3)
+  | n + 1, .damageParts a0 a1 => do
+    return Effect.damageParts (← (Ref.walk h n) a0) (← (fun z0 => z0.mapM (fun (y1_0, y1_1, y1_2) => do return ((← (fun z2 => z2.mapM (Sel.walk h n)) y1_0), (← (fun z2 => z2.mapM (Who.walk h n)) y1_1), (← (Amount.walk h n) y1_2)))) a1)
   | n + 1, .damageDivided a0 a1 => do
     return Effect.damageDivided (← (Ref.walk h n) a0) (← (h.number) a1)
   | n + 1, .fight a0 a1 => do
@@ -627,6 +645,8 @@ def Effect.walk (h : Words m) : Nat → Effect → m Effect
     return Effect.searchToTop (← (Filter.walk h n) a0)
   | n + 1, .find a0 a1 a2 => do
     return Effect.find (← (Who.walk h n) a0) (← (Filter.walk h n) a1) (← (Amount.walk h n) a2)
+  | n + 1, .findAnywhere a0 a1 a2 => do
+    return Effect.findAnywhere (← (Who.walk h n) a0) (← (Filter.walk h n) a1) (← (h.number) a2)
   | n + 1, .turnOver a0 a1 a2 => do
     return Effect.turnOver (← (Who.walk h n) a0) (← (Cond.walk h n) a1) a2
   | n + 1, .shuffle a0 => do
@@ -691,6 +711,8 @@ def Effect.walk (h : Words m) : Nat → Effect → m Effect
     return Effect.removeCounters (← (Sel.walk h n) a0) (← (CounterKind.walk h n) a1) (← (Amount.walk h n) a2)
   | n + 1, .doubleCounters a0 a1 => do
     return Effect.doubleCounters (← (Sel.walk h n) a0) (← (fun z0 => z0.mapM (CounterKind.walk h n)) a1)
+  | n + 1, .putSameCounters a0 a1 => do
+    return Effect.putSameCounters (← (Sel.walk h n) a0) (← (Ref.walk h n) a1)
   | n + 1, .takeCounters a0 a1 => do
     return Effect.takeCounters (← (Sel.walk h n) a0) a1
   | n + 1, .distributeCounters a0 a1 => do
@@ -807,6 +829,8 @@ def Effect.walk (h : Words m) : Nat → Effect → m Effect
     return Effect.emblem (← (Who.walk h n) a0) (← (fun z0 => z0.mapM (Ability.walk h n)) a1)
   | n + 1, .mayPlay a0 a1 a2 => do
     return Effect.mayPlay (← (Sel.walk h n) a0) (← (Permission.walk h n) a1) a2
+  | n + 1, .mayPlayAny a0 a1 a2 => do
+    return Effect.mayPlayAny (← (Filter.walk h n) a0) (← (Permission.walk h n) a1) a2
   | n + 1, .castFree a0 a1 a2 => do
     return Effect.castFree (← (Sel.walk h n) a0) (← (Amount.walk h n) a1) (← (Permission.walk h n) a2)
   | n + 1, .mustCast a0 a1 => do
@@ -823,6 +847,8 @@ def Effect.walk (h : Words m) : Nat → Effect → m Effect
     return Effect.drainMana (← (Who.walk h n) a0)
   | n + 1, .chooseObjects a0 a1 a2 a3 a4 => do
     return Effect.chooseObjects (← (Who.walk h n) a0) a1 (← (Filter.walk h n) a2) (← (Amount.walk h n) a3) (← (Amount.walk h n) a4)
+  | n + 1, .pick a0 a1 a2 a3 => do
+    return Effect.pick (← (Who.walk h n) a0) (← (Sel.walk h n) a1) (← (Amount.walk h n) a2) (← (Amount.walk h n) a3)
   | n + 1, .keepOneOfEachType a0 => do
     return Effect.keepOneOfEachType (← (Who.walk h n) a0)
   | n + 1, .extraTurn a0 => do
@@ -868,8 +894,8 @@ def Mode.walk (h : Words m) : Nat → Mode → m Mode
 
 def Body.walk (h : Words m) : Nat → Body → m Body
   | 0, same => pure same
-  | n + 1, ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8⟩ => do
-    return Body.mk (← (fun z0 => z0.mapM (Mode.walk h n)) a0) (← (Amount.walk h n) a1) (← (Amount.walk h n) a2) a3 a4 a5 (← (fun z0 => z0.mapM (h.number)) a6) (← (fun z0 => z0.mapM (Who.walk h n)) a7) a8
+  | n + 1, ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9⟩ => do
+    return Body.mk (← (fun z0 => z0.mapM (Mode.walk h n)) a0) (← (Amount.walk h n) a1) (← (Amount.walk h n) a2) a3 a4 a5 a6 (← (fun z0 => z0.mapM (h.number)) a7) (← (fun z0 => z0.mapM (Who.walk h n)) a8) a9
 
 def Mod.walk (h : Words m) : Nat → Mod → m Mod
   | 0, same => pure same
@@ -979,6 +1005,8 @@ def Static.walk (h : Words m) : Nat → Static → m Static
     return Static.spellCost (← (Who.walk h n) a0) (← (Filter.walk h n) a1) (← (CostChange.walk h n) a2)
   | n + 1, .selfCost a0 => do
     return Static.selfCost (← (CostChange.walk h n) a0)
+  | n + 1, .abilityCost a0 a1 a2 a3 => do
+    return Static.abilityCost (← (Who.walk h n) a0) (← (Filter.walk h n) a1) a2 (← (CostChange.walk h n) a3)
   | n + 1, .additionalCost a0 => do
     return Static.additionalCost (← (fun z0 => z0.mapM (Cost.walk h n)) a0)
   | n + 1, .xAtMost a0 => do

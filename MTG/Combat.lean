@@ -18,17 +18,6 @@ def Env.canAttack (e : Env) (p : PlayerId) (o : ObjId) : Bool :=
   c.isCreature && !c.hasType .battle && c.controller == p && !ob.phasedOut && !ob.tapped &&
   (!ob.sick || c.hasKeyword .haste) && !c.hasKeyword .defender && !c.quality .cantAttack
 
-/-- Everything `p`'s creatures could attack: each opponent, their planeswalkers, and battles they
-don't protect. -/
-@[cr "506.2" "506.2a" "506.3" "508.1b" "306.6" "310.5" "310.9b" "802.2a"]
-def Env.defenders (e : Env) (p : PlayerId) : List Defender :=
-  (e.g.opponents p).map .player ++
-  (e.visible .battlefield).filterMap fun o =>
-    let c := e.chars o
-    if c.hasType .planeswalker && c.controller != p then some (.object o)
-    else if c.hasType .battle && (e.g.obj o).chosenPlayer != some p then some (.object o)
-    else none
-
 /-- Players who goaded this creature. -/
 def Env.goaders (e : Env) (o : ObjId) : List PlayerId :=
   (e.chars o).qualities.filterMap fun | (.goadedBy p, _) => some p | _ => none

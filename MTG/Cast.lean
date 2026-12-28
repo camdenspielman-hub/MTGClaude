@@ -149,6 +149,7 @@ def chooseModes (src about : ObjId) (key : AbilityKey) (b : Body) (c : Ctx) : M 
   let ok := (List.range b.modes.length).filter fun i =>
     (b.modes[i]?.map (e.modeFeasible src about)).getD false
       && !(b.unchosenOnly && used.contains (key, i))
+      && !(b.unchosenThisTurn && e.g.modesThisTurn.contains (key, i))
   -- entwine: all of them (702.42a)
   let entwined := c.cast.tags.contains "entwined"
   let lo := if entwined then b.modes.length else e.nat b.lo
@@ -178,6 +179,8 @@ def chooseModes (src about : ObjId) (key : AbilityKey) (b : Body) (c : Ctx) : M 
   if b.unchosenOnly then
     modify fun g => g.modifyObj key.obj fun o =>
       { o with usedModes := o.usedModes ++ picked.map fun i => (key, i) }
+  if b.unchosenThisTurn then
+    modify fun g => { g with modesThisTurn := g.modesThisTurn ++ picked.map fun i => (key, i) }
   return some (picked.mergeSort (· ≤ ·))
 
 /-! ## Mana abilities -/
@@ -487,11 +490,11 @@ def payOther (who : PlayerId) (c : Ctx) (cost : Cost) : M (List ObjId) := do
     require (ob.live && ob.counter k ≥ n) "not enough counters"
     let _ ← removeCounters me k n
     return []
-  | .removeCountersAmong n f =>
+  | .removeCountersAmong n f only =>
     for _ in List.range n do
       let e := (← get).env.withCtx c
       let opts := ((e.visible .battlefield).filter fun o => e.controller o == who && e.sat f o).flatMap
-        fun o => (e.g.obj o).counters.map fun (k, _) => (o, k)
+        fun o => ((e.g.obj o).counters.filter fun (k, _) => only.all (· == k)).map fun (k, _) => (o, k)
       let some o ← chooseOne who (.costObjects me "remove a counter")
           ((opts.map (·.1)).eraseDups.map fun o => (.object o, o)) | illegal "not enough counters"
       let some k ← chooseOne who (.costObjects me "which counter")
@@ -758,11 +761,13 @@ def Env.ownWays (e : Env) (p : PlayerId) (o : ObjId) (by_ : Permission) : List P
       -- warp says "from your hand"
       let applies := zones.contains .hand && q.zone == .hand && q.filter == .self && q.tag != "warped"
         && e.cond cond && e.cond q.cond && (by_.cost matches .normal || q.cost matches .normal)
+        && by_.onlyOwn.all (· == q.tag)
       if !applies then none else some { q with
         zone := by_.zone, cond := .always, lands := false
         cost := if q.cost matches .normal then by_.cost else q.cost
         tag := if q.tag == "" then by_.tag else q.tag
         additional := by_.additional ++ q.additional, anyMana := by_.anyMana || q.anyMana
+        single := by_.single, counters := by_.counters
         oncePerType := by_.oncePerType, oncePerTurn := by_.oncePerTurn, topOnly := by_.topOnly, exileAfter := by_.exileAfter
         asFlash := by_.asFlash || q.asFlash, sorcerySpeed := by_.sorcerySpeed || q.sorcerySpeed }
     | _ => none
@@ -813,12 +818,14 @@ def Env.permissions (e : Env) (p : PlayerId) (o : ObjId) : List Permission :=
   let fromLasting := e.g.lasting.flatMap fun l => match l.kind with
     | .permission os q => if os.contains o && !(q.laterTurns && l.turn == e.g.turn) then
         bothFaces l.ctx q false else []
+    | .permissionFor f q => bothFaces l.ctx { q with filter := f } true
     | _ => []
   let own := ((if ob.zone == .command then normal else []) ++
     (others.filter (·.1 != o)).map (·.2) ++ fromLasting).flatMap (e.ownWays p o)
   let fromYard := if aftermath && owner && ob.zone == .graveyard then
       [{ zone := .graveyard, back := true, exileAfter := true, tag := "aftermath" }] else []
-  normal ++ fromYard ++ fromStatics ++ fromLasting ++ own
+  (normal ++ fromYard ++ fromStatics ++ fromLasting ++ own).filter fun q =>
+    q.onlyOwn.all fun t => q.tag == t
 
 /-- The source of a once-per-type permission, so that its use can be recorded. -/
 def Env.onceSource (e : Env) (o : ObjId) : Option ObjId :=
@@ -833,6 +840,17 @@ def Env.oncePerTurnSource (e : Env) (p : PlayerId) (o : ObjId) : Option ObjId :=
       if q.oncePerTurn && c.you == p && q.zone == (e.g.obj o).zone && (e.withCtx c).sat q.filter o &&
         getCount e.g.uses (onceKey c.source) == 0 then some c.source else none
     | _ => none
+
+/-- A permission that is good for one card has been used for this one. -/
+def usePermission (p : PlayerId) (o : ObjId) (q : Permission) : M Unit := do
+  if !q.single then return
+  let e := (← get).env
+  let used := e.g.lasting.find? fun l => match l.kind with
+    | .permission os r => r.single && os.contains o && l.ctx.you == p
+    | .permissionFor f r => r.single && l.ctx.you == p && r.zone == (e.g.obj o).zone && (e.withCtx l.ctx).sat f o
+    | _ => false
+  if let some l := used then
+    modify fun g => { g with lasting := g.lasting.filter (·.id != l.id) }
 
 @[cr "305.2" "305.2a" "305.2b" "305.3" "116.2a"]
 def Env.canPlayLand (e : Env) (p : PlayerId) (o : ObjId) (q : Permission) : Bool :=
@@ -964,6 +982,30 @@ def Env.costChanges (e : Env) (p : PlayerId) (s : ObjId) : Nat × Nat × ManaCos
     | .less n => (more, less + ec.nat n, by_)
     | .lessMana m => (more, less, by_ ++ m)
 
+/-- The keyword that this ability belongs to, if a keyword stands for it. -/
+def Env.keywordOf (e : Env) (k : AbilityKey) : Option KeywordKind :=
+  if k.index < 1000 then none else
+    match (e.chars k.obj).abilities[(k.index - 1000) / 20]? with
+    | some { ability := .keyword k, .. } => some k.kind
+    | _ => none
+
+/-- How effects change what it costs to activate an ability: more, less, and less by some mana symbols. -/
+@[cr "118.7" "601.2f" "602.2b"]
+def Env.abilityCostChanges (e : Env) (p : PlayerId) (i : AbilityInst) (a : Activated) : Nat × Nat × ManaCost :=
+  let o := i.key.obj
+  let new : ManaCost := if a.cheaperIfNew && (e.g.obj o).arrivedTurn == e.g.turn then
+      ((e.chars o).manaCost).getD [] else []
+  (e.g.statics e.v).foldl (init := (0, 0, new)) fun (more, less, by_) (_, c, st) => match st with
+    | .abilityCost w f kind ch =>
+      let ec := e.withCtx c
+      if !((ec.players w).contains p && ec.sat f o && (kind.isNone || e.keywordOf i.key == kind)) then
+        (more, less, by_)
+      else match ch with
+        | .more n => (more + ec.nat n, less, by_)
+        | .less n => (more, less + ec.nat n, by_)
+        | .lessMana m => (more, less, by_ ++ m)
+    | _ => (more, less, by_)
+
 /-- May `who` spend mana as though it were mana of any type for this? -/
 @[cr "609.4" "609.4b"]
 def Env.anyManaFor (e : Env) (who : PlayerId) (q : Permission) (o : ObjId) : Bool :=
@@ -1007,11 +1049,12 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
   if q.oncePerTurn then
     if let some src := e₀.oncePerTurnSource who card then
       modify fun g => { g with uses := addCount g.uses (onceKey src) 1 }
+  usePermission who card q
   -- (a) the card moves to the stack
   let (g', s) := (← get).move e₀.v { obj := card, dest := .stack, under := some who, back := q.back
                                      faceDown := q.faceDown, cause := .cast }
   let info : CastInfo := {
-    wasCast := true, caster := some who, zone := some fromZone, exileAfter := q.exileAfter
+    wasCast := true, caster := some who, zone := some fromZone, exileAfter := q.exileAfter, counters := q.counters
     sorceryTime := e₀.g.sorceryTiming who
     earlier := ((← get).player who).stats.instantsAndSorceriesCast
     tags := if q.tag == "" then [] else [q.tag] }
@@ -1176,6 +1219,7 @@ def playLand (who : PlayerId) (card : ObjId) (q : Permission) : M Unit := do
     if let some src := e.onceSource card then
       require (!e.g.typesPlayed.contains (src, .land)) "already played a land this way"
       modify fun g => { g with typesPlayed := g.typesPlayed ++ [(src, .land)] }
+  usePermission who card q
   let r ← moveAll [{ obj := card, dest := .battlefield, under := some who, back := q.back
                      cause := .play, by_ := some who }]
   modify fun g => g.modifyPlayer who fun p =>
@@ -1215,9 +1259,8 @@ def activateAbility (act : ManaActivator) (who : PlayerId) (i : AbilityInst) (a 
       chosen := chosen ++ [mc]
   info := { info with modes := chosen }
   modify fun g => g.modifyObj s fun ob => { ob with cast := info }
-  let lessBy : ManaCost := if a.cheaperIfNew && (g.obj o).arrivedTurn == g.turn then
-      ((g.env.chars o).manaCost).getD [] else []
-  let paid ← payAll act who { base with cast := info } costs (.activate o) (lessBy := lessBy)
+  let (more, less, lessBy) := (← get).env.abilityCostChanges who i a
+  let paid ← payAll act who { base with cast := info } costs (.activate o) more less (lessBy := lessBy)
     (life₀ := life)
   info := { info with manaSpent := paid.mana.map (·.type), paid := paid.objs }
   modify fun g =>
@@ -1228,10 +1271,7 @@ def activateAbility (act : ManaActivator) (who : PlayerId) (i : AbilityInst) (a 
       uses := (i.key :: loyalty).foldl (fun u k => addCount u k 1) g.uses
       spent := if a.once then g.spent ++ [i.key] else g.spent }
   let e := (← get).env
-  let keyword : Option KeywordKind := if i.key.index < 1000 then none else
-    match (e.chars o).abilities[(i.key.index - 1000) / 20]? with
-    | some { ability := .keyword k, .. } => some k.kind
-    | _ => none
+  let keyword := e.keywordOf i.key
   let cycling := keyword == some .cycling
   let helped (d : Deed) : List Fact := paid.objs.map fun x => .did d who (some x) (some o) 0 []
   let named : List Fact := a.body.dilemma who s modes ++ [.did .activate who (some o) none 0 []] ++

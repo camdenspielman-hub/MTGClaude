@@ -67,6 +67,8 @@ structure CastInfo where
   exileAfter : Bool := false
   /-- how many instant and sorcery spells its caster had already cast this turn -/
   earlier : Nat := 0
+  /-- counters that the permission to cast it gives to the creature it becomes -/
+  counters : List (CounterKind × Nat) := []
   deriving Repr, BEq, Inhabited
 
 /-- What a triggered ability remembers about the event that triggered it. -/
@@ -284,6 +286,8 @@ inductive LastingKind where
   | replacement (objs : Option (List ObjId)) (r : Replacement)
   | trigger (t : Trigger) (b : Body) (once : Bool)
   | permission (objs : List ObjId) (p : Permission)
+  /-- … for whatever matches the description at the time -/
+  | permissionFor (f : Filter) (p : Permission)
   /-- end the exile of these objects when the source leaves the battlefield (610.3) -/
   | returnWhenLeaves (objs : List ObjId)
   /-- these objects phase in when the source leaves the battlefield (610.4) -/
@@ -419,6 +423,8 @@ inductive Fact where
   | surveiled (p : PlayerId)
   | cycled (p : PlayerId) (o : ObjId)
   | transformed (o : ObjId)
+  /-- an object got a designation that it didn't have -/
+  | designated (o : ObjId) (tag : String)
   | turnedFaceUp (o : ObjId)
   | playedLand (p : PlayerId) (o : ObjId)
   | lostGame (p : PlayerId)
@@ -440,6 +446,30 @@ inductive Fact where
   /-- a creature entered blocking an attacker that was blocked already -/
   | blockerJoined (attacker blocker : ObjId)
   deriving Repr, BEq, Inhabited, DecidableEq
+
+/-- Something that happened earlier in the turn, with the characteristics that the objects in it had just
+after it, unless they were gone by then. -/
+@[cr "608.2i"]
+structure Memory where
+  fact : Fact
+  /-- worked out only if something asks about the past -/
+  was : Thunk (List (ObjId × Chars)) := .pure []
+  deriving Inhabited
+
+/-- The objects that a fact is about. -/
+def Fact.objects : Fact → List ObjId
+  | .moved _ o .. | .drew _ o | .countersPut _ o .. | .countersRemoved o .. | .tapped o | .untapped o
+  | .unblocked o _ | .cast _ o | .cycled _ o | .transformed o | .designated o _ | .turnedFaceUp o | .playedLand _ o
+  | .createdToken _ o | .unlocked _ o .. | .mutated o | .tappedForMana _ o _ => [o]
+  | .damaged s t .. | .prevented s t _ | .targeted t s => s :: match t with | .object o => [o] | .player _ => []
+  | .discarded _ _ o | .sacrificed _ _ o => [o]
+  | .attacked _ as => as.flatMap fun (o, d) => o :: match d with | .object x => [x] | .player _ => []
+  | .blocked a bs => a :: bs
+  | .blocks b as => b :: as
+  | .blockerJoined a b => [a, b]
+  | .did _ _ a b _ others => a.toList ++ b.toList ++ others
+  | .gainedLife .. | .lostLife .. | .began _ | .scried _ | .surveiled _ | .lostGame _ | .crime _
+  | .spentOnSpells .. | .dayNight _ => []
 
 /-- A triggered ability that has triggered but isn't on the stack yet (603.3). -/
 @[cr "603.2" "603.3"]
@@ -566,6 +596,8 @@ structure Snapshot where
   tallies : List Int
   /-- tallies that matter only if some text reads them -/
   special : List (TurnStat × Int) := []
+  /-- how much of `Game.memory` there was -/
+  past : Nat := 0
   deriving BEq, Inhabited
 
 structure Game where
@@ -604,10 +636,14 @@ structure Game where
   history : List Step := []
   /-- what the rules have a name for that was done this turn -/
   deeds : List DeedRecord := []
+  /-- everything that has happened this turn -/
+  memory : List Memory := []
   /-- creatures that have entered the battlefield this turn, and under whose control -/
   arrivals : List (ObjId × PlayerId) := []
   /-- creatures that have been declared as attackers this turn -/
   attacks : List AttackRecord := []
+  /-- modes chosen this turn for "choose one that hasn't been chosen this turn" -/
+  modesThisTurn : List (AbilityKey × Nat) := []
   /-- abilities whose "do this only once each turn" has been done this turn (603.2h) -/
   acted : List AbilityKey := []
   /-- instructions that follow immediately, because of a replacement effect (615.5) -/
@@ -876,6 +912,8 @@ structure Env where
   g : Game
   v : View
   c : Ctx
+  /-- characteristics that certain objects had at an earlier moment that is being considered -/
+  was : List (ObjId × Chars) := []
 
 /-! ## The game monad -/
 

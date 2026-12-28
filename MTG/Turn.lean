@@ -480,7 +480,7 @@ def nextTurn (g : Game) : Game :=
     lastTurnSpells := spells, control
     active := p, turn := g.turn + 1, step := .untap, upcoming := turnSteps
     stage := .stepBegins, combat := {}, damageLog := [], creaturesDied := 0, permanentsDied := 0
-    uses := [], deeds := [], arrivals := [], attacks := [], acted := [], history := [], ignoring := []
+    uses := [], deeds := [], arrivals := [], attacks := [], acted := [], modesThisTurn := [], history := [], memory := [], ignoring := []
     resolutions := [], typesPlayed := [], endingTurn := false
     players := g.players.map fun q => { q with stats := {} }
     objs := g.objs.map fun ob =>
@@ -828,7 +828,7 @@ def setupStage (n : Nat) : M Unit := do
               let _ ← execWith manaAct (ctxFor (← get) p o) eff
     modify fun g => { g with
       turn := 1, step := .untap, upcoming := turnSteps, stage := .stepBegins
-      pending := [], uses := []
+      pending := [], uses := [], memory := []
       players := g.players.map fun p => { p with stats := {} } }
     -- the rest of the effect that restarted the game (728.4)
     for (c, e) in (← get).beforeFirst do let _ ← exec c e

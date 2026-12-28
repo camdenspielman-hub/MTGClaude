@@ -266,7 +266,7 @@ private def isStat : Stat → Bool
 mutual
 /-- Does this text ask for a power or toughness? -/
 def Amount.readsPT : Amount → Bool
-  | .count s | .differentManaValues s | .differentNames s | .colorsOf s => s.readsPT
+  | .count s | .differentManaValues s | .differentNames s | .colorsOf s | .cardTypesOf s => s.readsPT
   | .greatest s _ | .least s _ | .total s _ | .stat s _ => isStat s
   | .add a b | .sub a b | .mul a b | .difference a b => a.readsPT || b.readsPT
   | .half _ a => a.readsPT
@@ -284,7 +284,7 @@ def Filter.readsPT : Filter → Bool
   | .stat s _ _ => isStat s
   | _ => false
 def Sel.readsPT : Sel → Bool
-  | .ref _ | .topOfGraveyard _ => false
+  | .ref _ | .topOfGraveyard _ | .past _ => false
   | .all _ f => f.readsPT
   | .union a b => a.readsPT || b.readsPT
   | .only s f => s.readsPT || f.readsPT

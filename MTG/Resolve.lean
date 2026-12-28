@@ -426,27 +426,23 @@ def scryOrSurveil (who : PlayerId) (n : Nat) (surveil : Bool) (of : PlayerId := 
 
 /-! ## The interpreter -/
 
-/-- Which attacker's place a creature "put onto the battlefield attacking" takes: that of a creature
-returned to hand to pay for it, that of the source, or an attack on an opponent the controller chooses
-(506.3a, 702.49c). -/
+/-- What a creature "put onto the battlefield attacking" may be attacking: what the creature that was
+returned to hand to pay for it was attacking (702.49c, 702.190b), the player that the effect names, or else
+anything that its controller's creatures could attack (508.4). -/
 @[cr "506.3a" "506.3b" "506.3c" "508.4b" "506.4d" "508.4" "508.4a" "702.49c" "702.190b"]
-def attackPlace (c : Ctx) : M (Option Defender) := do
+def attackPlaces (c : Ctx) : M (List Defender) := do
   let g ← get
   -- nothing can start attacking outside combat, or for anyone but the active player (506.3b, 506.3c)
-  if !g.step.isCombat || c.you != g.active then return none
+  if !g.step.isCombat || c.you != g.active then return []
   let returned := g.combat.departed.find? fun a => c.cast.paid.contains a.obj
-  let own := g.combat.attackers.find? (·.obj == c.source)
-  match (returned.orElse fun _ => own).map (·.defender) with
-  | some d => return some d
-  | none =>
-    if let some p := c.currentPlayer then return some (.player p)
-    let opts := (g.opponents c.you).map fun p => (Choice.player p, Defender.player p)
-    chooseOne c.you (.choose c.source) opts
+  return match returned.map (·.defender), c.currentPlayer with
+    | some d, _ => [d]
+    | none, some p => [.player p]
+    | none, none => g.env.defenders c.you
 
-/-- Did nothing say which player a creature that enters attacking is attacking? -/
+/-- Did nothing say what a creature that enters attacking is attacking? -/
 def attackIsFree (g : Game) (c : Ctx) : Bool :=
-  !(g.combat.departed.any fun a => c.cast.paid.contains a.obj) &&
-    !(g.combat.attackers.any (·.obj == c.source)) && c.currentPlayer.isNone
+  !(g.combat.departed.any fun a => c.cast.paid.contains a.obj) && c.currentPlayer.isNone
 
 /-- Create a copy of a card outside the game, which the player may cast.  A copy of a split card has both
 halves, and either can be cast (709.3c). -/
@@ -548,15 +544,6 @@ def startBlocking (o : ObjId) (which : Option (List ObjId)) : M Unit := do
   if let some a ← chooseOne c.controller (.choose o) (opts.map fun a => (.object a, a)) then
     becomeBlocked [a] (some o)
 
-/-- What a creature could be attacking after its controller chooses again: any opponent, or a planeswalker
-or battle that belongs to one.  Requirements and restrictions on declaring attackers don't matter. -/
-@[cr "508.7a" "508.7b" "508.7c"]
-def Env.otherPrey (e : Env) (p : PlayerId) : List Defender :=
-  (e.g.opponents p).map .player ++ ((e.visible .battlefield).filter fun o =>
-    let c := e.chars o
-    (c.hasType .planeswalker && c.controller != p) ||
-      (c.hasType .battle && (e.g.obj o).chosenPlayer != some p)).map .object
-
 /-- Exchange an Aura with an Aura card in its controller's hand (702.65).  Nothing happens if either half
 can't be done. -/
 @[cr "702.65a" "702.65b"]
@@ -596,6 +583,14 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     let searched := e.has fun | .search .. | .searchToTop _ => true | _ => false
     if c'.it.isEmpty && c'.num == 0 && !searched then execWith act { c' with it := c.it, num := c.num } no
     else execWith act c' yes
+  | .eachMay w e => do
+    let mut agreed : List PlayerId := []
+    for p in ((← get).env.withCtx c).players w do
+      if ← yesNo p (.may c.source) then agreed := agreed ++ [p]
+    let mut it : List ObjId := []
+    for p in agreed do
+      it := it ++ (← execWith act { c with currentPlayer := some p, it := [], num := 0 } e).it
+    return { c with it, num := agreed.length }
   | .mayPay w cost yes no => do
     let who := ((← get).env.withCtx c).player? w |>.getD c.you
     -- a player who has left the game doesn't pay (800.4f)
@@ -710,6 +705,18 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
         ps.map fun p => { src := s, to := .player p, n : Damage }
       let (total, excess) ← dealDamage ds
       return { c with num := total, excess, it := os }
+  | .damageParts src parts => do
+    let e := (← get).env.withCtx c
+    match (e.refs src).head? with
+    | none => return { c with num := 0, excess := 0, it := [] }
+    | some s =>
+      let ds := parts.flatMap fun (objs, players, n) =>
+        ((objs.map e.acting).getD []).map (fun o => { src := s, to := .object o, n := e.nat n : Damage }) ++
+          ((players.map e.players).getD []).map fun p => { src := s, to := .player p, n := e.nat n : Damage }
+      let (total, excess) ← dealDamage ds
+      return { c with num := total, excess, it := ds.filterMap fun d => match d.to with
+        | .object o => some o
+        | .player _ => none }
   | .damageDivided src slot => do
     let e := (← get).env.withCtx c
     match (e.refs src).head? with
@@ -872,6 +879,25 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     let mut found : List ObjId := []
     for p in e.players w do found := found ++ (← lookFor e p f (e.nat n) [])
     return { c with it := found, num := found.length }
+  | .findAnywhere w f n => do
+    let e := (← get).env.withCtx c
+    let mut found : List ObjId := []
+    for p in e.players w do
+      let lib := (e.g.player p).library
+      lookAt [p] lib
+      let mut opts := (lib ++ (e.g.player p).outside).filter (e.sat f)
+      let mut mine : List ObjId := []
+      let different (os : List ObjId) : Nat := (os.foldl (init := ([] : List Chars)) fun seen o =>
+        let ch := e.chars o
+        if ch.names.isEmpty || seen.any ch.sameName then seen else ch :: seen).length
+      if different opts ≥ n then
+        for i in List.range n do
+          -- having found the first, the player goes on until there are enough
+          let some o := (← choose p .search (opts.map fun o => (.object o, o)) (min i 1) 1).head? | break
+          mine := mine ++ [o]
+          opts := opts.filter fun x => !(e.chars x).names.isEmpty && !(e.chars x).sameName (e.chars o)
+      found := found ++ mine
+    return { c with it := found, num := found.length }
   | .turnOver w done exile => do
     let mut all : List ObjId := []
     for p in ((← get).env.withCtx c).players w do
@@ -1010,10 +1036,11 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     let e := (← get).env.withCtx c
     let os := (e.acting s).filter fun o => how.faceDown || (e.chars o).isPermanentCard
     let free := attackIsFree (← get) c
-    let attacking ← if how.attacking then attackPlace c else pure none
+    let places ← if how.attacking then attackPlaces c else pure []
+    let attacks ← os.mapM fun o => if places.isEmpty then pure none else chooseDefender c.you o places
     let counters := how.counters.map fun (k, n) => (k, e.nat n)
     let under := if how.underYou then some c.you else none
-    let r ← moveAll (os.map fun o =>
+    let r ← moveAll ((os.zip attacks).map fun (o, attacking) =>
       { obj := o, dest := .battlefield, under, tapped := how.tapped, counters, mods := how.mods
         attachTo := (how.attachedTo.bind fun r => (e.refs r).head?).map .object
         back := how.back && (e.g.obj o).card.back.isSome, faceDown := how.faceDown
@@ -1026,9 +1053,9 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     return { c with it := os, num := os.length }
   | .create w n t tapped attacking => do
     let e := (← get).env.withCtx c
-    let defender ← if attacking then attackPlace c else pure none
+    let places ← if attacking then attackPlaces c else pure []
     let mut all : List ObjId := []
-    for p in e.players w do all := all ++ (← createTokens p (e.nat n) t tapped defender)
+    for p in e.players w do all := all ++ (← createTokens p (e.nat n) t tapped places)
     return { c with it := all, num := all.length }
   | .createAttached w t to => do
     let e := (← get).env.withCtx c
@@ -1045,15 +1072,19 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     return { c with it := all, num := all.length }
   | .copyToken w n r exceptions tapped attacking => do
     let e := (← get).env.withCtx c
-    let defender ← if !attacking then pure none else match c.currentPlayer with
-      | some p => pure (some (.player p))
-      | none => attackPlace c
+    let places ← if attacking then attackPlaces c else pure []
+    -- "that player or a planeswalker they control" (702.116a)
+    let places := places ++ match c.currentPlayer with
+      | some p => (e.defenders c.you).filter fun d => !places.isEmpty && match d with
+        | .object o => (e.chars o).hasType .planeswalker && e.controller o == p
+        | _ => false
+      | none => []
     match (e.refs r).head? with
     | none => return { c with it := [], num := 0 }
     | some o =>
       let (t, back, backUp) := e.g.tokenFaces o (exceptions.map (Mod.freeze e))
       let mut all : List ObjId := []
-      for p in e.players w do all := all ++ (← createTokens p (e.nat n) t tapped defender back (backUp := backUp))
+      for p in e.players w do all := all ++ (← createTokens p (e.nat n) t tapped places back (backUp := backUp))
       return { c with it := all, num := all.length }
   | .copySpell r n => do
     let e := (← get).env.withCtx c
@@ -1104,6 +1135,12 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
       for (k', n) in (g.obj o).counters do
         if k.isNone || k == some k' then putCounters c.you [o] k' n
     return { c with it := os }
+  | .putSameCounters s r => do
+    let e := (← get).env.withCtx c
+    let os := e.acting s
+    for o in e.refs r do
+      for (k, n) in (e.g.obj o).counters do putCounters c.you os k n
+    return { c with it := os }
   | .distributeCounters slot k => do
     for (t, n) in (c.targets.getD slot []).zip (c.division.getD slot []) do
       if let .object o := t then putCounters c.you [o] k n
@@ -1149,7 +1186,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     let e := (← get).env.withCtx c
     for o in e.acting s do
       if e.g.combat.attackers.any (·.obj == o) then
-        let opts := (e.otherPrey (e.controller o)).map fun d => (Choice.attack o d, d)
+        let opts := (e.defenders (e.controller o)).map fun d => (Choice.attack o d, d)
         if let some d ← chooseOne c.you (.choose c.source) opts then
           let turn (a : Attacker) : Attacker :=
             if a.obj == o then { a with defender := d, prey := none, gone := false } else a
@@ -1224,10 +1261,11 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     phaseOutObjs os
     return { c with it := os }
   | .designate s tag => do
-    let os := ((← get).env.withCtx c).acting s
-    for o in os do modify fun g => g.modifyObj o fun ob =>
-      { ob with designations := if ob.designations.contains tag then ob.designations
-                                else ob.designations ++ [tag] }
+    let e := (← get).env.withCtx c
+    let os := e.acting s
+    let new := os.filter fun o => !(e.g.obj o).designations.contains tag
+    for o in new do modify fun g => g.modifyObj o fun ob => { ob with designations := ob.designations ++ [tag] }
+    notice e (new.map (.designated · tag))
     return { c with it := os }
   | .undesignate s tag => do
     let os := ((← get).env.withCtx c).acting s
@@ -1317,6 +1355,9 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     let os := ((← get).env.withCtx c).acting s
     if !os.isEmpty then addLasting (.permission os p) c d
     return { c with it := os }
+  | .mayPlayAny f p d => do
+    addLasting (.permissionFor f p) c d
+    return c
   | .castFree s n how => do
     let e := (← get).env.withCtx c
     let mut left := e.acting s
@@ -1444,6 +1485,13 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     | some who =>
       let opts := (e.visible z).filter (e.sat f)
       let os ← choose who (.choose c.source) (opts.map fun o => (.object o, o)) (e.nat lo) (e.nat hi)
+      return { c with it := os, num := os.length }
+  | .pick w s lo hi => do
+    let e := (← get).env.withCtx c
+    match e.player? w with
+    | none => return { c with it := [] }
+    | some who =>
+      let os ← choose who (.choose c.source) ((e.select s).map fun o => (.object o, o)) (e.nat lo) (e.nat hi)
       return { c with it := os, num := os.length }
   | .keepOneOfEachType w => do
     let e := (← get).env.withCtx c
@@ -1779,7 +1827,8 @@ def activateMana : Nat → ManaActivator
     let hasX := a.cost.any fun | .mana m => m.hasX | _ => false
     let x ← if hasX then number who (.valueOfX key.obj) 0 99 else pure 0
     let c := { c with cast := { x } }
-    let paid ← payAll (activateMana depth) who c a.cost (.activate key.obj)
+    let (more, less, lessBy) := e.abilityCostChanges who i a
+    let paid ← payAll (activateMana depth) who c a.cost (.activate key.obj) more less (lessBy := lessBy)
     let c := { c with cast.paid := paid.objs, cast.manaSpent := paid.mana.map (·.type)
                       tappedForMana := a.cost.contains .tap
                       began := (← get).clock }
@@ -1904,9 +1953,11 @@ def resolveTop : M Unit := do
             return
         -- a spell cast with sneak enters attacking in place of the creature that was returned
         let sneak := ob.cast.tags.contains "sneak"
-        let attacking ← if sneak then attackPlace c else pure none
+        let places ← if sneak then attackPlaces c else pure []
+        let attacking := places.head?
+        let counters := if ob.cast.wasCast && ch.isCreature then ob.cast.counters else []
         let r ← moveAll [{ obj := o, dest := .battlefield, attachTo := if ch.isAura then host else none
-                           tapped := sneak, attacking, by_ := some who }]
+                           tapped := sneak, attacking, counters, by_ := some who }]
         -- dash, blitz and warp: something happens to it at the beginning of the next end step
         if let [some new] := r then
           modify (·.rename o new)

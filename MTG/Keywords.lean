@@ -39,7 +39,7 @@ private def casting (c : List Cost) (tag : String) (extra : Permission := {}) : 
 private def germ (t : Face) : Ability :=
   when (.enters self) (.create .you 1 t >> .attach .self .it)
 
-/-- The text a keyword stands for, or `[]` if it is handled directly by the rules. -/
+/-- See `Keyword.expand`. -/
 @[cr "702.6a" "702.6c" "702.6e" "702.44c" "702.65a" "702.21a" "702.23a" "702.24a" "702.24b" "702.25a" "702.29a" "702.29e"
      "702.30a" "702.32a" "702.33a" "702.33c" "702.34a" "702.35a" "702.37a" "702.38a" "702.39a"
      "702.40a" "702.41a" "702.42a" "702.43a" "702.44a" "702.45a" "702.46a" "702.48a" "702.49a"
@@ -57,7 +57,7 @@ private def germ (t : Face) : Ability :=
      "702.110b" "702.122d" "702.122e" "702.134c" "702.149c" "702.184c" "702.189b" "702.196b"
      "702.185a" "702.187a" "702.187b" "702.187c" "702.188a" "702.189a" "702.190a" "702.191a"
      "702.194a" "702.196a"]
-def expand (k : Keyword) : List Ability :=
+def text (k : Keyword) : List Ability :=
   let n : Amount := k.var.getD k.n
   match k.kind with
   -- 702.6
@@ -392,6 +392,12 @@ def expand (k : Keyword) : List Ability :=
   | .dredge => [.static (.replacement (.dredge k.n)) .always [.graveyard]]
   | .ascend => []
   | _ => []
+
+/-- The text a keyword stands for, or `[]` if it is handled directly by the rules. -/
+def expand (k : Keyword) : List Ability :=
+  if k.perTurn.isNone then k.text else k.text.map fun
+    | .activated a => .activated { a with perTurn := k.perTurn }
+    | a => a
 
 end Keyword
 

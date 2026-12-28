@@ -30,165 +30,16 @@ def Trigger.parts : Trigger → List Trigger
 before the event. -/
 @[cr "603.10" "603.10a"]
 def Trigger.looksBack : Trigger → Bool
+  | .goes _ (some .battlefield) _ | .goes _ (some .graveyard) _
+  | .goes _ _ (some .hand) | .goes _ _ (some .library)
   | .leaves _ | .dies _ | .sacrifices _ _ | .putIntoGraveyard _ (some .battlefield)
   | .losesGame _ | .lastCounterRemoved _ _ => true
   | .does _ d .. => d.looksBack
   | .oneOrMore t => t.looksBack
   | _ => false
 
-/-- How many times a trigger condition matches what just happened, and what each match remembers.
-`before` and `after` are the two positions seen by the ability's source. -/
-@[cr "106.12a" "122.7" "732.1a" "508.3e" "509.3e" "506.6" "702.122e" "702.134c" "702.142b" "702.149c" "603.2" "603.2c" "603.2e" "603.2g" "603.6" "603.6a" "603.6b" "603.6c" "603.6d" "508.3a"
-     "508.3b" "508.3c" "508.3d" "509.3a" "509.3b" "509.3c" "509.3d" "120.3" "119.9" "121.2"
-     "700.4" "700.13" "700.14" "709.5h" "709.5i" "702.140d" "715.2b" "603.7a"]
-def Trigger.matches (before after : Env) (t : Trigger) (fact : Fact) : List EventInfo :=
-  match t, fact with
-  | .enters f, .moved _ new _ .battlefield =>
-    if after.sat f new then
-      [{ object := some new, newObject := some new, player := some (after.controller new) }] else []
-  | .leaves f, .moved old new .battlefield _ =>
-    if before.sat f old then
-      [{ object := some old, newObject := some new, player := some (before.controller old) }] else []
-  | .dies f, .moved old new .battlefield .graveyard =>
-    if before.sat f old then
-      [{ object := some old, newObject := some new, player := some (before.controller old) }] else []
-  | .putIntoGraveyard f src, .moved old new z .graveyard =>
-    let fits := if z == .battlefield then before.sat f old else after.sat f new
-    if (src.isNone || src == some z) && fits then
-      [{ object := some old, newObject := some new, player := some (after.g.obj new).owner }] else []
-  | .exiled f, .moved old new _ .exile =>
-    if after.sat f new then [{ object := some old, newObject := some new }] else []
-  | .attacks f, .attacked p as =>
-    as.filterMap fun (o, d) =>
-      if after.sat f o then
-        -- the defending player: a battle is defended by its protector (508.5, 310.9d)
-        let dp := match d with
-          | .player q => q
-          | .object x => if (after.chars x).hasType .battle then
-              ((after.g.obj x).chosenPlayer).getD (after.controller x) else after.controller x
-        some { object := some o, player := some dp, source := some o
-               amount := ((as.map (·.2)).eraseDups.filter fun
-                 | .player q => q != p
-                 | _ => false).length }
-      else none
-  | .playerAttacks w f n, .attacked p as =>
-    let k := (as.filter fun (o, _) => after.sat f o).length
-    if (after.players w).contains p && k ≥ max n 1 then [{ player := some p, amount := k }] else []
-  | .attacksAlone f, .attacked p [(o, _)] =>
-    if after.sat f o then [{ object := some o, player := some p }] else []
-  | .blocks f, .blocks b as =>
-    if after.sat f b then [{ object := some b, source := as.head?, others := as }] else []
-  | .blocksA f h, .blocks b as =>
-    if after.sat f b then (as.filter (after.sat h)).map fun a => { object := some b, source := some a }
-    else []
-  | .becomesBlocked f, .blocked a bs =>
-    if after.sat f a then [{ object := some a, amount := bs.length }] else []
-  | .becomesBlockedBy f h, .blocked a bs =>
-    if after.sat f a then (bs.filter (after.sat h)).map fun b => { object := some a, source := some b }
-    else []
-  | .becomesBlockedBy f h, .blockerJoined a b =>
-    if after.sat f a && after.sat h b then [{ object := some a, source := some b }] else []
-  | .damagePrevented src obj pl, .prevented s to n =>
-    if !after.sat src s then [] else match to with
-    | .object o => if obj.any (after.sat · o) then [{ object := some o, source := some s, amount := n }] else []
-    | .player p => if pl.any fun w => (after.players w).contains p then
-        [{ player := some p, source := some s, amount := n }] else []
-  | .attacksUnblocked f, .unblocked a _ => if after.sat f a then [{ object := some a }] else []
-  | .dealsDamage src obj pl combat, .damaged s to n c =>
-    if !(after.sat src s) || (combat.isSome && combat != some c) then [] else
-    match to with
-    | .object o => match obj with
-      | some f => if after.sat f o then
-          [{ object := some o, source := some s, amount := n
-             player := some (after.controller o) }] else []
-      | none => []
-    | .player p => match pl with
-      | some w => if (after.players w).contains p then
-          [{ player := some p, source := some s, amount := n }] else []
-      | none => []
-  | .casts w f, .cast p o =>
-    if (after.players w).contains p && after.sat f o then
-      [{ object := some o, player := some p
-         amount := (after.g.obj o).cast.manaSpent.length }] else []
-  | .becomesTarget f w, .targeted (.object o) s =>
-    if after.sat f o && (after.players w).contains (after.controller s) then
-      [{ object := some o, source := some s, player := some (after.controller s) }] else []
-  | .gainsLife w, .gainedLife p n | .losesLife w, .lostLife p n =>
-    if (after.players w).contains p then [{ player := some p, amount := n }] else []
-  | .draws w, .drew p o =>
-    if (after.players w).contains p then [{ player := some p, object := some o }] else []
-  | .discards w f, .discarded p old new =>
-    if (after.players w).contains p && after.sat f old then
-      [{ player := some p, object := some old, newObject := some new }] else []
-  | .sacrifices w f, .sacrificed p old new =>
-    if (before.players w).contains p && before.sat f old then
-      [{ player := some p, object := some old, newObject := some new }] else []
-  | .countersPut w k f, .countersPut p o k' _ n =>
-    if (after.players w).contains p && (k.isNone || k == some k') && after.sat f o then
-      [{ object := some o, player := some p, amount := n }] else []
-  | .lastCounterRemoved k f, .countersRemoved o k' _ left =>
-    if k == k' && left == 0 && before.sat f o then [{ object := some o }] else []
-  | .taps f, .tapped o | .untaps f, .untapped o | .transforms f, .transformed o
-  | .turnedFaceUp f, .turnedFaceUp o =>
-    if after.sat f o then [{ object := some o }] else []
-  | .begins s w, .began s' =>
-    if s == s' && (after.players w).contains after.g.active then
-      [{ player := some after.g.active }] else []
-  | .scries w, .scried p | .surveils w, .surveiled p | .losesGame w, .lostGame p =>
-    if (after.players w).contains p then [{ player := some p }] else []
-  | .cycles f, .cycled p o => if after.sat f o then [{ object := some o, player := some p }] else []
-  | .playsLand w, .playedLand p o =>
-    if (after.players w).contains p then [{ player := some p, object := some o }] else []
-  | .unlocks right, .unlocked p o r _ =>
-    if o == after.c.source && r == right then [{ object := some o, player := some p }] else []
-  | .fullyUnlocks w, .unlocked p o _ full =>
-    if full && (after.players w).contains p then [{ object := some o, player := some p }] else []
-  | .mutates f, .mutated o => if after.sat f o then [{ object := some o }] else []
-  | .commitsCrime w, .crime p =>
-    if (after.players w).contains p then [{ player := some p }] else []
-  | .expends w n, .spentOnSpells p old new =>
-    if (after.players w).contains p && old < n && n ≤ new then [{ player := some p }] else []
-  | .tapsForMana w f, .tappedForMana p o ms =>
-    if (after.players w).contains p && after.sat f o then
-      [{ object := some o, player := some p, amount := ms.length, mana := ms }] else []
-  | .does w d f h, .did d' p what to n others =>
-    let e := if d.looksBack then before else after
-    let fits (f : Filter) (o : Option ObjId) : Bool := match o with
-      | some o => e.sat f o
-      | none => f == .any
-    if d == d' && (e.players w).contains p && fits f what && fits h to then
-      [{ object := what, source := to, player := some p, amount := n, others }] else []
-  | .nthCounter k n f, .countersPut p o k' old m =>
-    if k == k' && old < n && n ≤ old + m && after.sat f o then
-      [{ object := some o, player := some p, amount := (n : Nat) }] else []
-  | .becomesNight, .dayNight true | .becomesDay, .dayNight false => [{}]
-  | .playerAttacksPlayer w v, .attacked p as =>
-    if !(after.players w).contains p then [] else
-    let hit := as.filterMap fun (_, d) => match d with
-      | .player q => if (after.players v).contains q then some q else none
-      | .object _ => none
-    hit.eraseDups.map fun q => { player := some q, amount := hit.count q }
-  | .attacksPlayerAlone f, .attacked _ as =>
-    as.filterMap fun (o, d) => match d with
-      | .player q => if after.sat f o && as.all (fun x => x.1 == o || x.2 != d) then
-          some { object := some o, player := some q } else none
-      | .object _ => none
-  | .blocksNumber f c k, .blocks b as =>
-    if c.holds as.length k && after.sat f b then
-      [{ object := some b, amount := as.length, others := as }] else []
-  | .blockedByNumber f c k, .blocked a bs =>
-    if c.holds bs.length k && after.sat f a then
-      [{ object := some a, amount := bs.length, others := bs }] else []
-  | .chapter ns, .countersPut _ o .lore old n =>
-    if o == after.c.source then
-      -- with read ahead, only the chosen chapter triggers on the turn the Saga enters (702.155a)
-      let exactly := (after.chars o).hasKeyword .readAhead && (after.g.obj o).arrivedTurn == after.g.turn
-      (ns.filter fun i => (if exactly then i == old + n else old < i) && i ≤ old + n).map fun i => { object := some o, amount := (i : Nat) }
-    else []
-  | _, _ => []
-
 /-- The facts as this trigger condition counts them.  "Deals damage", without saying to what, happens
-once for each source, however many recipients share the damage. -/
+once for each source, however many recipients share the damage; "is dealt damage" once for each recipient. -/
 @[cr "603.2c"]
 def Trigger.group (t : Trigger) (facts : List Fact) : List Fact :=
   match t with
@@ -197,6 +48,14 @@ def Trigger.group (t : Trigger) (facts : List Fact) : List Fact :=
       if done.any fun | .damaged s' _ _ c' => s == s' && c == c' | _ => false then
         done.map fun
           | .damaged s' to n' c' => .damaged s' to (if s == s' && c == c' then n' + n else n') c'
+          | f => f
+      else done ++ [f]
+    | _ => done ++ [f]
+  | .isDealtDamage .. => facts.foldl (init := []) fun done f => match f with
+    | .damaged _ to n c =>
+      if done.any fun | .damaged _ to' _ c' => to == to' && c == c' | _ => false then
+        done.map fun
+          | .damaged s to' n' c' => .damaged s to' (if to == to' && c == c' then n' + n else n') c'
           | f => f
       else done ++ [f]
     | _ => done ++ [f]
@@ -252,6 +111,10 @@ def notice (before : Env) (facts : List Fact) : M Unit := do
     modify fun g => { g with arrivals := g.arrivals ++ arrived }
     for p in marked.eraseDups do modify fun g => g.modifyPlayer p fun q =>
       { q with stats.countersOnCreatures := q.stats.countersOnCreatures + marked.count p }
+  let g ← get
+  let now : Thunk Env := .mk fun _ => g.env
+  modify fun g => { g with memory := g.memory ++ (facts.filter (!· matches .began _)).map fun fact =>
+    { fact, was := .mk fun _ => (fact.objects.filter fun o => (g.obj o).lki.isNone).map fun o => (o, now.get.chars o) } }
   let g ← get
   let after : Env := { g, v := g.view, c := before.c }
   let try1 (a : AbilityInst) (c : Ctx) (t : Triggered) (part : Trigger) : M Unit := do
@@ -662,6 +525,25 @@ def _root_.MTG.Game.canTurnOver (g : Game) (o : ObjId) : Bool :=
   let card := (g.obj o).card
   card.layout == .transforming && card.back.any fun f => f.line.types.all (·.isPermanent)
 
+/-- Everything `p`'s creatures could attack: each opponent, their planeswalkers, and battles they
+don't protect. -/
+@[cr "506.2" "506.2a" "506.3" "508.1b" "306.6" "310.5" "310.9b" "802.2a"]
+def Env.defenders (e : Env) (p : PlayerId) : List Defender :=
+  (e.g.opponents p).map .player ++
+  (e.visible .battlefield).filterMap fun o =>
+    let c := e.chars o
+    if c.hasType .planeswalker && c.controller != p then some (.object o)
+    else if c.hasType .battle && (e.g.obj o).chosenPlayer != some p then some (.object o)
+    else none
+
+def Defender.choice : Defender → Choice
+  | .player p => .player p
+  | .object o => .object o
+
+/-- `who` chooses which of these a creature that enters attacking is attacking. -/
+def chooseDefender (who : PlayerId) (o : ObjId) (places : List Defender) : M (Option Defender) :=
+  chooseOne who (.choose o) (places.map fun d => (d.choice, d))
+
 /-- A zone change while the effects that modify it are being applied. -/
 structure Moving where
   move : Move
@@ -789,7 +671,7 @@ def replaceEntering (x : Moving) : M (Moving × Bool) := do
                           attacking := if m.attacking.isSome && !m.attackFree then m.attacking else some (.player p) }
           | none =>
             if m.attacking.isSome then pure m else
-            let d ← chooseOne who .asEnters ((g.opponents who).map fun p => (.player p, Defender.player p))
+            let d ← chooseDefender who m.obj (g.env.defenders who)
             pure { m with attacking := d, attackFree := true }
         | .asEnters c => do
           let r ← chooseAs who c
@@ -1730,10 +1612,11 @@ def _root_.MTG.Game.tokenFaces (g : Game) (o : ObjId) (exceptions : List Mod) : 
   | _, _ => (now, none, false)
 
 /-- Create tokens (111.2, 701.7).  A token starts outside the game and enters the battlefield like
-any other permanent, so everything that looks at permanents entering applies to it. -/
+any other permanent, so everything that looks at permanents entering applies to it.  If they enter attacking,
+the player chooses for each of them which of the given players and permanents it attacks (508.4). -/
 @[cr "111.1" "111.2" "111.3" "111.4" "111.5" "701.7" "701.7a" "701.7b" "614.1a" "616.1f"]
 def createTokens (p : PlayerId) (n : Nat) (t : Face) (tapped := false)
-    (attacking : Option Defender := none) (back : Option Face := none)
+    (attacking : List Defender := []) (back : Option Face := none)
     (counters : List (CounterKind × Nat) := []) (attachTo : Option Target := none) (backUp := false) :
     M (List ObjId) := do
   let e := (← get).env
@@ -1759,8 +1642,9 @@ def createTokens (p : PlayerId) (n : Nat) (t : Face) (tapped := false)
     ids := ids ++ [id]
   if n > 0 then modify fun g => g.modifyPlayer p fun q =>
     { q with stats.tokensCreated := q.stats.tokensCreated + 1 }
-  let r ← moveAll (ids.map fun o =>
-    { obj := o, dest := .battlefield, tapped, attacking, counters, attachTo, back := backUp })
+  let places ← ids.mapM fun o => if attacking.isEmpty then pure none else chooseDefender p o attacking
+  let r ← moveAll ((ids.zip places).map fun (o, d) =>
+    { obj := o, dest := .battlefield, tapped, attacking := d, counters, attachTo, back := backUp })
   return r.filterMap id
 
 /-! ## Predefined tokens -/
