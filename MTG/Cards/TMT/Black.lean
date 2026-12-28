@@ -6,7 +6,7 @@ import MTG.Cards.TMT.Tokens
 namespace MTG.Cards.TMT
 open Filter Ability
 
-/-- "a token that's a copy of …, except it isn't legendary and is a Mutant in addition to its other types" -/
+/-- a nonlegendary token copy that is a Mutant as well -/
 def mutantClone (r : Ref) : Effect :=
   .createCopy .you 1 r [.removeSupertypes [.legendary], .addSubtypes [.creature .mutant]]
 

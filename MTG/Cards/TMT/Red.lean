@@ -55,8 +55,7 @@ defcard 107 "Rock Soldiers" "{3}{R}" "Artifact Creature — Elemental Soldier" 4
   etb (.destroy T) [upTo 1 (.artifact &&& .noncreature)]]
 defcard 108 "Slash, Reptile Rampager" "{3}{R}{R}" "Legendary Creature — Mutant Berserker Turtle" 7/5 [
   alliance (damageEach .opponents 2), attacks (make 1 mutant22)]
-defcard 109 "Spicy Oatmeal Pizza" "{2}{R}" "Artifact — Food" [
-  etb (damageAny 4 >> damageEach .you 3) [anyTarget], eatIt]
+-- GAP 109 Spicy Oatmeal Pizza
 defcard 110 "Wingnut, Bat on the Belfry" "{1}{R}" "Legendary Creature — Bat Mutant" 1/2 [
   alliance (.choose .you "flying" (gain me [.has .flying]) "menace or haste"
     (.choose .you "menace" (gain me [.has .menace]) "haste" (gain me [.has .haste]))),

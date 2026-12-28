@@ -15,18 +15,16 @@ def robot11 : Face := { tok "Robot" [] [.robot] 1 1 with
 
 def sneak (m : ManaCost) : Ability := .kwCost .sneak [.mana m]
 
-/-- "if its sneak cost was paid" -/
+/-- it was cast by paying its sneak cost -/
 def sneaked : Cond := .paid "sneak"
 
-/-- "Alliance — Whenever another creature you control enters, …" -/
+/-- each time a creature of yours other than this one arrives -/
 def alliance (e : Effect) (targets : List TargetSpec := []) : Ability :=
   whenever (.enters (.mine &&& .other)) e targets
 
-/-- "Whenever this enters or attacks, …" -/
 def entersOrAttacks (e : Effect) (targets : List TargetSpec := []) : Ability :=
   whenever (.either (.enters .self) (.attacks .self)) e targets
 
-/-- "Whenever this enters or leaves the battlefield, …" -/
 def comesOrGoes (e : Effect) (targets : List TargetSpec := []) : Ability :=
   whenever (.either (.enters .self) (.leaves .self)) e targets
 
@@ -37,7 +35,7 @@ def aFood : Filter := .subtype (.artifact .food)
 def ninjaOrTurtle : Filter := .tribe .ninja ||| .tribe .turtle
 def mutantNinjaTurtle : Filter := .tribe .mutant ||| ninjaOrTurtle
 
-/-- "If it isn't a creature, it becomes a 0/0 [type] creature in addition to its other types." -/
+/-- A noncreature target turns into a 0/0 creature of this type for good, and stays what it was besides. -/
 def awaken (t : CreatureType) : Effect := .whenC (.isA .target (~~~.creature))
   (.modify T [.addTypes [.creature], .addSubtypes [.creature t], .setPT (some 0) (some 0)] .forever)
 
