@@ -302,6 +302,10 @@ def permanentMoreTests : List Test := [
     fun r => [("out", r.game.turn == 7 && !has r .battlefield "Phantom")],
   k "phasing in" [{ field := [cr "Phantom" 1 2 2 [kw .phasing]] }, {}] [[.wait .endStep true, .wait .main1 true, .wait .endStep true, .wait .main1 true]]
     fun r => [("back in", r.game.turn == 9 && has r .battlefield "Phantom")],
+  k "not bought back, because it doesn't resolve" [{ field := wastes 4, hand := [sorcery "Loop" 1 [kw .buyback 0 (g 2), spell (.destroy T) [tgt .creature]]] }, { field := [bear] ++ wastes 1, hand := [instant "Save" 1 [spell (.toHand T) [tgt .creature]]] }]
+    [[.cast "Loop", .yes, .pick ["Bear"]], [.cast "Save", .pick ["Bear"]]] fun r => [("in the graveyard", has r .graveyard "Loop" && has r .hand "Bear")],
+  k "the city's blessing in time" [{ field := cr "Sun" 1 1 1 [kw .ascend, .triggered { event := .enters (.land &&& .yours), whenever := .playerHas .you "city's blessing", body := Body.of (.gainLife .you 5) }] :: wastes 8, hand := [forest] }, {}]
+    [[.play "Forest"]] fun r => [("the tenth permanent counts", r.life 0 == 25)],
   k "ascend" [{ field := cr "Sun" 1 1 1 [kw .ascend, static (.modifySelf [.modPT 3 3]) (.playerHas .you "city's blessing")] :: wastes 8, hand := [forest] }, {}]
     [[.play "Forest"]] fun r => [("blessed", r.pt "Sun" == some (4, 4))],
   k "daybound" [{ field := [werewolf] }, {}]

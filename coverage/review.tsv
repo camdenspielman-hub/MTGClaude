@@ -209,7 +209,7 @@ impl	the tribute that was paid is a designation	702.104b 702.112b
 out	conspiracies and Attractions	702.106a-f 702.159a 702.159b
 impl	players who left aren't opponents any more	702.125b
 impl	`Obj.designations`	702.128b 702.171b
-impl	a player's designations are permanent and are seen by the next computation	702.131c 702.131d 702.195c
+impl	a player's designations are permanent and are seen by the next computation	702.131c
 impl	`Cond.paid` with the tag "escape", and `Cost.tapToReduce` while paying	702.138c 702.138d 702.180b
 info	how face-down cards are kept and shown	702.143e 702.143f
 impl	`Amount.thatMuch` of all toxic abilities	702.164b

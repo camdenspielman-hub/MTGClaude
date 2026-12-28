@@ -97,6 +97,20 @@ def Env.triggers (e : Env) : List (AbilityInst × Ctx × Triggered) :=
           some (a, ctxFor e.g (e.controller o) o a.granter, t) else none
       | _ => none
 
+/-- Give players the city's blessing and an enduring story as soon as they control enough. -/
+@[cr "702.131b" "702.131d" "702.195a" "702.195b" "702.195c"]
+def gainStanding : M Unit := do
+  let e := (← get).env
+  let field := e.visible .battlefield
+  for (k, tag, enough, counts) in [
+      (KeywordKind.ascend, "city's blessing", 10, fun _ => true),
+      (.storied, "enduring story", 3, fun (c : Chars) =>
+        c.hasType .artifact || c.isLegendary || c.hasSubtype (.enchantment .saga))] do
+    for p in ((field.filter fun o => (e.chars o).hasKeyword k).map e.controller).eraseDups do
+      if !(e.g.player p).designations.contains tag &&
+          (field.filter fun o => e.controller o == p && counts (e.chars o)).length ≥ enough then
+        modify fun g => g.modifyPlayer p fun q => { q with designations := q.designations ++ [tag] }
+
 /-- Find the abilities that trigger on a batch of simultaneous facts.  They will be put on the stack
 the next time a player would receive priority. -/
 @[cr "702.179c" "702.179d" "603.2" "603.2a" "603.2c" "603.2d" "603.2h" "603.3" "603.4" "603.7" "603.7b" "603.10"]
@@ -120,6 +134,8 @@ def notice (before : Env) (facts : List Fact) : M Unit := do
     modify fun g => { g with arrivals := g.arrivals ++ arrived }
     for p in marked.eraseDups do modify fun g => g.modifyPlayer p fun q =>
       { q with stats.countersOnCreatures := q.stats.countersOnCreatures + marked.count p }
+  -- before triggers are looked up (702.131d)
+  if facts.any (· matches .moved _ _ _ .battlefield) then gainStanding
   let g ← get
   let now : Thunk Env := .mk fun _ => g.env
   modify fun g => { g with memory := g.memory ++ (facts.filter (!· matches .began _)).map fun fact =>

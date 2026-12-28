@@ -83,8 +83,8 @@ def sectors : List String := ["alpha sector", "beta sector", "gamma sector"]
 /-- Check state-based actions once and perform all that apply, simultaneously (704.3).  Returns whether
 any were performed. -/
 @[cr "704.1" "704.2" "704.3" "704.4" "704.5" "704.5d" "704.5e" "704.5j" "704.5q" "704.5s" "704.5x"
-     "704.5y" "704.5r" "704.5u" "702.158a" "702.158c" "122.4" "704.5aa" "704.6d" "704.8" "704.7" "111.7" "122.3" "702.131b" "702.179a" "715.4"
-     "310.11" "903.9a" "702.103f" "702.195a" "702.195b"]
+     "704.5y" "704.5r" "704.5u" "702.158a" "702.158c" "122.4" "704.5aa" "704.6d" "704.8" "704.7" "111.7" "122.3" "702.179a" "715.4"
+     "310.11" "903.9a" "702.103f"]
 def checkSBA : M Bool := do
   let e := (← get).env
   let g := e.g
@@ -126,15 +126,17 @@ def checkSBA : M Bool := do
   let fallen := field.filter fun o => (g.obj o).cast.tags.contains "bestowed" && (e.chars o).isAura
     && !(g.obj o).attachedTo.any (e.canAttach o)
   let opposed := field.filter fun o => (g.obj o).counter .p1p1 > 0 && (g.obj o).counter .m1m1 > 0
+  -- a permanent that leaves at the same time is remembered as it was before (704.8)
+  let leaving := dying ++ dead ++ sagas
   -- everyone who tried to draw from an empty library has been dealt with
   modify fun g => { g with
     players := g.players.map fun p => { p with drewFromEmpty := false }
     objs := g.objs.map fun ob => if ob.deathtouched then { ob with deathtouched := false } else ob }
-  for o in opposed do
+  for o in opposed.filter (!leaving.contains ·) do
     let n := min ((g.obj o).counter .p1p1) ((g.obj o).counter .m1m1)
     let _ ← removeCounters o .p1p1 n
     let _ ← removeCounters o .m1m1 n
-  for (o, k, n) in crowded do let _ ← removeCounters o k n
+  for (o, k, n) in crowded.filter (!leaving.contains ·.1) do let _ ← removeCounters o k n
   unattachObjs loose
   for o in fallen do modify fun g => g.modifyObj o fun ob => ob.unbestow
   for o in ghosts do cease o
@@ -181,17 +183,10 @@ def checkSBA : M Bool := do
       else modify fun g => g.modifyObj o fun ob =>
         { ob with designations := ob.designations ++ ["left behind"] }
       other := true
-  -- designations that players gain by controlling something
+  gainStanding
   for p in g.livingPlayers do
     let mine := field.filter fun o => e.controller o == p
     let has (k : KeywordKind) := mine.any fun o => (e.chars o).hasKeyword k
-    let gain (tag : String) : M Unit := modify fun g => g.modifyPlayer p fun q =>
-      { q with designations := q.designations ++ [tag] }
-    let d := (g.player p).designations
-    if has .ascend && mine.length ≥ 10 && !d.contains "city's blessing" then gain "city's blessing"
-    let historic := (mine.filter fun o => (e.chars o).hasType .artifact || (e.chars o).isLegendary
-      || (e.chars o).hasSubtype (.enchantment .saga)).length
-    if has .storied && historic ≥ 3 && !d.contains "enduring story" then gain "enduring story"
     if has .startYourEngines && getCount (g.player p).counters (.named "speed") == 0 then
       putPlayerCounters p (.named "speed") 1
       other := true

@@ -477,11 +477,12 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
   | .attackingPlayer w => e.g.combat.attackers.any fun a => a.obj == o && match a.defender with
       | .player p => (e.players w).contains p
       | .object _ => false
+  -- a target that has left is a different object now (400.7)
   | .targeting f => (e.targetsOf o).any fun
-    | .object t => e.sat f t
+    | .object t => (e.g.obj t).live && e.sat f t
     | .player _ => false
   | .targetingOnly f => match (e.targetsOf o).eraseDups with
-    | [.object t] => e.sat f t
+    | [.object t] => (e.g.obj t).live && e.sat f t
     | _ => false
   | .withTargets n => (e.targetsOf o).length == n
   | .arrivedThisTurn => (e.g.obj o).arrivedTurn == e.g.turn

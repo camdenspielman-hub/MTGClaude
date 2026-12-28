@@ -325,6 +325,9 @@ def Env.canActivate (e : Env) (p : PlayerId) (i : AbilityInst) (a : Activated)
     | .loyalty n => let n := n + e.loyaltyExtra p o
         n ≥ 0 || (ob.counter .loyalty : Int) ≥ -n
     | .removeCounters k n => ob.counter k ≥ n
+    | .removeCountersAmong n f only => ((e.visible .battlefield).filter fun x =>
+        e.controller x == p && ea.sat f x).foldl (init := 0) (fun k x =>
+          k + ((e.g.obj x).counters.filter fun (c, _) => only.all (· == c)).foldl (· + ·.2) 0) ≥ n
     | .sacrifice n f => ((e.visible .battlefield).filter fun x =>
         e.canSacrifice p x && ea.sat f x).length ≥ n
     | .sacrificeSelf => e.canSacrifice p o
@@ -890,7 +893,7 @@ def Env.permissions (e : Env) (p : PlayerId) (o : ObjId) : List Permission :=
     (if ok front c q needFilter then [q] else []) ++
       if other && ok back c q needFilter then [{ q with back := true }] else []
   let others := (e.g.statics e.v).flatMap fun (_, c, s) => match s with
-    | .permission q => (bothFaces c q true).map (c.source, ·)
+    | .permission q => (bothFaces c { q with granter := c.granter } true).map (c.source, ·)
     | _ => []
   let fromStatics := others.map (·.2)
   let fromLasting := e.g.lasting.flatMap fun l => match l.kind with
@@ -1201,7 +1204,7 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
   let body := (e.chars s).spellBody
   let setInfo (i : CastInfo) : M Unit := modify fun g => g.modifyObj s fun o => { o with cast := i }
   setInfo info
-  let ctx (i : CastInfo) : Ctx := { you := who, source := s, cast := i }
+  let ctx (i : CastInfo) : Ctx := { you := who, source := s, granter := q.granter, cast := i }
   let some modes ← chooseModes s s { obj := s } body (ctx info) | illegal "no legal mode"
   costs := costs ++ modes.flatMap fun i => (body.modes[i]?.map (·.cost)).getD []
   for a in e.abilities s do

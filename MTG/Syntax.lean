@@ -930,6 +930,9 @@ structure Permission where
   onlyOwn : Option String := none
   /-- if the spell becomes a creature, it enters with these counters -/
   counters : List (CounterKind × Nat) := []
+  /-- the object that gave the card this way of being cast, which the engine fills in for costs that name
+  it (201.5a) -/
+  granter : Option Nat := none
   deriving Repr, BEq, Inhabited
 
 /-- "Change the target": how many of the targets may or must be changed (115.7). -/

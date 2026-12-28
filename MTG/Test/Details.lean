@@ -132,6 +132,12 @@ private def gone : List Test :=
     k "… when that turn would have begun" [{ field := [bear] }, { field := wastes 1, hand := [curse] }, {}]
       [[], [.cast "Hex", .pick ["Bear"], .resolve, .special "concede"], [.wait .upkeep true]] fun r => [("over", r.pt "Bear" == some (2, 2))],
     k "leaving during your own turn" [{ field := [bear] }, {}, {}] [[.special "concede"], [.wait .main2], []] fun r => [("the turn goes on without them", r.game.turn == 5 && r.game.active == 0)],
+    k "remembered with its counters" [{ field := cr "Hydra" 1 2 2 [whenever (.dies .self) (gain (.counters .p1p1 .event))] :: wastes 2, hand := [sorcery "Grow" 1 [spell (.putCounters T .p1p1 2) [tgt .creature]], sorcery "Rot" 1 [spell (.putCounters T .m1m1 4) [tgt .creature]]] }, {}]
+      [[.cast "Grow", .pick ["Hydra"], .resolve, .cast "Rot", .pick ["Hydra"]]] fun r => [("two of them", r.life 0 == 22), ("dead", has r .graveyard "Hydra")],
+    k "a spell that doesn't target it any more" [{ field := [bear, ench "Shield" [act [] (.counterSpell T) [tgtSpell (.targeting (.creature &&& .yours))]]] ++ wastes 1, hand := [instant "Save" 1 [spell (.toHand T) [tgt .creature]]] },
+        { field := bear "Cub" :: wastes 1, hand := [instant "Both" 1 [spell (.destroy T >> .destroy T2) [tgt .creature, tgt .creature]]] }]
+      [[.use "Shield", .resolve, .cast "Save", .pick ["Bear"]], [.cast "Both", .pick ["Bear"], .pick ["Cub"]]]
+      fun r => [("not countered", has r .graveyard "Cub"), ("saved", has r .hand "Bear")],
     k "fateseal" [{ field := wastes 1, hand := [sorcery "Fate" 1 [spell (Act.fateseal 3)]] }, { library := [bear "A", bear "B", bear "C"] }]
       [[.cast "Fate", .pick ["B"], .pick ["C", "A"]]] fun r => [("C, then A", (((r.game.player 1).library.take 2).map fun o => (r.game.obj o).card.front.name) == ["C", "A"])] ]
 

@@ -530,8 +530,8 @@ def PlayCost.walk (h : Words m) : Nat → PlayCost → m PlayCost
 
 def Permission.walk (h : Words m) : Nat → Permission → m Permission
   | 0, same => pure same
-  | n + 1, ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21, a22, a23⟩ => do
-    return Permission.mk (← (Who.walk h n) a0) a1 (← (Filter.walk h n) a2) a3 a4 (← (PlayCost.walk h n) a5) (← (fun z0 => z0.mapM (Cost.walk h n)) a6) a7 a8 a9 a10 a11 a12 a13 a14 a15 (← (Cond.walk h n) a16) a17 a18 a19 a20 a21 a22 (← (fun z0 => z0.mapM (fun (y1_0, y1_1) => do return ((← (CounterKind.walk h n) y1_0), (← (h.number) y1_1)))) a23)
+  | n + 1, ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21, a22, a23, a24⟩ => do
+    return Permission.mk (← (Who.walk h n) a0) a1 (← (Filter.walk h n) a2) a3 a4 (← (PlayCost.walk h n) a5) (← (fun z0 => z0.mapM (Cost.walk h n)) a6) a7 a8 a9 a10 a11 a12 a13 a14 a15 (← (Cond.walk h n) a16) a17 a18 a19 a20 a21 a22 (← (fun z0 => z0.mapM (fun (y1_0, y1_1) => do return ((← (CounterKind.walk h n) y1_0), (← (h.number) y1_1)))) a23) (← (fun z0 => z0.mapM (h.number)) a24)
 
 def DeckCond.walk (h : Words m) : Nat → DeckCond → m DeckCond
   | 0, same => pure same

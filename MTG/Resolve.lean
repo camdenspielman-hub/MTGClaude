@@ -2130,7 +2130,8 @@ def resolveTop : M Unit := do
         let mine := (e.visible .battlefield).filter fun x => e.controller x == who
         if mine.length ≥ 10 then modify fun g => g.modifyPlayer who fun p =>
           { p with designations := ("city's blessing" :: p.designations).eraseDups }
-      let _ ← followBody o o ch.spellBody c
-      leaveStack o true
+      -- a spell that doesn't resolve can't be bought back, go on an adventure and so on (608.2b)
+      let resolved ← followBody o o ch.spellBody c
+      leaveStack o resolved
 
 end MTG

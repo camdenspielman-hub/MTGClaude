@@ -81,6 +81,10 @@ private def keywordDeeds : List Test :=
       [[.use "Orb", .resolve, .cast "Smash"]] fun r => [("destroyed", r.count .graveyard "Orb" == 1 && r.count .battlefield "Idle" == 1)],
     k "a station ability that uses toughness" [{ field := [art "Ship" [kw .station], cr "Wall" 1 0 4, ench "Plan" [teamHas .yours [.quality (.stationsWith .toughness)]]] }, {}]
       [[.use "Ship", .pick ["Wall"]]] fun r => [("four counters", r.counters "Ship" (.named "charge") == 4)],
+    k "whoever lets you beam others up stays" [{ field := [cr "Scotty" 2 2 2 [static (.modifyIn .graveyard .owned [.beamUpForManaCost])], bear] ++ wastes 1, graveyard := [sorcery "Beam" 1 [spell (gain 5)]] }, {}]
+      [[.cast "Beam"]] fun r => [("the other one went", has r .battlefield "Scotty" && has r .hand "Bear"), ("cast", r.life 0 == 25)],
+    k "… and can't be beamed up alone" [{ field := cr "Scotty" 2 2 2 [static (.modifyIn .graveyard .owned [.beamUpForManaCost])] :: wastes 1, graveyard := [sorcery "Beam" 1 [spell (gain 5)]] }, {}]
+      [[.cast "Beam"]] fun r => [("taken back", has r .battlefield "Scotty" && has r .graveyard "Beam")],
     k "a creature that can't be beamed up" [{ field := cr "Stuck" 1 1 1 [selfHas [.quality (.cant .beamUp)]] :: wastes 3, graveyard := [sorcery "Beam" 1 [kw .beamMeUp 0 (g 1), spell (gain 5)]] }, {}]
       [[.cast "Beam"]] (unfinished := false) fun r => [("not possible", r.life 0 == 20 && r.count .battlefield "Stuck" == 1)] ]
 
