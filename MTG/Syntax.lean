@@ -106,6 +106,10 @@ inductive TurnStat where
   | tokensCreated
   /-- how often this player put counters on a creature -/
   | countersOnCreatures
+  /-- the greatest total power with which this player attacked in an earlier combat phase -/
+  | attackPower
+  /-- cards drawn in the current step -/
+  | drawnThisStep
   deriving DecidableEq, Repr, Inhabited
 
 /-- Things that players and objects do which the rules give a name, so that abilities can trigger on them
@@ -123,6 +127,8 @@ inductive Deed where
   | plot | foretell | warp
   /-- an ability of the object is activated (700.10) -/
   | activate
+  /-- … and it is an equip ability -/
+  | equip
   /-- choose one or more modes for a spell or ability (700.17) -/
   | faceDilemma
   | shuffle
@@ -236,6 +242,8 @@ inductive Amount where
   | eventAmount
   | count (s : Sel)
   | countPlayers (w : Who)
+  /-- for how many of these players this holds, each of them being `Who.current` in turn -/
+  | playersWith (w : Who) (c : Cond)
   /-- number of different mana values among the selection -/
   | differentManaValues (s : Sel)
   | differentNames (s : Sel)
@@ -257,6 +265,9 @@ inductive Amount where
   /-- how many instant and sorcery spells its caster had cast before this spell that turn -/
   | spellsBefore (r : Ref)
   | colorsSpent
+  /-- how much mana, and of how many colors, was spent to cast another object -/
+  | manaSpentOn (r : Ref)
+  | colorsSpentOn (r : Ref)
   | life (w : Who)
   | startingLife (w : Who)
   | thisTurn (s : TurnStat) (w : Who)
@@ -389,12 +400,16 @@ inductive Filter where
   | anyCounter
   | named (s : String)
   | sameNameAs (r : Ref)
+  /-- has the same name as at least one of these -/
+  | sameNameAsAny (s : Sel)
   /-- has one of these names, like "a name originally printed in the … expansion" (206.3) -/
   | namedAmong (names : List String)
   /-- has a partner ability: this one, or else "partner", "partner with" or "partner—" anything (702.124n) -/
   | hasPartner (p : Option Partner)
   | sharesColorWith (r : Ref)
   | sharesTypeWith (r : Ref)
+  /-- has a card type in common with it, not a creature type -/
+  | sharesCardTypeWith (r : Ref)
   /-- of the type / color / name chosen for the source as it entered -/
   | chosenType
   | chosenColor
@@ -403,6 +418,13 @@ inductive Filter where
   | ability
   /-- a triggered ability on the stack -/
   | triggered
+  /-- it's in this zone, or was when it was last there: "a creature" is a permanent, unlike a creature card or
+  a creature spell (109.2) -/
+  | inZone (z : ZoneKind)
+  /-- there's an {X} in its mana cost -/
+  | hasX
+  /-- mana from a source matching `f` was spent to cast it -/
+  | paidWithManaFrom (f : Filter)
   /-- it came from this zone, or it was cast from there -/
   | cameFrom (z : ZoneKind)
   /-- attacking one of these players, not a planeswalker or a battle -/
@@ -547,6 +569,9 @@ inductive Trigger where
   | chapter (ns : List Nat)
   /-- "whenever one or more …": once, however many matching things happen at the same time -/
   | oneOrMore (t : Trigger)
+  /-- … once for each player that they happen to: "deal damage to a player", "a player discards one or more
+  cards" -/
+  | perPlayer (t : Trigger)
   | either (a b : Trigger)
 
 end
@@ -678,6 +703,8 @@ structure TargetSpec where
   singleOwner : Bool := false
   /-- "that share a creature type" -/
   sharingType : Bool := false
+  /-- "that share a card type" -/
+  sharingCardType : Bool := false
   /-- objects on the stack can be chosen as well, as in "target spell or creature" -/
   orSpell : Bool := false
   /-- "divided as you choose among" -/
@@ -704,6 +731,7 @@ inductive Quality where
   /-- "doesn't untap during its controller's untap step" -/
   | staysTapped
   | cantBeCountered
+  | cantBeCopied
   | cantActivate
   | cantBeRegenerated
   | goadedBy (p : PlayerId)
@@ -1106,7 +1134,8 @@ inductive Effect where
   | toGraveyard (s : Sel)
   /-- see `Effect.toBattlefield` -/
   | putOnto (s : Sel) (how : EnterHow)
-  | counterSpell (s : Sel)
+  /-- counter spells and abilities; a spell countered this way may go to another zone than usual -/
+  | counterSpell (s : Sel) (dest : ZoneKind := .graveyard)
   | create (w : Who) (n : Amount) (t : Face) (tapped : Bool := false) (attacking : Bool := false)
   /-- create an Aura token attached to an object (303.4i) -/
   | createAttached (w : Who) (t : Face) (to : Ref)
@@ -1126,6 +1155,9 @@ inductive Effect where
   | doubleCounters (s : Sel) (k : Option CounterKind)
   /-- put on these as many counters of each kind as `r` has, or had when it was last there -/
   | putSameCounters (s : Sel) (r : Ref)
+  /-- move counters of a kind, or of every kind, from `r` to another object; if that isn't possible, they stay
+  where they are (122.5) -/
+  | moveCounters (r to : Ref) (k : Option CounterKind) (n : Amount)
   /-- remove all counters, or any number of them -/
   | takeCounters (s : Sel) (any : Bool := false)
   /-- counters distributed as chosen when target slot `i` was chosen -/
@@ -1214,6 +1246,9 @@ inductive Effect where
   /-- "creatures you control get …" applies to a set fixed on resolution (611.2c); this one instead
   creates a rule that applies to whatever matches at each moment -/
   | playerGets (w : Who) (q : PlayerQuality) (d : Duration)
+  /-- for a while, this holds as though a permanent said it.  Changes to the characteristics of objects are for
+  `modify`, which settles at once what it applies to -/
+  | rule (s : Static) (d : Duration)
   /-- the next spell matching `f` that you cast is changed like this (611.2f) -/
   | nextSpell (f : Filter) (mods : List Mod) (d : Duration)
   /-- you choose a source of damage matching `f`: a permanent, a spell, something that an ability or an
@@ -1260,6 +1295,8 @@ inductive Effect where
   | chooseObjects (w : Who) (z : ZoneKind) (f : Filter) (lo hi : Amount)
   /-- … among these -/
   | pick (w : Who) (s : Sel) (lo hi : Amount)
+  /-- `n` of these objects, chosen at random, become "it" -/
+  | atRandom (s : Sel) (n : Amount)
   /-- each of these players chooses a permanent of each permanent type and sacrifices the rest -/
   | keepOneOfEachType (w : Who)
   /- the game itself -/
@@ -1282,6 +1319,8 @@ inductive Effect where
   | drawGame
   /-- flip a coin (705) -/
   | flipCoin (won lost : Effect)
+  /-- flip `n` coins that nobody wins or loses; `Amount.thatMuch` is how many came up heads (705.2) -/
+  | flipCoins (n : Amount)
   /-- roll a die with this many sides; the result is `Amount.thatMuch` in `e` (706) -/
   | rollDie (sides : Nat) (e : Effect)
   /-- roll `n` dice, ignoring the lowest `ignore`; `Amount.thatMuch` is their total (706.5, 706.6) -/
@@ -1398,6 +1437,8 @@ inductive Mod where
   | addAbility (a : Ability)
   /-- can't have this ability: loses it, and nothing can add it (113.11) -/
   | cantHave (k : KeywordKind)
+  /-- has every activated ability of these objects -/
+  | activatedAbilitiesOf (s : Sel)
   | loseAllAbilities
   | loseKeyword (k : KeywordKind)
   /-- gains flashback with cost equal to its mana cost -/
@@ -1487,9 +1528,11 @@ inductive Static where
   /-- spells matching `f` cast by `w` cost more or less -/
   | spellCost (w : Who) (f : Filter) (c : CostChange)
   | selfCost (c : CostChange)
-  /-- abilities of objects matching `f` that these players activate cost more or less; perhaps only those
-  that a certain keyword stands for -/
-  | abilityCost (w : Who) (f : Filter) (keyword : Option KeywordKind) (c : CostChange)
+  /-- abilities that these players activate cost more or less, if their source matches `f` and the ability on the
+  stack matches `about`; perhaps only those that a certain keyword stands for -/
+  | abilityCost (w : Who) (f : Filter) (keyword : Option KeywordKind) (c : CostChange) (about : Filter := .any)
+  /-- these players may pay `cs` instead of the cost of abilities that this keyword stands for -/
+  | otherAbilityCost (w : Who) (keyword : KeywordKind) (cs : List Cost)
   | additionalCost (cs : List Cost)
   /-- "X can't be greater than …" -/
   | xAtMost (n : Amount)
@@ -1511,8 +1554,8 @@ inductive Static where
   | attackCost (f : Filter) (onlyYou : Bool) (cs : List Cost)
   /-- … and the same for blocking (509.1d) -/
   | blockCost (f : Filter) (cs : List Cost)
-  /-- if `cause`, or anything at all, causes a triggered ability of a permanent you control matching `f` to
-  trigger, it triggers an additional time (603.2d) -/
+  /-- if `cause`, or anything at all, causes a triggered ability of an object matching `f` to trigger, it
+  triggers an additional time (603.2d) -/
   | extraTrigger (cause : Option Trigger) (f : Filter)
   /-- damage from these sources can't be prevented (615.12) -/
   | cantPrevent (f : Filter)
@@ -1609,6 +1652,8 @@ structure Face where
   toughness : Option Int := none
   loyalty : Option Nat := none
   defense : Option Nat := none
+  /-- the prepare spell in its inset frame, which is copied along with everything else (723.2a, 723.2b) -/
+  prepare : Option Face := none
 
 end
 

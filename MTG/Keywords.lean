@@ -293,13 +293,13 @@ def text (k : Keyword) : List Ability :=
       (.isA .event (.stat .power .gt (.stat .power .self) |||
         .stat .toughness .gt (.stat .toughness .self)))]
   | .increment => [when (.casts .you .any) (.putCounters (.ref .self) .p1p1 1)
-      (.isA .self creature &&& .cmp .eventAmount .gt (.least .power (.ref .self)) |||
-        .cmp .eventAmount .gt (.least .toughness (.ref .self)))]
+      (.isA .self creature &&& (.cmp .eventAmount .gt (.least .power (.ref .self)) |||
+        .cmp .eventAmount .gt (.least .toughness (.ref .self))))]
   | .exploit => [when (.enters self) (.mayDo .you (.sacrifice .you 1 creature)
       (.deed .exploit .self (some .it)) .skip)]
   | .graft => [.static (.replacement (.entersWithCounters self .p1p1 n)),
       when (.enters (creature &&& ~~~self))
-        (Effect.may (.removeCounters (.ref .self) .p1p1 1 >> .putCounters (.ref .event) .p1p1 .thatMuch))
+        (Effect.may (.moveCounters .self .event (some .p1p1) 1))
         (.isA .self (.counter .p1p1))]
   | .soulbond =>
     let other : Filter := creature &&& yours &&& ~~~self &&& ~~~.paired

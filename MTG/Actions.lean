@@ -169,11 +169,15 @@ def explore (r : Ref) : Effect := .as (.controller r) (
 def adapt (n : Amount) : Effect :=
   .whenC (~~~(.isA .self (.counter .p1p1))) (.putCounters (.ref .self) .p1p1 n)
 
+/-- The word for a creature type. -/
+def _root_.MTG.CreatureType.printed (t : CreatureType) : String :=
+  ((CreatureType.table.find? (·.2 == t)).map (·.1)).getD ""
+
 @[cr "701.47a" "701.47b" "701.47c"]
 def amass (t : CreatureType) (n : Amount) : Effect :=
   let army : Filter := .subtype (.creature .army) &&& creature &&& yours
   .whenC (.cmp (.count (.all .battlefield army)) .eq 0)
-      (.create .you 1 (Token.creature (reprStr t ++ " Army") [.black] [t, .army] 0 0)) >>
+      (.create .you 1 (Token.creature (t.printed ++ " Army") [.black] [t, .army] 0 0)) >>
     .chooseObjects .you .battlefield army 1 1 >> .putCounters (.ref .it) .p1p1 n >>
     .modify (.ref .it) [.addSubtypes [.creature t]] .forever
 

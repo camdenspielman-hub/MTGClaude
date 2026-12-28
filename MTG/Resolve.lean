@@ -125,13 +125,19 @@ def chooseCipher (you : PlayerId) (o : ObjId) : M Bool := do
 
 /-- Where a resolving or countered spell goes when it leaves the stack without becoming a permanent. -/
 @[cr "702.50a" "702.50b" "702.88a" "702.88b" "702.192a" "608.2n" "702.27a" "702.34a" "716.3d" "721.3d" "701.6a"]
-def leaveStack (o : ObjId) (resolved : Bool) : M Unit := do
+def leaveStack (o : ObjId) (resolved : Bool) (dest : ZoneKind := .graveyard) : M Unit := do
   let g ← get
   let ob := g.obj o
   if !ob.live then return
-  if ob.kind != .card then cease o else
   let has (k : KeywordKind) := resolved && (g.env.chars o).hasKeyword k
   let you := ob.controller
+  -- paradigm: the first spell with this name that you control, which may be a copy, makes copies of itself
+  if has .paradigm then
+    let mark := s!"paradigm: {(g.env.chars o).name}"
+    if !(g.player you).designations.contains mark then
+      modify fun g => g.modifyPlayer you fun p => { p with designations := mark :: p.designations }
+      addLasting (.trigger (.begins .main1 .you) (Body.of (.castCopy .self)) false) { you, source := o } .forever
+  if ob.kind != .card then cease o else
   -- epic: a copy at each of your upkeeps, and no more spells
   if has .epic then
     addLasting (.trigger (.begins .upkeep .you) (Body.of (.copySpell .self 1)) false)
@@ -141,13 +147,8 @@ def leaveStack (o : ObjId) (resolved : Bool) : M Unit := do
     let r ← moveAll [{ obj := o, dest := .exile }]
     addLasting (.trigger (.begins .upkeep .you) (Body.of (.castFree (.ref .it) 1)) true)
       { you, source := o, it := r.filterMap id } .forever
-  else if has .paradigm &&
-      !(g.player you).designations.contains s!"paradigm: {(g.env.chars o).name}" then
-    let r ← moveAll [{ obj := o, dest := .exile }]
-    modify fun g => g.modifyPlayer you fun p =>
-      { p with designations := s!"paradigm: {(g.env.chars o).name}" :: p.designations }
-    addLasting (.trigger (.begins .main1 .you) (Body.of (.castCopy .it)) false)
-      { you, source := o, it := r.filterMap id } .forever
+  else if has .paradigm then
+    let _ ← moveAll [{ obj := o, dest := .exile }]
   else if ← andThen (has .cipher) (chooseCipher you o) then return
   else
   if ob.cast.exileAfter then
@@ -162,15 +163,15 @@ def leaveStack (o : ObjId) (resolved : Bool) : M Unit := do
   else if resolved && ob.back && ob.card.layout == .omen then
     let _ ← moveAll [{ obj := o, dest := .library, shuffle := true }]
   else
-    let _ ← moveAll [{ obj := o, dest := .graveyard, cause := if resolved then .resolve else .effect }]
+    let _ ← moveAll [{ obj := o, dest, cause := if resolved then .resolve else .effect }]
 
 /-- Counter spells and abilities (701.6). -/
 @[cr "701.6" "701.6a" "701.6b" "101.2" "603.10e"]
-def counterObjs (os : List ObjId) (by_ : PlayerId := 0) : M (List ObjId) := do
+def counterObjs (os : List ObjId) (by_ : PlayerId := 0) (dest : ZoneKind := .graveyard) : M (List ObjId) := do
   let e := (← get).env
   let os := os.filter fun o => (e.g.obj o).live && (e.g.obj o).zone == .stack
     && !(e.chars o).quality .cantBeCountered
-  for o in os do leaveStack o false
+  for o in os do leaveStack o false dest
   notice e (os.map fun o => .did .counter by_ (some o) none 0 [])
   return os
 
@@ -250,6 +251,15 @@ def flipCoin (who : PlayerId) : M Bool := do
   let won := heads || (← get).env.playerHas who .winsFlips
   notice (← get).env [.did (if won then .winFlip else .loseFlip) who none none 0 []]
   return won
+
+/-- Flip coins without anybody winning or losing; how many come up heads? -/
+@[cr "705.2" "705.3"]
+def countHeads (who : PlayerId) (n : Nat) : M Nat := do
+  let mut heads := 0
+  for _ in List.range n do
+    let up := (← ask (.random 1)).val == 1
+    if up || (← get).env.playerHas who .winsFlips then heads := heads + 1
+  return heads
 
 /-- Make it night or day.  If the other designation is lost by that, abilities may trigger (732.1a). -/
 @[cr "732.1" "732.1a"]
@@ -1048,8 +1058,8 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     if let some which := how.blocking then
       for o in r.filterMap id do startBlocking o (which.map e.refs)
     return { c with it := r.filterMap id, num := os.length }
-  | .counterSpell s => do
-    let os ← counterObjs (((← get).env.withCtx c).acting s) c.you
+  | .counterSpell s dest => do
+    let os ← counterObjs (((← get).env.withCtx c).acting s) c.you dest
     return { c with it := os, num := os.length }
   | .create w n t tapped attacking => do
     let e := (← get).env.withCtx c
@@ -1141,6 +1151,19 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     for o in e.refs r do
       for (k, n) in (e.g.obj o).counters do putCounters c.you os k n
     return { c with it := os }
+  | .moveCounters r to k n => do
+    let e := (← get).env.withCtx c
+    match e.acting (.ref r), e.acting (.ref to) with
+    | [a], [b] =>
+      if a == b || (e.chars b).quality .cantHaveCounters then return { c with it := [], num := 0 }
+      let mut total := 0
+      for (k', have_) in (e.g.obj a).counters do
+        if k.all (· == k') then
+          let m ← removeCounters a k' (min have_ (e.nat n))
+          putCounters c.you [b] k' m
+          total := total + m
+      return { c with it := if total == 0 then [] else [b], num := total }
+    | _, _ => return { c with it := [], num := 0 }
   | .distributeCounters slot k => do
     for (t, n) in (c.targets.getD slot []).zip (c.division.getD slot []) do
       if let .object o := t then putCounters c.you [o] k n
@@ -1262,7 +1285,8 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     return { c with it := os }
   | .designate s tag => do
     let e := (← get).env.withCtx c
-    let os := e.acting s
+    -- only something with a prepare spell can become prepared (723.3a)
+    let os := (e.acting s).filter fun o => tag != "prepared" || (e.g.current o).toCopy.prepare.isSome
     let new := os.filter fun o => !(e.g.obj o).designations.contains tag
     for o in new do modify fun g => g.modifyObj o fun ob => { ob with designations := ob.designations ++ [tag] }
     notice e (new.map (.designated · tag))
@@ -1364,7 +1388,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     let mut done : List ObjId := []
     for _ in List.range (e.nat n) do
       let g ← get
-      let e := g.env
+      let e := g.env.withCtx c
       let ways (o : ObjId) := e.waysToCast c.you o { how with zone := (g.obj o).zone }
       let opts := left.filter fun o => (g.obj o).live && !(ways o).isEmpty
       let picked ← choose c.you (.may c.source) (opts.map fun o => (.object o, o)) 0 1
@@ -1378,8 +1402,8 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
       | _ => break
     return { c with it := done, num := done.length }
   | .mustCast r how => do
-    let e := (← get).env
-    let some o := ((e.withCtx c).acting (.ref r)).head? | return { c with it := [], num := 0 }
+    let e := (← get).env.withCtx c
+    let some o := (e.acting (.ref r)).head? | return { c with it := [], num := 0 }
     let ways := e.waysToCast c.you o { how with zone := (e.g.obj o).zone }
     if ways.isEmpty then return { c with it := [], num := 0 }
     -- nobody has to admit to having the cards for an additional cost (118.8c)
@@ -1437,8 +1461,10 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     match (e.refs r).head? with
     | none => return { c with it := [], num := 0 }
     | some o =>
-      if !(e.g.obj o).live then return { c with it := [], num := 0 } else
-      offerCopy act c (e.g.obj o).card true
+      let ob := e.g.obj o
+      -- a spell can still be copied after it has resolved, as it last existed on the stack
+      if !(ob.live || ob.zone == .stack || r == .self) then return { c with it := [], num := 0 } else
+      offerCopy act c (if let some f := ob.copyOf then { front := f } else ob.card) true
   | .addMana m rider => do
     let e := (← get).env.withCtx c
     let color : M (Option Color) := chooseOne c.you (.choose c.source)
@@ -1493,6 +1519,10 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     | some who =>
       let os ← choose who (.choose c.source) ((e.select s).map fun o => (.object o, o)) (e.nat lo) (e.nat hi)
       return { c with it := os, num := os.length }
+  | .atRandom s n => do
+    let e := (← get).env.withCtx c
+    let os := (← randomOrder (e.select s)).take (e.nat n)
+    return { c with it := os, num := os.length }
   | .keepOneOfEachType w => do
     let e := (← get).env.withCtx c
     let mut doomed : List ObjId := []
@@ -1626,7 +1656,9 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     offerCopy act c card free
   | .exchangeControl a b => do
     let e := (← get).env.withCtx c
-    if let (some a, some b) := ((e.refs a).head?, (e.refs b).head?) then
+    -- two targets of the same word "target", or one of each
+    let pair := if a == b then e.refs a else (e.refs a).take 1 ++ (e.refs b).take 1
+    if let [a, b] := pair then
       let ok (o : ObjId) := (e.g.obj o).live && (e.g.obj o).zone == .battlefield
       let (p, q) := (e.controller a, e.controller b)
       if ok a && ok b && p != q then
@@ -1693,6 +1725,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     let mut r := c
     for _ in List.range (1 + extra) do r ← execWith act { r with currentPlayer := c.currentPlayer } eff
     return r
+  | .rule s d => do addLasting (.rule s) c d; return c
   | .nextSpell f ms d => do addLasting (.nextSpell f ms) c d; return c
   | .vote la a lb b => do
     let mut forA := 0
@@ -1733,6 +1766,8 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
       let more ← choose c.you (.choose c.source) [(.label "add", true), (.label "remove", false)] 1 1
       if more.headD true then putCounters c.you [o] time 1 else let _ ← removeCounters o time 1
     return { c with it := os }
+  | .flipCoins n => do
+    return { c with num := ← countHeads c.you (((← get).env.withCtx c).nat n) }
   | .flipCoin won lost => do
     if ← flipCoin c.you then execWith act { c with num := 1 } won
     else execWith act { c with num := 0 } lost
@@ -1839,17 +1874,16 @@ def activateMana : Nat → ManaActivator
     let unspent := ((← get).player who).mana.length
     for k in modes do
       if let some m := a.body.modes[k]? then c ← execWith (activateMana depth) c m.effect
-    modify fun g => { g with deeds := g.deeds ++ [{ deed := .activate, who, what := some key.obj }] }
-    if a.cost.contains .tap then
-      let old := (← get).pending.length
-      let made := ((← get).player who).mana.drop unspent
-      notice (← get).env [.tappedForMana who key.obj (made.map (·.type))]
-      -- triggered mana abilities resolve at once, without using the stack (605.4a)
-      let g ← get
-      let new := g.pending.drop old
-      set { g with pending := g.pending.take old ++ new.filter fun (t : Pending) => !t.body.couldBeMana }
-      for t in new.filter (·.body.couldBeMana) do
-        for m in t.body.modes do let _ ← execWith (activateMana depth) t.ctx m.effect }
+    let old := (← get).pending.length
+    let made := ((← get).player who).mana.drop unspent
+    notice (← get).env (.did .activate who (some key.obj) none 0 [] ::
+      if a.cost.contains .tap then [.tappedForMana who key.obj (made.map (·.type))] else [])
+    -- triggered mana abilities resolve at once, without using the stack (605.4a)
+    let g ← get
+    let new := g.pending.drop old
+    set { g with pending := g.pending.take old ++ new.filter fun (t : Pending) => !t.body.couldBeMana }
+    for t in new.filter (·.body.couldBeMana) do
+      for m in t.body.modes do let _ ← execWith (activateMana depth) t.ctx m.effect }
 
 /-- The activator used outside of mana abilities. -/
 def manaAct : ManaActivator := activateMana 8
@@ -1868,7 +1902,10 @@ def recheckTargets (e : Env) (src about : ObjId) (m : Mode) (mc : ModeChoice) (c
     let spec := m.targets[slot]?.getD {}
     let ec := e.withCtx { c with targets := acc.1 }
     let ds := mc.division.getD slot []
-    let kept := (ts.zipIdx).filter fun (t, _) => ec.canTarget src about spec t
+    -- "two target creatures controlled by different players": both are illegal if that's no longer so, and
+    -- something that has left still counts for the others, as it last was
+    let kept := (ts.zipIdx).filter fun (t, i) => ec.canTarget src about spec t &&
+      (!spec.grouped || (ts.zipIdx).all fun (u, j) => i == j || ec.compatible spec [u] t)
     (acc.1 ++ [kept.map (·.1)], acc.2 ++ [if ds.isEmpty then [] else kept.map fun (_, i) => ds.getD i 0])
   let (targets, division) := mc.targets.zipIdx.foldl step ([], [])
   { mc with targets, division }

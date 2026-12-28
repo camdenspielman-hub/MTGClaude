@@ -60,11 +60,14 @@ def Env.compatible (e : Env) (spec : TargetSpec) (chosen : List Target) (t : Tar
     | _, _ => true) &&
   (!spec.sharingType || chosen.all fun a => match a, t with
     | .object a, .object b => (e.chars a).sharesCreatureType (e.chars b)
+    | _, _ => true) &&
+  (!spec.sharingCardType || chosen.all fun a => match a, t with
+    | .object a, .object b => (e.chars a).types.any (e.chars b).types.contains
     | _, _ => true)
 
 /-- Do the targets have to go together in some way? -/
 def TargetSpec.grouped (spec : TargetSpec) : Bool :=
-  spec.differentControllers || spec.singleOwner || spec.sharingType
+  spec.differentControllers || spec.singleOwner || spec.sharingType || spec.sharingCardType
 
 /-- Who makes a choice that the text gives to somebody else.  If several players could, the controller
 says who does. -/
@@ -297,6 +300,21 @@ def Env.canActivate (e : Env) (p : PlayerId) (i : AbilityInst) (a : Activated)
     | _ => true) &&
   (anyTime || isMana || a.body.modes.any (ea.modeFeasible e.g.objs.size o))
 
+/-- The keyword that this ability belongs to, if a keyword stands for it. -/
+def Env.keywordOf (e : Env) (k : AbilityKey) : Option KeywordKind :=
+  if k.index < 1000 then none else
+    match (e.chars k.obj).abilities[(k.index - 1000) / 20]? with
+    | some { ability := .keyword k, .. } => some k.kind
+    | _ => none
+
+/-- Other costs that `p` may pay for this ability instead of its own. -/
+@[cr "118.9" "602.2b"]
+def Env.otherCosts (e : Env) (p : PlayerId) (k : AbilityKey) : List (List Cost) :=
+  (e.g.statics e.v).filterMap fun (_, c, s) => match s with
+    | .otherAbilityCost w kind cs =>
+      if ((e.withCtx c).players w).contains p && e.keywordOf k == some kind then some cs else none
+    | _ => none
+
 /-- The activated abilities a player may begin to activate. -/
 def Env.activatable (e : Env) (p : PlayerId) (manaOnly : Bool := false) :
     List (AbilityInst × Activated) :=
@@ -306,7 +324,8 @@ def Env.activatable (e : Env) (p : PlayerId) (manaOnly : Bool := false) :
     if e.controller o != p then [] else
     (e.abilities o).filterMap fun i => match i.ability with
       | .activated a =>
-        if (!manaOnly || a.isMana) && e.canActivate p i a then some (i, a) else none
+        if (!manaOnly || a.isMana) && (e.canActivate p i a ||
+            (e.otherCosts p i.key).any fun cost => e.canActivate p i { a with cost }) then some (i, a) else none
       | _ => none
 
 /-! ## Paying mana -/
@@ -808,7 +827,7 @@ def Env.permissions (e : Env) (p : PlayerId) (o : ObjId) : List Permission :=
       && (!q.oncePerTurn || getCount e.g.uses (onceKey c.source) == 0)
   -- an effect that lets a player cast a card leaves them the choice between its faces
   let bothFaces (c : Ctx) (q : Permission) (needFilter : Bool) : List Permission :=
-    let other := twoWays && c.source != o && !q.back && !q.frontOnly && !(q.cost matches .alternative _)
+    let other := twoWays && c.source != o && !q.back && !q.frontOnly
     (if ok front c q needFilter then [q] else []) ++
       if other && ok back c q needFilter then [{ q with back := true }] else []
   let others := (e.g.statics e.v).flatMap fun (_, c, s) => match s with
@@ -820,11 +839,15 @@ def Env.permissions (e : Env) (p : PlayerId) (o : ObjId) : List Permission :=
         bothFaces l.ctx q false else []
     | .permissionFor f q => bothFaces l.ctx { q with filter := f } true
     | _ => []
+  -- the copy of a prepare spell may be cast by whoever controls the prepared permanent (723.3c)
+  let prepared := if ob.kind == .copy && ob.exiledBy.any fun x => (e.g.obj x).live &&
+      (e.g.obj x).designations.contains "prepared" && e.controller x == p then
+      [{ zone := .exile, tag := "prepare spell" }] else []
   let own := ((if ob.zone == .command then normal else []) ++
-    (others.filter (·.1 != o)).map (·.2) ++ fromLasting).flatMap (e.ownWays p o)
+    (others.filter (·.1 != o)).map (·.2) ++ fromLasting ++ prepared).flatMap (e.ownWays p o)
   let fromYard := if aftermath && owner && ob.zone == .graveyard then
       [{ zone := .graveyard, back := true, exileAfter := true, tag := "aftermath" }] else []
-  (normal ++ fromYard ++ fromStatics ++ fromLasting ++ own).filter fun q =>
+  (normal ++ fromYard ++ fromStatics ++ fromLasting ++ prepared ++ own).filter fun q =>
     q.onlyOwn.all fun t => q.tag == t
 
 /-- The source of a once-per-type permission, so that its use can be recorded. -/
@@ -925,11 +948,12 @@ def Env.canCast (e : Env) (p : PlayerId) (o : ObjId) (q : Permission) (anyTime :
         let ok := (e.withCtx ctx).modeFeasible e.g.objs.size o
         b.modes.isEmpty || if b.modal then b.modes.any ok else b.modes.all ok)
 
-/-- The faces of `o` that a player who is told they may cast it this way can choose from. -/
-@[cr "709.3" "712.8b"]
+/-- The faces of `o` that a player who is told they may cast it this way can choose from.  If only spells of a
+certain kind may be cast, what counts is the spell, not the card (601.3e). -/
+@[cr "709.3" "712.8b" "601.3e"]
 def Env.waysToCast (e : Env) (p : PlayerId) (o : ObjId) (q : Permission) : List Permission :=
-  (if q.back || !(e.g.obj o).card.twoWays then [q] else [q, { q with back := true }]).filter
-    (e.canCast p o · true)
+  (if q.back || !(e.g.obj o).card.twoWays then [q] else [q, { q with back := true }]).filter fun q =>
+    e.canCast p o q true && (q.filter == .self || ({ e.asFace o q with c := e.c } : Env).sat q.filter o)
 
 def chooseWay (p : PlayerId) (o : ObjId) (ways : List Permission) : M (Option Permission) := do
   let ob := (← get).obj o
@@ -982,23 +1006,19 @@ def Env.costChanges (e : Env) (p : PlayerId) (s : ObjId) : Nat × Nat × ManaCos
     | .less n => (more, less + ec.nat n, by_)
     | .lessMana m => (more, less, by_ ++ m)
 
-/-- The keyword that this ability belongs to, if a keyword stands for it. -/
-def Env.keywordOf (e : Env) (k : AbilityKey) : Option KeywordKind :=
-  if k.index < 1000 then none else
-    match (e.chars k.obj).abilities[(k.index - 1000) / 20]? with
-    | some { ability := .keyword k, .. } => some k.kind
-    | _ => none
-
-/-- How effects change what it costs to activate an ability: more, less, and less by some mana symbols. -/
+/-- How effects change what it costs to activate an ability: more, less, and less by some mana symbols.  `s` is
+the ability on the stack, if it is there already. -/
 @[cr "118.7" "601.2f" "602.2b"]
-def Env.abilityCostChanges (e : Env) (p : PlayerId) (i : AbilityInst) (a : Activated) : Nat × Nat × ManaCost :=
+def Env.abilityCostChanges (e : Env) (p : PlayerId) (i : AbilityInst) (a : Activated) (s : Option ObjId := none) :
+    Nat × Nat × ManaCost :=
   let o := i.key.obj
   let new : ManaCost := if a.cheaperIfNew && (e.g.obj o).arrivedTurn == e.g.turn then
       ((e.chars o).manaCost).getD [] else []
   (e.g.statics e.v).foldl (init := (0, 0, new)) fun (more, less, by_) (_, c, st) => match st with
-    | .abilityCost w f kind ch =>
+    | .abilityCost w f kind ch about =>
       let ec := e.withCtx c
-      if !((ec.players w).contains p && ec.sat f o && (kind.isNone || e.keywordOf i.key == kind)) then
+      if !((ec.players w).contains p && ec.sat f o && (kind.isNone || e.keywordOf i.key == kind) &&
+          (about == .any || s.any (ec.sat about))) then
         (more, less, by_)
       else match ch with
         | .more n => (more + ec.nat n, less, by_)
@@ -1169,7 +1189,8 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
   let gone ← sacrificeObjs who victims
   require (gone.length == victims.length) "it's no longer there"
   info := { info with
-    manaSpent := paid.mana.map (·.type), paid := paid.objs ++ gone
+    manaSpent := paid.mana.map (·.type), manaFrom := (paid.mana.filterMap (·.source)).eraseDups
+    paid := paid.objs ++ gone
     tags := info.tags ++ List.replicate (paid.life / 2) "paid life" }
   setInfo info
   -- (i) the spell has been cast
@@ -1245,6 +1266,11 @@ def activateAbility (act : ManaActivator) (who : PlayerId) (i : AbilityInst) (a 
   if a.deed == some .exhaust then
     modify fun g => { g with deeds := g.deeds ++ [{ deed := .exhaust, who, what := some o }] }
   let some modes ← chooseModes s o i.key a.body base | illegal "no legal mode"
+  let mut a := a
+  for cost in g.env.otherCosts who i.key do
+    if ← yesNo who (.optionalCost "another cost") then
+      a := { a with cost }
+      break
   let costs := a.cost ++ modes.flatMap fun k => (a.body.modes[k]?.map (·.cost)).getD []
   let hasX := costs.any fun | .mana m => m.hasX | .loyaltyMinusX => true | .life .x => true | _ => false
   let extra := g.env.loyaltyExtra who o
@@ -1259,7 +1285,7 @@ def activateAbility (act : ManaActivator) (who : PlayerId) (i : AbilityInst) (a 
       chosen := chosen ++ [mc]
   info := { info with modes := chosen }
   modify fun g => g.modifyObj s fun ob => { ob with cast := info }
-  let (more, less, lessBy) := (← get).env.abilityCostChanges who i a
+  let (more, less, lessBy) := (← get).env.abilityCostChanges who i a (some s)
   let paid ← payAll act who { base with cast := info } costs (.activate o) more less (lessBy := lessBy)
     (life₀ := life)
   info := { info with manaSpent := paid.mana.map (·.type), paid := paid.objs }
@@ -1279,6 +1305,7 @@ def activateAbility (act : ManaActivator) (who : PlayerId) (i : AbilityInst) (a 
     match keyword with
     | some .crew => helped .crew
     | some .saddle => helped .saddle
+    | some .equip => [.did .equip who (some o) none 0 []]
     | _ => []
   let targeted := (chosen.flatMap fun m => m.targets.flatten).eraseDups
   -- the card is somewhere else by now, and its own abilities trigger from there (702.29c)
@@ -1370,6 +1397,7 @@ def rechooseTargets (who : PlayerId) (s : ObjId) (how : TargetChange := .new) : 
 @[cr "707.10" "707.10a" "707.10b" "707.10c" "707.2" "707.10g"]
 def copyOnStack (who : PlayerId) (s : ObjId) (n : Nat) : M (List ObjId) := do
   let ob := (← get).obj s
+  if ((← get).env.chars s).quality .cantBeCopied then return []
   let mut made : List ObjId := []
   for _ in List.range n do
     let (g, id) := (← get).newObj fun id =>
@@ -1399,6 +1427,7 @@ def Env.couldTarget (e : Env) (who : PlayerId) (s : ObjId) (t : Target) : Bool :
 def copyAimedAt (who : PlayerId) (s : ObjId) (ts : List Target) : M (List ObjId) := do
   let e := (← get).env
   let ob := e.g.obj s
+  if (e.chars s).quality .cantBeCopied then return []
   let ts ← order who .orderCards ((ts.filter (e.couldTarget who s)).map fun t => (t.choice, t))
   let mut made : List ObjId := []
   for t in ts do

@@ -290,13 +290,13 @@ def noteChanges : M Unit := do
     let ob := e.g.obj o
     if ob.designations.contains "prepared" && !ob.phasedOut &&
         !(e.g.exile.any fun x => (e.g.obj x).kind == .copy && (e.g.obj x).exiledBy == some o) then
-      if let (.preparation, some spell) := (ob.card.layout, ob.card.back) then
+      if let some spell := (e.g.current o).toCopy.prepare then
         let who := e.controller o
         let (g, x) := (← get).newObj fun id => { id, kind := .copy, owner := who, controller := who
                                                  zone := .exile, card := { front := spell }
                                                  exiledBy := some o, timestamp := id }
         set g
-        addLasting (.permission [x] { zone := .exile }) { you := who, source := o } .forever
+        modify (·.learn [who] [x])
   -- day and night
   let dn := e.g.battlefield.filter fun o => (e.chars o).hasKeyword .dayboundAndNightbound
   if !dn.isEmpty then
@@ -381,7 +381,8 @@ def beginStep : M Unit := do
     let g := g.modifyPlayer p fun q => { q with skips := q.skips.erase g.step }
     set { g with stage := .stepEnds, upcoming := later }
     return
-  modify fun g => { g with history := g.history ++ [g.step], busy := 0, choices := [] }
+  modify fun g => { g with history := g.history ++ [g.step], busy := 0, choices := []
+                           players := g.players.map fun q => { q with stats.drawnThisStep := 0 } }
   let go : M Unit := modify fun g => if g.outcome.isSome then g else { g with stage := .settle p }
   let announce (s : Step) : M Unit := do notice (← get).env [.began s]
   match g.step with

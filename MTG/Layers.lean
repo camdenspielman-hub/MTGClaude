@@ -43,7 +43,7 @@ def Mod.layer (cda : Bool) : Mod → Layer
   | .addTypes _ | .setTypes _ | .removeTypes _ | .addSupertypes _ | .removeSupertypes _ | .addSubtypes _
   | .setSubtypes _ | .allCreatureTypes | .addChosenType | .loseCreatureTypes | .setLandType _ => .types
   | .setColors _ | .addColors _ | .isChosenColor => .colors
-  | .addAbility _ | .loseAllAbilities | .loseKeyword _ | .flashbackForManaCost => .abilities
+  | .addAbility _ | .activatedAbilitiesOf _ | .loseAllAbilities | .loseKeyword _ | .flashbackForManaCost => .abilities
   | .setPT _ _ => if cda then .ptDefine else .ptSet
   | .modPT _ _ => .ptModify
   | .switchPT => .ptSwitch
@@ -101,6 +101,33 @@ def Game.cardNames (g : Game) (e : Env) (f : Filter) : List String :=
     ({ e with g := g', v := { map := e.v.map.erase id } } : Env).sat f id
   ((parts.filter fun ob => ob.copiable.name != "" && (f == .any || fits ob)).map (·.copiable.name)).eraseDups
 
+/-! ## Abilities in effect -/
+
+/-- "When the last defense counter is removed from this permanent, exile it, then you may cast it
+transformed without paying its mana cost." -/
+@[cr "310.12b"]
+def siegeAbility : Ability :=
+  let e : Effect := .seq (.exile (.ref .self)) (.castFree (.ref .it) 1 { cost := .free, back := true })
+  .triggered { event := .lastCounterRemoved .defense .self, body := Body.of e }
+
+/-- All abilities of an object: those in its text or granted to it, the text that its keywords stand
+for, and the mana abilities that come with basic land types. -/
+@[cr "113.3" "305.6" "702.1"]
+def Chars.allAbilities (c : Chars) (o : ObjId) : List AbilityInst :=
+  let expanded := c.abilities.flatMap fun a => match a.ability with
+    | .keyword k => a :: k.expand.zipIdx.map fun (b, j) =>
+        { a with ability := b, key.index := 1000 + a.key.index * 20 + j }
+    | _ => [a]
+  -- those abilities come from layer 4, so an effect in layer 6 takes them away too
+  if c.lostAbilities then expanded else
+  let defeated : List AbilityInst := if !c.hasSubtype (.battle .siege) then [] else
+    [{ ability := siegeAbility, key := { obj := o, index := 600 } }]
+  let intrinsic := if !c.isLand then [] else c.subtypes.zipIdx.filterMap fun
+    | (.land t, i) => t.basicColor?.map fun col =>
+        { ability := basicLandAbility col, key := { obj := o, index := 500 + i } }
+    | _ => none
+  expanded ++ intrinsic ++ defeated
+
 /-- Apply one change to one object.  `tag` numbers the abilities that the effect grants. -/
 @[cr "613.1" "205.1a" "205.1b" "613.4b" "613.4c" "613.4d" "105.3" "113.10" "113.10b" "113.11" "612.5" "612.6" "612.7" "707.9d"]
 def Mod.apply (e : Env) (src : ObjId) (tag : Nat) (o : ObjId) (c : Chars) : Mod → Chars :=
@@ -152,6 +179,13 @@ def Mod.apply (e : Env) (src : ObjId) (tag : Nat) (o : ObjId) (c : Chars) : Mod 
     let key : AbilityKey := { obj := o, granter := src + 1, index := tag }
     if (match a with | .keyword k => c.forbidden.contains k.kind | _ => false) then c else
     { c with abilities := c.abilities ++ [{ ability := a, key, granter := some src }] }
+  | .activatedAbilitiesOf s => { c with abilities := c.abilities ++ (e.select s).flatMap fun x =>
+      ((e.chars x).allAbilities x).filterMap fun a => match a.ability with
+        -- in the ability, "this" is now the object that has it
+        | .activated _ => some { ability := a.ability
+                                 key := { obj := o, granter := src + 1
+                                          index := 10000000 + (tag + x * 1000) * 100000 + a.key.index } }
+        | _ => none }
   | .loseAllAbilities => { c with abilities := [], lostAbilities := true }
   | .loseKeyword k => { c with abilities := c.abilities.filter fun a => match a.ability with
       | .keyword k' => k'.kind != k
@@ -205,33 +239,6 @@ def Face.except (f : Face) (ms : List Mod) (original : Face := {}) : Face :=
         | _, old => old
       { f with power := lit p f.power, toughness := lit t f.toughness }
     | _ => f
-
-/-! ## Abilities in effect -/
-
-/-- "When the last defense counter is removed from this permanent, exile it, then you may cast it
-transformed without paying its mana cost." -/
-@[cr "310.12b"]
-def siegeAbility : Ability :=
-  let e : Effect := .seq (.exile (.ref .self)) (.castFree (.ref .it) 1 { cost := .free, back := true })
-  .triggered { event := .lastCounterRemoved .defense .self, body := Body.of e }
-
-/-- All abilities of an object: those in its text or granted to it, the text that its keywords stand
-for, and the mana abilities that come with basic land types. -/
-@[cr "113.3" "305.6" "702.1"]
-def Chars.allAbilities (c : Chars) (o : ObjId) : List AbilityInst :=
-  let expanded := c.abilities.flatMap fun a => match a.ability with
-    | .keyword k => a :: k.expand.zipIdx.map fun (b, j) =>
-        { a with ability := b, key.index := 1000 + a.key.index * 20 + j }
-    | _ => [a]
-  -- those abilities come from layer 4, so an effect in layer 6 takes them away too
-  if c.lostAbilities then expanded else
-  let defeated : List AbilityInst := if !c.hasSubtype (.battle .siege) then [] else
-    [{ ability := siegeAbility, key := { obj := o, index := 600 } }]
-  let intrinsic := if !c.isLand then [] else c.subtypes.zipIdx.filterMap fun
-    | (.land t, i) => t.basicColor?.map fun col =>
-        { ability := basicLandAbility col, key := { obj := o, index := 500 + i } }
-    | _ => none
-  expanded ++ intrinsic ++ defeated
 
 /-- The point of view of one of an object's abilities. -/
 @[cr "109.5" "113.8" "400.7d"]
@@ -323,7 +330,10 @@ def startView (g : Game) : View :=
 /-- Every static ability that is functioning now, seen from its source (113.6, 604.2). -/
 @[cr "113.6" "113.6a" "113.6b" "604.1" "604.2" "604.3" "611.3a" "611.3b"]
 def statics (g : Game) (v : View) : List (AbilityInst × Ctx × Static) :=
-  g.viewScope.flatMap fun o =>
+  let lasting := g.lasting.filterMap fun l => match l.kind with
+    | .rule s => some ({ ability := .static s, key := { obj := l.ctx.source, index := 200000 + l.id } }, l.ctx, s)
+    | _ => none
+  lasting ++ g.viewScope.flatMap fun o =>
     let ob := g.obj o
     if ob.phasedOut then [] else
     let c := (v.map[o]?).getD ob.baseChars

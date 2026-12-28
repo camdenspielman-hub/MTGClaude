@@ -61,6 +61,8 @@ structure CastInfo where
   /-- how many times each optional cost was paid, and which casting method was used -/
   tags : List String := []
   manaSpent : List ManaType := []
+  /-- where that mana came from -/
+  manaFrom : List ObjId := []
   /-- the objects used to pay costs -/
   paid : List ObjId := []
   /-- exile this instead of putting it anywhere else when it leaves the stack -/
@@ -294,6 +296,8 @@ inductive LastingKind where
   | phaseInWhenLeaves (objs : List ObjId)
   /-- the next matching spell its controller casts is changed like this (611.2f) -/
   | nextSpell (f : Filter) (mods : List Mod)
+  /-- something that holds as though a permanent said it -/
+  | rule (s : Static)
   /-- these objects are copies of something with these copiable values (707.4) -/
   | copy (objs : List ObjId) (face : Face)
   deriving Inhabited
@@ -330,6 +334,8 @@ structure TurnStats where
   lostToRadiation : Nat := 0
   tokensCreated : Nat := 0
   countersOnCreatures : Nat := 0
+  attackPower : Nat := 0
+  drawnThisStep : Nat := 0
   deriving Repr, BEq, Inhabited, DecidableEq
 
 @[cr "102.1" "119.1" "402.1" "106.4" "702.124d"]

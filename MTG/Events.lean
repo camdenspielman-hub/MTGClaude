@@ -35,7 +35,7 @@ def Trigger.looksBack : Trigger → Bool
   | .leaves _ | .dies _ | .sacrifices _ _ | .putIntoGraveyard _ (some .battlefield)
   | .losesGame _ | .lastCounterRemoved _ _ => true
   | .does _ d .. => d.looksBack
-  | .oneOrMore t => t.looksBack
+  | .oneOrMore t | .perPlayer t => t.looksBack
   | _ => false
 
 /-- The facts as this trigger condition counts them.  "Deals damage", without saying to what, happens
@@ -66,14 +66,16 @@ count for it. -/
 @[cr "603.2c"]
 def Trigger.finds (before after : Env) (facts : List Fact) (t : Trigger) : List (EventInfo × List Fact) :=
   let each (t : Trigger) := (t.group facts).flatMap fun f => (t.matches before after f).map (·, [f])
-  match t with
-  | .oneOrMore t =>
-    let all := t.parts.flatMap each
-    match all with
+  let once (all : List (EventInfo × List Fact)) : List (EventInfo × List Fact) := match all with
     | [] => []
     | (first, _) :: _ =>
       [({ first with amount := all.length, others := all.filterMap fun (ev, _) => ev.newObject.or ev.object },
         all.flatMap (·.2))]
+  match t with
+  | .oneOrMore t => once (t.parts.flatMap each)
+  | .perPlayer t =>
+    let all := t.parts.flatMap each
+    (all.filterMap (·.1.player)).eraseDups.flatMap fun p => once (all.filter (·.1.player == some p))
   | t => each t
 
 /-- Every triggered ability that is functioning (113.6). -/
@@ -129,7 +131,7 @@ def notice (before : Env) (facts : List Fact) : M Unit := do
         if e.cond t.whenever && e.cond t.cond && t.perTurn.all (used < ·) && !done then
           -- effects that make it trigger additional times (603.2d)
           let extra := (after.g.statics after.v).filter fun (_, c₂, s) => match s with
-            | .extraTrigger cause h => c₂.you == c.you && (after.withCtx c₂).sat h c.source &&
+            | .extraTrigger cause h => (after.withCtx c₂).sat h c.source &&
                 cause.all fun t => t.parts.any fun p =>
                   !(p.finds (before.withCtx c₂) (after.withCtx c₂) because).isEmpty
             | _ => false
@@ -348,6 +350,9 @@ def Game.newPlace (g : Game) (v : View) (m : Move) : Game × ObjId :=
       { g with lasting := g.lasting.map fun l => match l.kind with
         | .modify objs mods =>
           { l with kind := .modify (objs.map fun o => if o == m.obj then id else o) mods }
+        -- what is said about the permanent still holds, but not what is said about the spell leaving the stack
+        | .replacement (some objs) r => if r matches .goesElsewhere .. then l else
+          { l with kind := .replacement (some (objs.map fun o => if o == m.obj then id else o)) r }
         | _ => l }
     else g
   let g := match m.exiledBy with
@@ -640,7 +645,10 @@ def replaceEntering (x : Moving) : M (Moving × Bool) := do
             let extra := extra.filter fun x => e₁.sat x.onlyIf new
             pure { m with copyOf := some (face.except (extra.flatMap (·.mods)) original), extra, extraCtx := w.c }
           | none => pure m
-        | .entersDesignated tag => pure { m with marks := tag :: m.marks }
+        | .entersDesignated tag =>
+          -- only something with a prepare spell can be prepared (723.3a)
+          if tag == "prepared" && (g'.current id).toCopy.prepare.isNone then pure m
+          else pure { m with marks := tag :: m.marks }
         | .devour f n => do
           let opts := (outside.visible .battlefield).filter fun o =>
             outside.controller o == who && outside.sat f o && !m.devours.contains o && !m.along.contains o
@@ -1564,7 +1572,7 @@ def drawOne (p : PlayerId) : M (List ObjId) := do
       | _ => none
     let total := extra.foldl (fun n c => c.apply n) 1
     let r ← moveAll [{ obj := o, dest := .hand, cause := .draw }]
-    modify fun g => g.modifyPlayer p fun q => { q with stats.cardsDrawn := q.stats.cardsDrawn + 1 }
+    modify fun g => g.modifyPlayer p fun q => { q with stats.cardsDrawn := q.stats.cardsDrawn + 1, stats.drawnThisStep := q.stats.drawnThisStep + 1 }
     let new := (r.head?.join).getD o
     notice e₀ [.drew p new]
     -- a card drawn while a spell is being cast stays face down until that's done (121.8)
@@ -1585,7 +1593,7 @@ def drawOne (p : PlayerId) : M (List ObjId) := do
         let e₁ := (← get).env
         let r ← moveAll [{ obj := o, dest := .hand, cause := .draw }]
         modify fun g => g.modifyPlayer p fun q =>
-          { q with stats.cardsDrawn := q.stats.cardsDrawn + 1 }
+          { q with stats.cardsDrawn := q.stats.cardsDrawn + 1, stats.drawnThisStep := q.stats.drawnThisStep + 1 }
         notice e₁ [.drew p ((r.head?.join).getD o)]
         all := all ++ [(r.head?.join).getD o]
     return all

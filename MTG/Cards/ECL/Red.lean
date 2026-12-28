@@ -22,7 +22,7 @@ defcard 125 "Boldwyr Aggressor" "{3}{R}{R}" "Creature — Giant Warrior" 2/5 [.d
 defcard 126 "Boneclub Berserker" "{3}{R}" "Creature — Goblin Berserker" 2/4 [
   selfGets (2 * countField (.tribe .goblin &&& .yours &&& .other)) 0]
 defcard 127 "Boulder Dash" "{1}{R}" "Sorcery" [
-  spell (damageAny 2 0 >> damageAny 1 1) [anyTarget, { anyTarget with distinct := true }]]
+  spell (.damageParts .self [(some T, some (.target 0), 2), (some T2, some (.target 1), 1)]) [anyTarget, { anyTarget with distinct := true }]]
 defcard 128 "Brambleback Brute" "{2}{R}" "Creature — Giant Warrior" 4/5 [entersWith 2 .m1m1,
   actSorcery [.mana (mana! "{1}{R}"), removeCounter] (gain T [.quality .cantBlock]) [tgt .creature]]
 defcard 129 "Burning Curiosity" "{2}{R}" "Sorcery" [mayBlight 1,

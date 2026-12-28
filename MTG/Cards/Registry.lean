@@ -79,6 +79,7 @@ def elabDefcard : CommandElab := fun stx => do
         | _ => `(Layout.modalDoubleFaced)
       let other ← if word == "back" then faceTerm name' line' (← `(none)) (← colorLetters second) stats'
         else faceTerm name' line' (← costTerm second) (← `([])) stats'
+      let front ← if word == "prepare" then `({ ($front : Face) with prepare := some $other }) else pure front
       elabCommand (← `(def $id : Card := { front := $front, back := some $other, layout := $layout }))
     | _, _, _, _, _ => elabCommand (← `(def $id : Card := { front := $front }))
     record n.getNat ((← getCurrNamespace) ++ id.getId)

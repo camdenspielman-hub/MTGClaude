@@ -223,6 +223,8 @@ def readTurnStat (s : TurnStats) : TurnStat → Nat
   | .lostToRadiation => s.lostToRadiation
   | .tokensCreated => s.tokensCreated
   | .countersOnCreatures => s.countersOnCreatures
+  | .attackPower => s.attackPower
+  | .drawnThisStep => s.drawnThisStep
 
 /-- Objects in a zone that effects can see; phased-out permanents are treated as though they don't
 exist (702.26d). -/
@@ -272,6 +274,12 @@ def amount (e : Env) : Amount → Int
     (Color.all.filter fun k => os.any fun o => (e.chars o).colors.contains k).length
   | .cardTypesOf s => ((e.select s).flatMap fun o => (e.chars o).types).eraseDups.length
   | .manaSpent => e.c.cast.manaSpent.length
+  | .playersWith w c => ((e.players w).filter fun p =>
+      ({ e with c := { e.c with currentPlayer := some p } } : Env).cond c).length
+  | .manaSpentOn r => ((e.refs r).map fun o => (e.g.obj o).cast.manaSpent.length).sum
+  | .colorsSpentOn r => ((e.refs r).flatMap fun o => (e.g.obj o).cast.manaSpent.filterMap fun
+      | .color c => some c
+      | .colorless => none).eraseDups.length
   | .manaSpentOf t => e.c.cast.manaSpent.count t
   | .spellsBefore r => ((e.refs r).map fun o => (e.g.obj o).cast.earlier).headD 0
   | .colorsSpent => (e.c.cast.manaSpent.eraseDups.filter (· != .colorless)).length
@@ -420,9 +428,14 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
     | _ => false
   | .namedAmong ns => (e.chars o).names.any ns.contains
   | .sameNameAs r => (e.refs r).any fun a => (e.chars a).names.any (e.chars o).names.contains
+  | .sameNameAsAny s => (e.select s).any fun a => (e.chars a).names.any (e.chars o).names.contains
   | .sharesColorWith r => (e.refs r).any fun a =>
       (e.chars a).colors.any (e.chars o).colors.contains
   | .sharesTypeWith r => (e.refs r).any fun a => (e.chars a).sharesCreatureType (e.chars o)
+  | .sharesCardTypeWith r => (e.refs r).any fun a => (e.chars a).types.any (e.chars o).types.contains
+  | .inZone z => (e.g.obj o).zone == z
+  | .hasX => (e.chars o).manaCost.any (·.hasX)
+  | .paidWithManaFrom f => (e.g.obj o).cast.manaFrom.any (e.sat f)
   | .chosenType => match (e.g.obj e.c.source).chosenType with
     | some t => (e.chars o).hasSubtype (.creature t)
     | none => false
@@ -647,7 +660,7 @@ def _root_.MTG.Trigger.matches (before after : Env) (t : Trigger) (fact : Fact) 
       (ns.filter fun i => (if exactly then i == old + n else old < i) && i ≤ old + n).map fun i => { object := some o, amount := (i : Nat) }
     else []
   | .either a b, fact => a.matches before after fact ++ b.matches before after fact
-  | .oneOrMore t, fact => t.matches before after fact
+  | .oneOrMore t, fact | .perPlayer t, fact => t.matches before after fact
   | _, _ => []
 
 /-- Whether an object fits a description, if there is one. -/

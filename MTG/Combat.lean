@@ -175,6 +175,8 @@ def declareAttackers : M Unit := do
               [{ body := b, key := i.key, ctx := { c with cast.paid := paid.objs } : Pending }] }
           | .error _ => pure ()
   if !as.isEmpty then notice e (.attacked p as :: toTap.map .tapped)
+  let power := (as.foldl (fun n x => n + (e.chars x.1).power.getD 0) (0 : Int)).toNat
+  modify fun g => g.modifyPlayer p fun q => { q with stats.attackPower := max q.stats.attackPower power }
 
 /-! ## Declaring blockers -/
 
