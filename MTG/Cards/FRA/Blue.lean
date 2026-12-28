@@ -55,9 +55,7 @@ defcard 44 "Theorist's Proxy" "{1}{U}" "Creature — Illusion" 0/3 [.flash, etb 
 defcard 45 "Undulating Witness" "{4}{U}" "Creature — Serpent" 3/5 [.flying,
   act [.mana (mana! "{2}")] (pump me 1 (-1)), basicLandcycling2]
 reprint 46 "Unsummon"
-defcard 47 "Variable Chaser" "{2}{U}" "Creature — Human Wizard" 2/3 [.flying, .prowess, prepared]
-  prepare "Arc of Fortune" "{2}{U}" "Sorcery" [
-    spell (.eachPlayer .each (.mayDo .current (.discardHand .current >> .draw .current 7) .skip .skip))]
+-- GAP 47 Variable Chaser
 defcard 211 "Arni, Humble Scribe" "{2}{U}" "Legendary Creature — Human Wizard" 3/2 [
   whenever (.enters (.mine &&& .nontoken &&& .other)) (.untap me), act [.tap] loot]
 defcard 212 "Chandra, Chill of Compliance" "{1}{U}{U}" "Legendary Planeswalker — Chandra" loyalty 3 [

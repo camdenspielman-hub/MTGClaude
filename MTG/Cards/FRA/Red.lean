@@ -81,7 +81,7 @@ defcard 253 "Tomik, Izzet Sparkmage" "{1}{R}" "Legendary Creature — Human Wiza
 defcard 254 "Way of the Pyromancer" "{1}{R}" "Legendary Enchantment" [etb (Act.empowerJace 2),
   walkersCan 1 (.addMana (.exactly [.color .red]))]
 defcard 255 "Way of the Warlord" "{2}{R}" "Legendary Enchantment" [etb (Act.empowerJace 5),
-  walkersCan (-4) (damageAny 2 (slot := 1) >> damageTo T 2) [upTo 1 cp, tgtPlayer]]
+  walkersCan (-4) (.damage .self (some T) (some (.target 1)) 2) [upTo 1 cp, tgtPlayer]]
 defcard 256 "Winter, Team Player" "{4}{R}" "Legendary Creature — Human Warrior" 3/3 [.kw .convoke,
   whenever (.casts .you .noncreature) (pump (field .mine) 1 0)]
 

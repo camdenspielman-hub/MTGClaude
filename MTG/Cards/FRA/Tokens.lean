@@ -93,7 +93,11 @@ def regrows (m : ManaCost) : Ability :=
 def walkersCan (n : Int) (e : Effect) (targets : List TargetSpec := []) : Ability :=
   teamHas walkers [.addAbility (loyalty n e targets)]
 
-/-! ## Effects -/
+/-! ## Amounts and effects -/
+
+/-- How many of these kinds of things there are at all, when `n` counts the things of one kind. -/
+def kindsAmong (kinds : List Filter) (n : Filter → Amount) : Amount :=
+  kinds.foldl (fun sum f => sum + .ite (.cmp (n f) .ge 1) 1 0) 0
 
 /-- If this permanent would die this turn, it's exiled instead. -/
 def exileIfItDies (s : Sel) : Effect :=

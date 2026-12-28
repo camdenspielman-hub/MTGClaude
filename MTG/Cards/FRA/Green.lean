@@ -52,7 +52,9 @@ defcard 114 "Something Worth Saving" "{1}{G}" "Instant" [
   spell (.mill .you 4 >> ECL.fromAmong .permanentCard (.toHand it) >> .gainLife .you 1)]
 defcard 115 "Sureshot Sower" "{1}{G}" "Creature — Human Archer" 3/1 [.reach,
   fromHand (mana! "{3}{G}") (.destroy T) [tgt (.creature &&& .flying)]]
--- GAP 116 Tarmogoyf
+defcard 116 "Tarmogoyf" "{1}{G}" "Creature — Lhurgoyf" 0/1 [
+  let n := kindsAmong (Parse.cardTypeTable.map (.type ·.2)) fun f => .count (.all .graveyard f)
+  staticIn everywhere (.defines [.setPT (some n) (some (n + 1))])]
 defcard 117 "Tethermage's Advantage" "{G}" "Instant" [spell (pump T 2 2 [.has .reach] >> .untap T) [tgt .creature]]
 defcard 118 "Verdant Kraken" "{4}{G}{G}{G}" "Creature — Plant Kraken" 6/6 [
   whenever (.begins .upkeep .each) (make 1 forestTentacle33)]

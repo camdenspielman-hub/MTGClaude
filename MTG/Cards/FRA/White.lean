@@ -52,8 +52,7 @@ defcard 24 "Your Fate Ends Here" "{2}{W}" "Instant" [
 defcard 195 "Ajani Resolute" "{1}{W}" "Legendary Planeswalker — Ajani" loyalty 2 [
   whenever (.gainsLife .you) (.putCounters me .loyalty 1), loyalty 0 (.gainLife .you 1), loyalty (-4) (make 1 pridemate),
   loyalty (-10) (.emblem .you [teamGets .mine 2 2])]
-defcard 196 "Danitha, Sword of Hope" "{2}{W}" "Legendary Creature — Human Knight" 2/2 [.firstStrike,
-  whenever (.casts .you (.subtype (.artifact .equipment) ||| .targeting .mine)) (.draw .you 1) (perTurn := some 1)]
+-- GAP 196 Danitha, Sword of Hope
 -- GAP 197 Ghalta the Immovable
 defcard 198 "Gideon's Memorial" "{1}{W}" "Legendary Artifact" [teamGets (.mine &&& .token) 1 0 [.has .vigilance],
   act [.tap] (.addMana (.anyOneColor 1) { onlyCast := some .planeswalker }),

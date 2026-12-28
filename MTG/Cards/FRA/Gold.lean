@@ -121,7 +121,10 @@ defcard 274 "Mabel, Valley Hero" "{1}{R}{W}" "Legendary Creature — Mouse Soldi
   whenever (.enters (.self ||| .mine)) (grow T) [tgt (.creature &&& .arrivedThisTurn)]]
 defcard 275 "Saheeli, Jewel of Avishkar" "{2}{U}{R}" "Legendary Creature — Human Artificer" 2/4 [
   teamHas (.tribe .thopter &&& .yours) [.has .haste], whenever (.casts .you .noncreature) (make 1 thopter11)]
--- GAP 276 Tam, the Possibility
+defcard 276 "Tam, the Possibility" "{1}{G}{U}" "Legendary Creature — Gorgon Wizard" 2/4 [
+  static (.spellCost .you .planeswalker (.less 1)),
+  act [.mana (mana! "{W}{U}{B}{R}{G}"), .tap] (.times
+    (kindsAmong (PlaneswalkerType.table.map (.subtype <| .planeswalker ·.2)) fun f => countField (walkers &&& f)) .proliferate)]
 defcard 277 "Vraska, Soul of Stone" "{U}{R}{W}" "Legendary Creature — Gorgon Wizard" 3/3 [
   teamHas (.artifact &&& .mine) [.has .vigilance], whenever (.casts .you .noncreature) (make 1 sculpture)]
 defcard 278 "Vraska, the Cutting Glare" "{B}{B}{G}" "Legendary Creature — Gorgon Assassin" 4/4 [.deathtouch,
