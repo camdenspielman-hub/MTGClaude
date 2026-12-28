@@ -14,7 +14,9 @@ defcard 138 "Beckett Mariner, Impetuous Ensign" "{1}{R}" "Legendary Creature —
     .whenC (.cmp (.counters (.named "promotion") .self) .ge 3)
       (.removeCounters me (.named "promotion") (.counters (.named "promotion") .self) >> damageEach .opponents 2))]
 defcard 139 "Boarding Action" "{1}{R}" "Sorcery" [spell (make 1 klingon21), beamUp (mana! "{2}{R}")]
--- GAP 140 Brazen Bluff
+defcard 140 "Brazen Bluff" "{R}{R}" "Instant" [
+  spell (.mayDo (.controller (.target 0)) (.exile T) .skip
+    (.castFree (.all .hand .owned) 1 { cost := .free, filter := .noncreature })) [tgtSpell (.noncreature &&& .theirs)]]
 defcard 141 "Cantankerous Captain" "{2}{R}" "Creature — Tellarite Officer" 2/3 [
   atYour .beginCombat (pump T 1 0 >> .whenC inForce (gain T [.has .menace])) [tgt .mine]]
 defcard 142 "Captain James T. Kirk" "{2}{R}" "Legendary Creature — Human Officer" 2/2 [
@@ -28,7 +30,9 @@ defcard 145 "D-7 Battle Cruiser" "{1}{R}" "Artifact — Spacecraft" [
   .kw .station, .stationed 3 [atYour .beginCombat raider], .stationed 8 [.flying] (some (3, 3))]
 defcard 146 "Dahar Master" "{3}{R}" "Creature — Klingon Warrior" 4/3 [
   etb (.mayPay .you [.sacrifice 1 (.other &&& .nonland)] (.whenYouDo (Body.of (damageAny 2) [anyTarget])) .skip)]
--- GAP 147 Dominion Infiltration
+defcard 147 "Dominion Infiltration" "{X}{R}{R}{R}" "Sorcery" [
+  spell (.createCopy .you 1 (.target 0) [.has .changeling] >> .note 0 >> .modify it [.has .haste] .forever >>
+    .delayed (.begins .endStep .each) (Body.of (.exile (.ref (.noted 0))))) [tgt .enemy .x .x]]
 defcard 148 "Encounter the Unknown" "{1}{R}{R}" "Instant" [
   spellModes [mode (impulse 2 .endOfYourNextTurn), mode (.damage .self (some (field .creature)) (some .each) 2)]]
 defcard 149 "Erica Ortegas, Plucky Pilot" "{3}{R}" "Legendary Creature — Human Pilot" 3/3 [.haste,
@@ -43,13 +47,15 @@ defcard 150 "Exploratory Mission" "{2}{R}{R}" "Enchantment" [
 defcard 151 "Genesis Effect" "{4}{R}" "Instant" [
   spell (damageTo T 6 >> .destroy T2 >> make 1 newPlanet true) [tgt .creature, tgt (.land &&& .yours)]]
 defcard 152 "Horta" "{4}{R}{R}" "Creature — Elemental" 7/6 [.trample, .cycling (mana! "{2}") .basicLand]
--- GAP 153 Infinite Diversity
+defcard 153 "Infinite Diversity" "{7}{R}{R}" "Sorcery" [
+  spell (.exile T >> .copyCards T federation >> .castFree it anyNumber >> .exile me) [ECL.fromYard .instantOrSorcery]]
 defcard 154 "Khaaaaaaaaaaaannn!" "{X}{R}" "Instant" [spell (damageTo T (2 * .x) >> exileIfItDies T) [tgt .creature]]
 defcard 155 "Khan, Despot by Design" "{4}{R}" "Legendary Creature — Human Rogue" 5/4 [.trample,
   etb (.damage .self (some (field .enemy)) (some .opponents) 1)]
 defcard 156 "La'An Noonien-Singh, Security" "{2}{R}{R}" "Legendary Creature — Human Soldier" 4/3 [
   attackInForce (gain T [.quality .cantBlock]) [tgt .creature]]
--- GAP 157 Lwaxana Troi, Charming Guest
+defcard 157 "Lwaxana Troi, Charming Guest" "{1}{R}" "Legendary Creature — Betazoid Advisor" 2/2 [selfHas [.quality .mayStayTapped],
+  act [.mana (mana! "{2}"), .tap] (.modify T [.quality .triggersAgain] .whileSourceTapped) [tgt (.other &&& .mine)]]
 defcard 158 "Munitions Enthusiast" "{1}{R}" "Creature — Klingon Warrior" 3/2 [.trample, dies (damageAny 1) [anyTarget]]
 defcard 159 "The Naked Time" "{1}{R}" "Enchantment — Saga" [
   chapter [1] (.search .you (.basicLand &&& ECL.landType .mountain) 1 .battlefield (tapped := true)),
@@ -62,8 +68,14 @@ defcard 161 "Perils of the Past" "{1}{R}" "Instant" [
 defcard 162 "Planetary Bombardment" "{R}" "Sorcery" [spell (damageTo T (.ite .creatureDiedThisTurn 4 2)) [tgt .creature]]
 defcard 163 "Planetary Patrol" "{1}{R}" "Creature — Scout" 2/2 [landfall (pump me 1 1)]
 defcard 164 "Plasma Cascade" "{2}{R}" "Instant" [spell (damageAny 3 >> ECL.rummage) [anyTarget]]
--- GAP 165 Q, Stacking the Deck
--- GAP 166 Quark, Humble Proprietor
+defcard 165 "Q, Stacking the Deck" "{2}{R}{R}" "Legendary Creature — Q" 4/4 [
+  etb (.shuffle .you >> .turnOver .you (.cmp (.count (.only it .nonland)) .ge 1) (exile := true) >>
+    .modify (.only it .nonland) [.addAbility (.activated {
+      cost := [.exileFrom .hand 1 .any], zone := .exile, yourTurnOnly := true
+      body := Body.of (.copyCards me 1 >> .castFree it 1 {}) })] .forever)]
+defcard 166 "Quark, Humble Proprietor" "{2}{R}" "Legendary Creature — Ferengi Rogue" 1/2 [
+  static (.player .you (.cantSacrifice (.token &&& .subtype (.artifact .treasure)))),
+  whenever (.begins .upkeep .each) (make 1 treasure)]
 defcard 167 "Ravenous Cosmozoan" "{5}{R}" "Creature — Fish" 3/3 [
   costsLess (countYard (.noncreature &&& .nonland)), .flying, .haste]
 defcard 168 "Reckless Impulse" "{1}{R}" "Sorcery" [spell (impulse 2 .endOfYourNextTurn)]
@@ -96,8 +108,8 @@ defcard 180 "Worf, Intelligence Contractor" "{2}{R}" "Legendary Creature — Kli
   etb (gain T [.control .you] >> .untap T >> gain T [.addSubtypes [.creature .warrior], .has .haste])
     [{ upTo (.countPlayers .opponents) (.enemy &&& .mvLE 3) with differentControllers := true }]]
 defcard 181 "The Wrath of Khan" "{2}{R}" "Enchantment — Saga" [
-  chapter [1] (damageTo T 4 >> .delayed (.begins .beginCombat .each)
-    (Body.of (gain T [.control .you] >> .untap T >> gain T [.has .haste])) true .endOfTurn) [tgt .enemy],
+  chapter [1] (damageTo T 4 >> .consider T >> .note 0 >> .delayed (.begins .beginCombat .each)
+    (Body.of (gain (.ref (.noted 0)) [.control .you, .has .haste] >> .untap (.ref (.noted 0)))) true .endOfTurn) [tgt .enemy],
   chapter [2] (.mayPay .you [.exileFrom .hand 1 .any] (.draw .you 1) .skip),
   chapter [3] (.sacrifice .opponents 1 .nontoken)]
 

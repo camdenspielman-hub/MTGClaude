@@ -15,6 +15,8 @@ def klingon21 := tok "Klingon Warrior" [.red] [.klingon, .warrior] 2 1 [.haste]
 def romulan22 := tok "Romulan" [.black] [.romulan] 2 2
 def worm22 := tok "Worm" [.red, .green] [.worm] 2 2 (abilities := [selfHas [.quality .cantBlock]])
 
+def human01 := tok "Human" [.white] [.human] 0 1 (abilities := [static (.cantPhaseIn .any)])
+
 /-- A legendary creature token -/
 private def legend (t : Face) : Face := { t with line := { t.line with supertypes := [.legendary] } }
 
@@ -38,6 +40,10 @@ def quest : CounterKind := .named "quest"
 /-- Missions: this has at least `n` quest counters. -/
 def quests (n : Nat) : Cond := .cmp (.counters quest .self) .ge n
 
+def peace : CounterKind := .named "peace"
+
+/-- how many creature types there are among your creatures that aren't Borg -/
+def federation : Amount := .creatureTypes (field (.mine &&& ~~~.tribe .borg))
 /-- how many different names your lands have -/
 def newWorlds : Amount := .differentNames (field (.land &&& .yours))
 

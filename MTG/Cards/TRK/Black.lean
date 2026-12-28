@@ -17,7 +17,10 @@ defcard 94 "Bat'leth" "{2}{B}" "Artifact — Equipment" [
   etb (pump T (-2) (-2)) [tgt .enemy], attachedGets 2 0, .equip (mana! "{2}")]
 defcard 95 "Battle-Scarred Survivalist" "{1}{B}" "Creature — Klingon Scout" 1/1 [.menace,
   whenever (.dies (.other &&& .creature)) (grow me) (perTurn := some 1)]
--- GAP 96 Blastoneuron
+defcard 96 "Blastoneuron" "{3}{B}" "Creature — Jellyfish Leech" 2/2 [.flying,
+  etb (.exile T >> .createCopy .you 1 (.target 0) >> .note 0 >> .modify it [.has .haste] .forever >>
+    sacrificeLater (.ref (.noted 0))) [ECL.fromYard (.creature &&& .mvLE 3)],
+  whenever (.oneOrMore (.goes .owned (some .graveyard) none)) (drain 1)]
 defcard 97 "Cha'DIch Investigator" "{4}{B}" "Creature — Klingon Warrior" 4/4 [etb (make 1 klingon21)]
 defcard 98 "Collation Trimatrix" "{B}" "Artifact Creature — Borg" 1/1 [
   act [.tapOthers 3 (.artifact &&& .creature)] (.draw .you 1 >> .loseLife .you 1)]
@@ -45,7 +48,8 @@ defcard 108 "Gabriel Lorca, Mirror Menace" "{4}{B}" "Legendary Creature — Huma
                body := Body.of (.mayPay .you [.mana (mana! "{B}")] (.toHand me) .skip) }]
 defcard 109 "General Chang, Cold Warrior" "{B}" "Legendary Creature — Klingon Warrior Officer" 1/2 [
   act [.mana (mana! "{1}"), .sacrifice 1 .creature] (grow (field (.tribe .klingon &&& .yours)))]
--- GAP 110 Georgiou, Terran Emperor
+defcard 110 "Georgiou, Terran Emperor" "{4}{B}{B}" "Legendary Creature — Human Rogue Noble" 4/6 [static (.player .you .survivesNoLife),
+  atYour .endStep (.loseLife .you 3 >> .draw .you 1 >> .whenC (.cmp (.life .you) .le 0) (make 10 officer11))]
 defcard 111 "A Good Day to Die" "{B}" "Instant" [
   spell (pump T 2 0 >> .delayed (.dies (.is (.target 0))) (Body.of (.draw .you 1)) true .endOfTurn) [tgt .creature]]
 defcard 112 "Grand Nagus Zek" "{2}{B}" "Legendary Creature — Ferengi Noble" 1/1 [
@@ -72,7 +76,9 @@ defcard 119 "Khan, Vengeful Heart" "{2}{B}{B}" "Legendary Creature — Human War
 defcard 120 "Obsidian Order Operative" "{3}{B}" "Creature — Cardassian Officer Spy" 2/5 [dilemma (drain 1)]
 defcard 121 "Organic Avulsion Unit" "{2}{B}" "Artifact Creature — Borg" 2/3 [
   act [.mana (mana! "{2}")] (gain (field machines) [.has .menace])]
--- GAP 122 Overflow Submatrix
+defcard 122 "Overflow Submatrix" "{2}{B}" "Artifact Creature — Borg" 3/3 [
+  static (.permission { zone := .graveyard, filter := .owned &&& .artifact &&& .creature, oncePerTurn := true
+                        cond := .yourTurn, counters := [(.finality, 1)] })]
 defcard 123 "Pattern Buffer Preservation" "{1}{B}" "Sorcery" [
   spell (.lookAt (.top .you 2) >> .note 0 >> .chooseObjects .you .library (.is (.noted 0)) 1 1 >> .toHand it >>
     .toGraveyard leftover), beamUp (mana! "{1}{B}")]
@@ -87,7 +93,9 @@ defcard 126 "Rogue Artificial Intelligence" "{4}{B}{B}" "Artifact Creature — C
 defcard 127 "Salt Vampire" "{1}{B}" "Creature — Vampire Shapeshifter" 2/2 [.lifelink,
   etb (lookAtHand >> .chooseObjects .you .hand (.nonland &&& .ownedBy (.target 0)) 0 1 >>
     .whenC (.cmp .thatMuch .ge 1) (.as (.target 0) (.exile it >> .draw .you 1))) [tgtOpponent]]
--- GAP 128 Sela, Tal Shiar Paradox
+defcard 128 "Sela, Tal Shiar Paradox" "{3}{B}" "Legendary Creature — Romulan Human Rogue" 3/3 [
+  attacks (.exile T) [tgtIn .graveyard .any 0 1],
+  whenever (.oneOrMore (.goes .owned (some .graveyard) none)) (make 1 romulan22 true)]
 defcard 129 "Storied Veteran" "{B}" "Creature — Klingon Advisor" 2/1 [selfHas [.quality .cantBlock],
   staticIn [.graveyard] (.permission { zone := .graveyard, tag := "from the graveyard" }),
   entersWith 1 .finality (cond := .paid "from the graveyard")]

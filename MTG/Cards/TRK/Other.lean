@@ -20,7 +20,10 @@ def outpost (c : Color) (m : Mode) : List Ability := [
   tapForOneOf [c]]
 
 defcard 259 "Class-F Shuttlecraft" "{3}" "Artifact — Spacecraft" ([tapForAny] ++ ship 6 2 4 [.flying, .vigilance])
--- GAP 260 Combadge
+defcard 260 "Combadge" "{3}" "Artifact — Communicator Equipment" [
+  .triggered { event := .casts .you .self, zones := [.stack], body := Body.of (.copySpell .self 1) },
+  attachedHas [.addAbility (attacks (gain me [.quality .cantBeBlocked])
+    (given := youControl (.other &&& .creature &&& .hasAttached (.subtype (.artifact .communicator)))))], .equip (mana! "{2}")]
 defcard 261 "Crystalline Entity" "{8}" "Artifact Creature — Elemental" 7/7 [.flying,
   etb (.destroy (field (.creature &&& ~~~.artifact))) (cond := .wasCast)]
 defcard 262 "Cybernetic Specialist" "{2}" "Artifact Creature — Human Scientist" 2/1 [etb (surveil 1),
@@ -30,7 +33,9 @@ defcard 263 "Deep Space 9" "{9}" "Legendary Artifact — Spacecraft" [
   .kw .station, .stationed 9 [teamGets .mine 3 3]]
 defcard 264 "Engineered Explosives" "{X}" "Artifact" [.kw .sunburst,
   act [.mana (mana! "{2}"), .sacrificeSelf] (.destroy (field (.nonland &&& .stat .manaValue .eq (.counters charge .self))))]
--- GAP 265 The Holodeck
+defcard 265 "The Holodeck" "{7}" "Legendary Artifact" [
+  static (.permission { zone := .graveyard, filter := .owned &&& .permanentCard, lands := true, oncePerTurn := true, cond := .yourTurn }),
+  static (.permission { zone := .outside, filter := .owned &&& .permanentCard, lands := true, oncePerTurn := true, cond := .yourTurn })]
 defcard 266 "Isolinear Processor" "{2}" "Artifact" [
   act [.tap] (.addMana (.exactly [.colorless]) { onlyCast := some .artifact, orActivate := some .artifact }),
   act [.mana (mana! "{2}"), .tap] loot]
@@ -73,7 +78,8 @@ defcard 293 "Risa" "" "Land — Planet" (homeworld .green .white)
 defcard 294 "Romulus" "" "Land — Planet" (homeworld .blue .black)
 defcard 295 "Sacred Foundry" "" "Land — Mountain Plains" ECL.shockland
 defcard 296 "Spatial Anomaly" "" "Land" (anomaly (mana! "{4}{R}") (damageTo T 2) [tgt .creature])
--- GAP 297 Starfleet Academy
+defcard 297 "Starfleet Academy" "" "Legendary Land" [tapFor [.colorless],
+  act [.mana (mana! "{5}"), .tap] (.addMana (.anyOneColor federation))]
 reprint 298 "Steam Vents"
 defcard 299 "Stomping Ground" "" "Land — Mountain Forest" ECL.shockland
 defcard 300 "Subspace Anomaly" "" "Land" (anomaly (mana! "{4}{W}") (make 2 officer11))

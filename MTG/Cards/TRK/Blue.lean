@@ -23,7 +23,8 @@ defcard 51 "Consider the Prime Directive" "{2}{U}" "Instant" [
 defcard 52 "Data, New Life" "{1}{U}" "Legendary Artifact Creature — Android Scientist" 0/1 [whenever (.draws .you) (grow me)]
 defcard 53 "Deep Space Scan" "{4}{U}{U}" "Sorcery" [
   spell (.draw .you newWorlds >> .playerGets .you .noMaxHandSize .untilYourNextTurn)]
--- GAP 54 Dominion Saboteur
+defcard 54 "Dominion Saboteur" "{4}{U}" "Creature — Shapeshifter" 3/3 [static (.replacement
+  (.entersAsCopy (.artifact ||| .creature) [.removeSupertypes [.legendary]] [{ sameCounters := true }]))]
 defcard 55 "Emergency Holographic Crew" "{3}{U}" "Artifact Creature — Illusion Officer" 3/4 [
   wheneverModes (.enters .self) [mode (.toHand T) [ECL.fromYard spacecraft], mode (surveil 2)]]
 defcard 56 "Energize" "{1}{U}" "Sorcery" [spell (.toHand T) [tgt .enemy], beamUp (mana! "{3}{U}")]
@@ -45,8 +46,12 @@ defcard 62 "Highly Illogical" "{1}{U}" "Instant" [.kicker (mana! "{1}{U}"),
   .spell { modal := true, altText := true
            modes := [{ mode (.counterSpell T) [tgtSpell (.mvLE 2)] with cond := ~~~.kicked },
              { mode (.counterSpell T) [tgtSpell] with cond := .kicked }] }]
--- GAP 63 H.M.S. Bounty, Unlikely Timeship
--- GAP 64 Hoshi Sato, Exolinguist
+defcard 63 "H.M.S. Bounty, Unlikely Timeship" "{4}{U}" "Legendary Artifact — Spacecraft" ([
+  etb (.may (.search .you (.tribe .whale) 1 .hand))] ++ ship 8 3 4 [.flying, hitsPlayer (.draw .you 1 >>
+    .whenC (youControl (.tribe .whale) &&& ~~~.playerHas .you "began an extra turn") (.extraTurn .you))])
+defcard 64 "Hoshi Sato, Exolinguist" "{4}{U}" "Legendary Creature — Human Scientist" 3/3 [
+  etb (.lookAt (.top .you federation) >> .note 0 >> .chooseObjects .you .library (.is (.noted 0)) 1 1 >> .toHand it >>
+    .toLibrary leftover .bottomRandom)]
 defcard 65 "Humpback Whales" "{4}{U}{U}" "Creature — Whale" 5/6 [.vigilance, .ward [.mana (mana! "{2}")],
   .cycling (mana! "{2}") .basicLand]
 defcard 66 "Interstellar Effigy" "{4}{U}" "Artifact Creature — Construct" 4/3 [etb (.toHand T) [tgt .enemy]]
@@ -60,7 +65,8 @@ defcard 68 "Kobayashi Maru Scenario" "{1}{U}{U}" "Enchantment" [
 defcard 69 "Lieutenant Commander Data" "{2}{U}" "Legendary Artifact Creature — Android Scientist" 2/2 [
   whenever (.casts .each .noncreature) (grow me),
   act [.mana (mana! "{1}"), .removeCountersAmong 3 .creature] (.draw .you 1)]
--- GAP 70 Lt. Cmdr. Geordi La Forge
+defcard 70 "Lt. Cmdr. Geordi La Forge" "{2}{U}" "Legendary Creature — Human Artificer" 3/2 [
+  static (.replacement (.putCounters (.artifact &&& .yours &&& .inZone .battlefield) (some charge) (.times 2) .you))]
 defcard 71 "Make It So" "{3}{U}" "Sorcery" [
   spellModes [mode (.untap T >> .draw (.target 1) 2) [tgt .yours, tgtPlayer], mode (make 1 officer11 >> .draw .you 2)]]
 defcard 72 "Marooned" "{U}" "Enchantment — Aura" [.enchant (.artifact ||| .creature),
@@ -69,7 +75,9 @@ defcard 72 "Marooned" "{U}" "Enchantment — Aura" [.enchant (.artifact ||| .cre
 defcard 73 "Melkotian Adjudicator" "{2}{U}" "Creature — Melkotian Advisor" 2/1 [.flying, .vigilance, dilemma (grow me)]
 defcard 74 "Mr. Spock, Science Officer" "{2}{U}{U}" "Legendary Creature — Vulcan Human Scientist" 2/4 [
   static (.replacement (.draw .you (.times 2)))]
--- GAP 75 Nyota Uhura, Communications
+defcard 75 "Nyota Uhura, Communications" "{2}{U}" "Legendary Creature — Human Officer" 2/4 [
+  static (.replacement (.asEnters (.number 0 10))),
+  whenever (.casts .opponents (.stat .manaValue .eq (.notedNumber .self))) (.draw .you 1)]
 defcard 76 "Open Communications" "{U}" "Sorcery" [spell (.draw .you 1), beamUp (mana! "{2}{U}")]
 defcard 77 "Romulan Bird-of-Prey" "{1}{U}" "Artifact — Spacecraft" ([
   selfHas [.has .hexproof] (~~~.isA .self .creature),
@@ -80,12 +88,14 @@ defcard 78 "Rules of Acquisition" "{3}{U}{U}" "Sorcery" [
       [tgt (.nonland &&& .theirs)],
     mode (.modify T2 [.control (.target 0)] .forever >>
       .whenC (.isA (.target 1) (.controlledBy (.target 0))) (.draw .you 3)) [tgtOpponent, tgt (.nonland &&& .yours)]]]
--- GAP 79 Scotty, Miracle Worker
+defcard 79 "Scotty, Miracle Worker" "{1}{U}{U}" "Legendary Creature — Human Artificer" 2/3 [
+  static (.modifyIn .graveyard .owned [.beamUpForManaCost]) (.yourTurn &&& (.step .main1 ||| .step .main2))]
 defcard 80 "Seven of Nine, Unassimilated" "{1}{U}" "Legendary Artifact Creature — Human Officer" 0/4 [
   atYour .main1 (.draw .you 1 >> .whenC (~~~.cmp newWorlds .ge 5) (.discard .you 1)),
   .activated { cost := [.mana (mana! "{6}{U}")], cond := .cmp newWorlds .ge 7
                body := Body.of (.modify me [.setPT (some 7) (some 9)] .forever) }]
--- GAP 81 Starfleet Spanner Jockey
+defcard 81 "Starfleet Spanner Jockey" "{1}{U}" "Creature — Human Artificer" 3/3 [.defender,
+  selfHas [.quality .attacksDespiteDefender] (.cmp (.happened (.casts .you .noncreature)) .ge 1)]
 defcard 82 "Subcommander T'Pol" "{2}{U}" "Legendary Creature — Vulcan Scientist" 3/1 [.flash,
   wheneverModes (.enters .self) [mode (.counterSpell T) [tgtIn .stack .ability],
     mode (stun T) [upTo 1 (.artifact ||| .creature)]]]

@@ -14,8 +14,12 @@ defcard 2 "Andromedan Automatons" "{2}{W}" "Artifact Creature — Android" 3/1 [
 defcard 3 "Antagonist Incorporator" "{1}{W}" "Artifact Creature — Borg" 2/3 [
   machinesHit (.mayPay .you [.mana (mana! "{1}")] (make 1 borg11) .skip)]
 defcard 4 "Assembly Specialist" "{1}{W}" "Artifact Creature — Borg" 1/1 [etb (make 1 borg11)]
--- GAP 5 Brad Boimler, Eager Ensign
--- GAP 6 Captain Benjamin Sisko
+defcard 5 "Brad Boimler, Eager Ensign" "{1}{W}" "Legendary Creature — Human Officer" 2/2 [.lifelink,
+  whenever (.taps .self) (.replace (.putCounters (.yours &&& .inZone .battlefield) none (.plus 1)) .endOfTurn)]
+defcard 6 "Captain Benjamin Sisko" "{1}{W}" "Legendary Creature — Human Officer" 2/2 [
+  atYour .endStep (make (.deeds .faceDilemma .you) officer11),
+  act [.mana (mana! "{2}{W}{U}{B}{R}{G}"), .tap] (.exileTop .you 5 >>
+    .castFree it anyNumber { cost := .free, filter := .mvLE (countField (.tribe .officer &&& .yours)) })]
 defcard 7 "Captain Jean-Luc Picard" "{2}{W}" "Legendary Creature — Human Officer" 2/3 [
   teamGets (.other &&& .mine) 1 1,
   whenever (.casts .you (.creature ||| spacecraft)) (make 1 officer11),
@@ -32,8 +36,11 @@ defcard 11 "Deanna Troi, Psychic Counsel" "{1}{W}" "Legendary Creature — Betaz
 defcard 12 "DOT-7 Repair Squad" "{3}{W}" "Artifact Creature — Robot" 3/3 [.flying,
   .activated { cost := [.mana (mana! "{1}{W}")], body := Body.of (.untap T) [tgt .creature]
                sorcerySpeed := true, perTurn := some 1 }]
--- GAP 13 Dr. Beverly Crusher
--- GAP 14 Dr. McCoy, Surly Surgeon
+defcard 13 "Dr. Beverly Crusher" "{2}{W}" "Legendary Creature — Human Doctor" 2/2 [
+  static (.extraTrigger (some (.gainsLife .you)) (.yours &&& .inZone .battlefield)), whenever (.gainsLife .you) (grow me)]
+defcard 14 "Dr. McCoy, Surly Surgeon" "{2}{W}{W}" "Legendary Creature — Human Doctor" 2/2 [etb (grow T) [tgt (.other &&& .mine)],
+  static (.replacement (.notDestroyed (.other &&& .mine &&& .withP1P1)
+    (.removeCounters (.ref .event) .p1p1 (.counters .p1p1 .event) >> .heal (.ref .event))))]
 defcard 15 "Emergency Medical Hologram" "{W}" "Artifact Creature — Illusion Doctor" 0/1 [
   etb (grow T >> .gainLife .you 1) [tgt .creature]]
 defcard 16 "Excalbian Gamemaster" "{5}{W}" "Creature — Excalbian" 6/6 [
@@ -55,14 +62,20 @@ defcard 23 "The Measure of a Man" "{2}{W}" "Enchantment — Saga" [
   chapter [1] (.exile T) [upTo 1 (.nontoken &&& (.artifact ||| .creature))],
   chapter [2] (Act.investigate 1),
   chapter [3] (.toBattlefield (.all .exile (.exiledWith .self)) >> .gainLife .you 2)]
--- GAP 24 Miles O'Brien, Transporter Ops
+defcard 24 "Miles O'Brien, Transporter Ops" "{2}{W}" "Legendary Creature — Human Artificer" 3/3 [
+  etb (.toHand T) [upTo 1 (.other &&& .yours &&& (.creature ||| .artifact))],
+  whenever (.begins .endStep .each) (.draw .you 1)
+    (cond := .cmp (.happened (.goes .owned (some .battlefield) (some .hand))) .ge 1)]
 defcard 25 "The Needs of the Many" "{1}{W}" "Instant" [ECL.alsoPay (.sacrifice 1 .creature),
   spell (gain (field .mine) [.has .hexproof, .has .indestructible] >> .playerGets .you .hexproof .endOfTurn >>
     .replace (.damage .any none (some .you) none .prevent) .endOfTurn >> .exile me)]
 defcard 26 "Oberth-Class Starship" "{1}{W}" "Artifact — Spacecraft" ([
   etb (.search .you (.basicLand &&& ECL.landType .plains) 1 .hand)] ++ ship 6 2 2)
--- GAP 27 Peace in Our Time
--- GAP 28 Pet Sehlat
+defcard 27 "Peace in Our Time" "{3}{W}" "Enchantment" [
+  whenever (.begins .beginCombat .each) (.mayDo .active (.draw .active 1)
+    (.playerGets .active .cantAttack .endOfTurn >> .putCounters me peace 1) .skip),
+  atYour .upkeep (.winGame .you) (cond := .cmp (.counters peace .self) .ge 12)]
+defcard 28 "Pet Sehlat" "{2}{W}" "Creature — Bear" 4/3 [selfHas [.quality .cantAttackAlone]]
 defcard 29 "Picard, Leading by Example" "{1}{W}" "Legendary Creature — Human Officer" 2/2 [
   actSorcery [.mana (mana! "{1}"), .tap] (pump T (.stat .power .self) (.stat .power .self)) [tgt (.other &&& .creature)]]
 defcard 30 "Primary Unimatrix Adjunct" "{3}{W}" "Artifact Creature — Borg" 2/3 [teamHas machines [.has .doubleStrike]]
@@ -70,7 +83,8 @@ defcard 31 "Pure Energy" "{1}{W}" "Sorcery" [
   spell (.distributeCounters 0 .p1p1) [{ tgt .creature 1 2 with divide := some 2 }], beamUp (mana! "{2}{W}")]
 defcard 32 "Rutherford, Upgraded Ensign" "{2}{W}" "Legendary Creature — Human Artificer" 2/2 [etb (.dig 6 .artifact 1),
   whenever (.casts .you spacecraft) (grow T) [tgt .creature]]
--- GAP 33 Saavik, Stoic Student
+defcard 33 "Saavik, Stoic Student" "{4}{W}" "Legendary Creature — Vulcan Advisor" 2/2 [.flash,
+  etb (damageTo T federation) [tgt (.enemy &&& (.attacking ||| .blocking))]]
 defcard 34 "Set Phasers to . . ." "{W}" "Instant" [
   spellModes [mode (stun T) [tgt .creature], mode (damageTo T 3) [tgt (.creature &&& .attacking)]]]
 defcard 35 "Shields Up!" "{1}{W}" "Instant" [
@@ -78,7 +92,8 @@ defcard 35 "Shields Up!" "{1}{W}" "Instant" [
     [tgt ((.artifact ||| .creature) &&& .yours)]]
 defcard 36 "Shuttle Ace" "{4}{W}" "Creature — Kelpien Pilot" 4/4 [selfHas [.has .flying] .yourTurn,
   whenever (.taps .self) (.gainLife .you 2)]
--- GAP 37 Sulu, Space Swashbuckler
+defcard 37 "Sulu, Space Swashbuckler" "{1}{W}" "Legendary Creature — Human Pilot" 2/2 [.firstStrike,
+  whenever (.taps .self) (.draw .you 1) (cond := .cmp (.happened (.enters ((equipment ||| spacecraft) &&& .yours))) .ge 1)]
 defcard 38 "Tactical Officer" "{1}{W}" "Creature — Human Officer" 2/1 [attackInForce (grow me >> .untap me)]
 defcard 39 "Test of Conviction" "{1}{W}" "Sorcery" [
   spellModes [mode (grow (field .mine)), mode (.draw (.target 0) 1 >> .draw .you 2) [tgtOpponent]]]
