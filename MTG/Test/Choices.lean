@@ -178,6 +178,8 @@ private def outsideTests : List Test :=
     { Game.start [(hand ++ deck, []), (List.replicate 40 (basic "Wastes" .plains), [])] {} [[buddy d]] with stage := .setup 0 }
   [ stage "a card from outside the game" [{ field := wastes 2, hand := [wish] }, {}] (outside 0 [bear, sorcery "Hope" 1 [spell (gain 5)]])
       [[.cast "Wish", .pick ["Hope"], .resolve, .cast "Hope"]] fun r => [("cast", r.life 0 == 25), ("in the game now", r.count .graveyard "Hope" == 1)],
+    stage "found in the library and outside" [{ field := wastes 1, hand := [sorcery "Seek" 1 [spell (.findAnywhere .you .creature 2 >> .toHand it)]], library := [bear "In"] }, {}]
+      (outside 0 [bear "Out"]) [[.cast "Seek", .pick ["Out"], .pick ["In"]]] fun r => [("both in hand", has r .hand "In" && has r .hand "Out"), ("nothing left behind", (r.game.player 0).outside.isEmpty)],
     stage "only a card of the right kind" [{ field := wastes 2, hand := [wish] }, {}] (outside 0 [bear])
       [[.cast "Wish", .pick ["Bear"]]] (unfinished := true) fun r => [("nothing", r.count .hand "Bear" == 0)],
     stage "a dungeon stays outside" [{ field := wastes 2, hand := [sorcery "Wish" 1 [spell (.wish .you .any 1 .hand)]] }, {}]
