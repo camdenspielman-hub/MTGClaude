@@ -28,6 +28,21 @@ def opus (e : Effect) (targets : List TargetSpec := []) : Ability :=
 /-- For the spell that made an opus ability trigger, at least five mana was spent. -/
 def fiveSpent : Cond := .cmp .eventAmount .ge 5
 
+/-- Repartee: whenever you cast an instant or a sorcery with a creature among its targets (a permanent, 109.2). -/
+def repartee (e : Effect) (targets : List TargetSpec := []) : Ability :=
+  whenever (.casts .you (.instantOrSorcery &&& .targeting (.creature &&& .inZone .battlefield))) e targets
+
+/-- One or more cards leave your graveyard, wherever they go. -/
+def yardShrinks : Trigger := .oneOrMore (.goes .owned (some .graveyard) none)
+/-- That has happened this turn. -/
+def yardShrank : Cond := .cmp (.happened (.goes .owned (some .graveyard) none)) .ge 1
+
+/-- When something dies: it had a counter of some kind. -/
+def hadCounters : Cond := .cmp (.allCounters .event) .ge 1
+
+/-- "Ward {2}" -/
+def ward2 : Ability := .ward [.mana (mana! "{2}")]
+
 /-- Mana for instants and sorceries only -/
 def forSpells : ManaRider := { onlyCast := some .instantOrSorcery }
 
@@ -38,6 +53,13 @@ def lookTake (n m : Amount) (rest : Effect) : Effect :=
 
 /-- Exile cards from the top of your library that you may play until your next turn ends. -/
 def exilePlayable (n : Amount := 1) : Effect := .exileTop .you n >> .mayPlay it playIt .endOfYourNextTurn
+
+/-- Mill a card that you may play from the graveyard this turn. -/
+def millPlayable : Effect := .mill .you 1 >> .mayPlay it { zone := .graveyard, lands := true } .endOfTurn
+
+/-- Exile the target; it comes back as the next end step begins. -/
+def blink : Effect :=
+  .exile T >> .note 0 >> .delayed (.begins .endStep .each) (Body.of (.toBattlefield (.ref (.noted 0))))
 
 /-- They discard as many cards as they like and draw as many, or some more. -/
 def discardAnyThenDraw (w : Who) (more : Amount := 0) : Effect :=

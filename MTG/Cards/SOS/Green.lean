@@ -11,7 +11,8 @@ defcard 138 "Aberrant Manawurm" "{3}{G}" "Creature — Wurm" 2/5 [.trample,
   whenever (.casts .you .instantOrSorcery) (pump me .eventAmount 0)]
 defcard 139 "Additive Evolution" "{3}{G}{G}" "Enchantment" [etb (makeFractal 3),
   atYour .beginCombat (grow T >> gain T [.has .vigilance]) [tgt .mine]]
--- GAP 140 Ambitious Augmenter
+defcard 140 "Ambitious Augmenter" "{G}" "Creature — Turtle Wizard" 1/1 [.kw .increment,
+  dies (make 1 fractal00 >> .putSameCounters it .event) (cond := hadCounters)]
 defcard 141 "Burrog Barrage" "{1}{G}" "Instant" [
   spell (.whenC (.cmp (.thisTurn .instantsAndSorceriesCast .you) .gt (.ite (.isA .self (.wasCastBy .you)) 1 0))
       (pump T 1 0) >>
@@ -66,7 +67,9 @@ defcard 165 "Topiary Lecturer" "{2}{G}" "Creature — Elf Druid" 1/2 [.kw .incre
 defcard 166 "Vastlands Scavenger" "{1}{G}{G}" "Creature — Bear Druid" 4/4 [.deathtouch, entersPrepared]
   prepare "Bind to Life" "{4}{G}" "Instant" [spell (.mill .you 7 >> .oneOf (.only it .creature) >> .toBattlefield it)]
 defcard 167 "Wild Hypothesis" "{X}{G}" "Sorcery" [spell (makeFractal .x >> surveil 2)]
--- GAP 168 Wildgrowth Archaic
+defcard 168 "Wildgrowth Archaic" "{2/G}{2/G}" "Creature — Avatar" 0/0 [.reach, .trample, entersWith .colorsSpent,
+  whenever (.casts .you .creature)
+    (.shield (.ref .event) (.entersWithCounters .self .p1p1 (.colorsSpentOn .event)) .forever)]
 defcard 169 "Zimone's Experiment" "{3}{G}" "Sorcery" [
   spell (.lookAt (.top .you 5) >> .note 0 >>
     .chooseObjects .you .library (.is (.noted 0) &&& (.creature ||| .land)) 0 2 >> .reveal it >> .note 1 >>

@@ -8,8 +8,6 @@ namespace MTG.Cards.SOS
 open Filter Ability
 open ECL (fromYard)
 
-/-- "Ward {2}" -/
-def ward2 : Ability := .ward [.mana (mana! "{2}")]
 def increment : Ability := .kw .increment
 
 defcard 38 "Banishing Betrayal" "{1}{U}" "Instant" [spell (.toHand T >> surveil 1) [tgt .nonland]]
@@ -54,11 +52,16 @@ defcard 55 "Jadzi, Steward of Fate" "{2}{U}" "Legendary Creature — Human Wizar
     spell (make .x fractal00 >> grow (field (.tribe .fractal &&& .yours)) .x)]
 defcard 56 "Landscape Painter" "{1}{U}" "Creature — Merfolk Wizard" 2/1 [entersPrepared]
   prepare "Vibrant Idea" "{4}{U}" "Sorcery" [spell (.draw .you 2)]
--- GAP 57 Mana Sculpt
+defcard 57 "Mana Sculpt" "{1}{U}{U}" "Instant" [
+  spell (.counterSpell T >> .whenC (youControl (.tribe .wizard)) (.noteNumber .self (.manaSpentOn .target) >>
+    .delayed (.either (.begins .main1 .you) (.begins .main2 .you))
+      (Body.of (.addMana (.many (.notedNumber .self) .colorless))))) [tgtSpell]]
 defcard 58 "Mathemagics" "{X}{X}{U}{U}" "Sorcery" [
   spell (.noteNumber .self 1 >> .times .x (.noteNumber .self (2 * .notedNumber .self)) >>
     .draw .target (.notedNumber .self)) [tgtPlayer]]
--- GAP 59 Matterbending Mage
+defcard 59 "Matterbending Mage" "{2}{U}" "Creature — Human Wizard" 2/2 [
+  etb (.toHand T) [upTo 1 (.creature &&& .other)],
+  whenever (.casts .you .hasX) (gain me [.quality .cantBeBlocked])]
 defcard 60 "Muse Seeker" "{1}{U}" "Creature — Elf Wizard" 1/2 [
   opus (.draw .you 1 >> .whenC (~~~fiveSpent) (.discard .you 1))]
 defcard 61 "Muse's Encouragement" "{4}{U}" "Instant" [spell (make 1 elemental33 >> surveil 2)]
@@ -74,7 +77,9 @@ defcard 67 "Skycoach Conductor" "{2}{U}" "Creature — Bird Pilot" 2/3 [.flash, 
   prepare "All Aboard" "{U}" "Instant" [spell (.exile T >> .toBattlefield it) [tgt (.mine &&& ~~~(.tribe .pilot))]]
 defcard 68 "Spellbook Seeker" "{3}{U}" "Creature — Bird Wizard" 3/3 [.flying, entersPrepared]
   prepare "Careful Study" "{U}" "Sorcery" [spell (.draw .you 2 >> .discard .you 2)]
--- GAP 69 Tester of the Tangential
+defcard 69 "Tester of the Tangential" "{1}{U}" "Creature — Djinn Wizard" 1/1 [increment,
+  atYour .beginCombat (.mayPay .you [.mana (mana! "{X}")]
+    (.whenYouDo (Body.of (.moveCounters .self .target (some .p1p1) .x) [tgt (.creature &&& .other)])) .skip)]
 defcard 70 "Textbook Tabulator" "{2}{U}" "Creature — Frog Wizard" 0/3 [increment, etb (surveil 2)]
 defcard 71 "Wisdom of Ages" "{4}{U}{U}{U}" "Sorcery" [
   spell (.toHand (.all .graveyard (.owned &&& .instantOrSorcery)) >> .playerGets .you .noMaxHandSize .forever >>

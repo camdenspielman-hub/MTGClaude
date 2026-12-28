@@ -35,18 +35,19 @@ defcard 82 "Eternal Student" "{3}{B}" "Creature — Zombie Warlock" 4/2 [
   fromGrave [.mana (mana! "{1}{B}"), .exileSelf] (make 2 inkling11)]
 defcard 83 "Foolish Fate" "{2}{B}" "Instant" [
   spell (.destroy T >> .whenC gained (.loseLife (.controller .target) 3)) [tgt .creature]]
--- GAP 84 Forum Necroscribe
+defcard 84 "Forum Necroscribe" "{5}{B}" "Creature — Troll Warlock" 5/4 [.ward [.discard 1 .any],
+  repartee (.toBattlefield T) [fromYard .creature]]
 defcard 85 "Grave Researcher" "{2}{B}" "Creature — Troll Warlock" 3/3 [
   atYour .upkeep (surveil 1 >> .whenC (.cmp (countYard .creature) .ge 3) prepareMe)]
   prepare "Reanimate" "{B}" "Sorcery" [
     spell (.toBattlefield T (underYou := true) >> .loseLife .you (.stat .manaValue .target)) [tgtIn .graveyard .creature]]
 defcard 86 "Last Gasp" "{1}{B}" "Instant" [spell (pump T (-3) (-3)) [tgt .creature]]
--- GAP 87 Lecturing Scornmage
+defcard 87 "Lecturing Scornmage" "{B}" "Creature — Human Warlock" 1/1 [repartee (grow me)]
 defcard 88 "Leech Collector" "{1}{B}" "Creature — Human Warlock" 2/2 [
   whenever (.gainsLife .you) prepareMe (given := firstGain)]
   prepare "Bloodletting" "{B}" "Sorcery" [spell (.loseLife .opponents 2)]
 defcard 89 "Masterful Flourish" "{B}" "Instant" [spell (pump T 1 0 [.has .indestructible]) [tgt .mine]]
--- GAP 90 Melancholic Poet
+defcard 90 "Melancholic Poet" "{1}{B}" "Creature — Elf Bard" 2/2 [repartee (drain 1)]
 defcard 91 "Moseo, Vein's New Dean" "{2}{B}" "Legendary Creature — Bird Skeleton Warlock" 2/1 [.flying,
   etb (make 1 pest11),
   atYour .endStep (.toBattlefield T) [fromYard (.creature &&& .mvLE (.thisTurn .lifeGained .you)) 0] (cond := gained)]
@@ -67,7 +68,10 @@ defcard 95 "Pull from the Grave" "{2}{B}" "Sorcery" [
   spell (.toHand T >> .gainLife .you 2) [tgtIn .graveyard (.owned &&& .creature) 0 2]]
 defcard 96 "Rabid Attack" "{1}{B}" "Instant" [
   spell (pump T 1 0 [.addAbility (dies (.draw .you 1))]) [tgt .mine 0 anyNumber]]
--- GAP 97 Ral Zarek, Guest Lecturer
+defcard 97 "Ral Zarek, Guest Lecturer" "{1}{B}{B}" "Legendary Planeswalker — Ral" loyalty 3 [
+  loyalty 1 (surveil 2), loyalty (-1) (.discard .target 1) [{ players := some .each, lo := 0, hi := anyNumber }],
+  loyalty (-2) (.toBattlefield T) [fromYard (.creature &&& .mvLE 3)],
+  loyalty (-7) (.flipCoins 5 >> .times .thatMuch (.skipTurn .target)) [tgtOpponent]]
 defcard 98 "Scathing Shadelock" "{4}{B}" "Creature — Snake Warlock" 4/6 [atYour .main1 prepareMe]
   prepare "Venomous Words" "{B}" "Sorcery" [spell (pump T 2 0 [.has .deathtouch]) [tgt .mine]]
 defcard 99 "Scheming Silvertongue" "{1}{B}" "Creature — Vampire Warlock" 1/3 [.flying, .lifelink,

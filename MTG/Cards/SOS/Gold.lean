@@ -20,7 +20,8 @@ defcard 172 "Applied Geometry" "{2}{G}{U}" "Sorcery" [
   spell (.createCopy .you 1 .target
       [.addTypes [.creature], .addSubtypes [.creature .fractal], .setPT (some 0) (some 0)] >> grow it 6)
     [tgt (.yours &&& ~~~(.subtype (.enchantment .aura)))]]
--- GAP 173 Ark of Hunger
+defcard 173 "Ark of Hunger" "{2}{R}{W}" "Artifact" [
+  whenever yardShrinks (damageEach .opponents 1 >> .gainLife .you 1), act [.tap] millPlayable]
 defcard 174 "Aziza, Mage Tower Captain" "{R}{W}" "Legendary Creature — Djinn Sorcerer" 2/2 [
   whenever (.casts .you .instantOrSorcery) (.mayPay .you [.tapOthers 3 .creature] (.copySpell .event 1) .skip)]
 defcard 175 "Berta, Wise Extrapolator" "{2}{G}{U}" "Legendary Creature — Frog Druid" 1/4 [.kw .increment,
@@ -40,7 +41,8 @@ defcard 180 "Colorstorm Stallion" "{1}{U}{R}" "Creature — Elemental Horse" 3/3
   opus (pump me 1 1 >> .whenC fiveSpent (.createCopy .you 1 .self))]
 defcard 181 "Colossus of the Blood Age" "{4}{R}{W}" "Artifact Creature — Construct" 6/6 [
   etb (damageEach .opponents 3 >> .gainLife .you 3), dies (discardAnyThenDraw .you 1)]
--- GAP 182 Conciliator's Duelist
+defcard 182 "Conciliator's Duelist" "{W}{W}{B}{B}" "Creature — Kor Warlock" 4/3 [
+  etb (.draw .you 1 >> .loseLife .each 1), repartee blink [upTo 1 .creature]]
 defcard 183 "Cuboid Colony" "{G}{U}" "Creature — Insect" 1/1 [.flash, .flying, .trample, .kw .increment]
 defcard 184 "Dina's Guidance" "{1}{B}{G}" "Instant" [
   spell (.find .you .creature 1 >> .reveal it >> .choose .you "hand" (.toHand it) "graveyard" (.toGraveyard it) >>
@@ -49,21 +51,29 @@ defcard 185 "Elemental Mascot" "{1}{U}{R}" "Creature — Elemental Bird" 1/4 [.f
   opus (pump me 1 0 >> .whenC fiveSpent exilePlayable)]
 defcard 186 "Embrace the Paradox" "{3}{G}{U}" "Instant" [
   spell (.draw .you 3 >> .chooseObjects .you .hand (.owned &&& .land) 0 1 >> .toBattlefield it (tapped := true))]
--- GAP 187 Essenceknit Scholar
+defcard 187 "Essenceknit Scholar" "{B}{B/G}{G}" "Creature — Dryad Warlock" 3/1 [etb (make 1 pest11),
+  atYour .endStep (.draw .you 1) (cond := .cmp (.happened (.dies .mine)) .ge 1)]
 defcard 188 "Fix What's Broken" "{2}{W}{B}" "Sorcery" [alsoPay (.life .x),
   spell (.toBattlefield (.all .graveyard (.owned &&& (.artifact ||| .creature) &&& .stat .manaValue .eq .x)))]
 defcard 189 "Fractal Mascot" "{4}{G}{U}" "Creature — Fractal Elk" 6/6 [.trample,
   etb (.tap T >> .putCounters T .stun 1) [tgt .enemy]]
--- GAP 190 Fractal Tender
--- GAP 191 Geometer's Arthropod
+defcard 190 "Fractal Tender" "{3}{G}{U}" "Creature — Elf Wizard" 3/3 [ward2, .kw .increment,
+  whenever (.begins .endStep .each) (makeFractal 3) (cond := .cmp (.happened (.countersPut .you none .self)) .ge 1)]
+defcard 191 "Geometer's Arthropod" "{G}{U}" "Creature — Fractal Crab" 1/4 [
+  whenever (.casts .you .hasX) (lookTake (.xOf .event) 1 (.toLibrary it .bottomRandom))]
 defcard 192 "Grapple with Death" "{1}{B}{G}" "Sorcery" [
   spell (.destroy T >> .gainLife .you 1) [tgt (.artifact ||| .creature)]]
 defcard 193 "Growth Curve" "{G}{U}" "Sorcery" [spell (grow T >> .doubleCounters T (some .p1p1)) [tgt .mine]]
--- GAP 194 Hardened Academic
+defcard 194 "Hardened Academic" "{R}{W}" "Creature — Bird Cleric" 2/1 [.flying, .haste,
+  act [.discard 1 .any] (gain me [.has .lifelink]), whenever yardShrinks (grow T) [tgt .mine]]
 defcard 195 "Imperious Inkmage" "{1}{W}{B}" "Creature — Orc Warlock" 3/3 [.vigilance, etb (surveil 2)]
--- GAP 196 Inkling Mascot
--- GAP 197 Killian's Confidence
--- GAP 198 Kirol, History Buff
+defcard 196 "Inkling Mascot" "{W}{B}" "Creature — Inkling Cat" 2/2 [repartee (gain me [.has .flying] >> surveil 1)]
+defcard 197 "Killian's Confidence" "{W}{B}" "Sorcery" [spell (pump T 1 1 >> .draw .you 1) [tgt .creature],
+  .triggered { event := .perPlayer (.dealsDamage .mine none (some .each) (some true)), zones := [.graveyard]
+               body := Body.of (.mayPay .you [.mana (mana! "{W/B}")] (.toHand me) .skip) }]
+defcard 198 "Kirol, History Buff" "{R}{W}" "Legendary Creature — Vampire Cleric" 2/3 [whenever yardShrinks prepareMe]
+  prepare "Pack a Punch" "{1}{R}{W}" "Sorcery" [
+    spell (.mill .you 1 >> grow T 2 >> gain T [.has .trample]) [tgt .creature]]
 defcard 199 "Lluwen, Exchange Student" "{2}{B}{G}" "Legendary Creature — Elf Druid" 3/4 [entersPrepared,
   actSorcery [.exileFrom .graveyard 1 .creature] prepareMe]
   prepare "Pest Friend" "{B/G}" "Sorcery" [spell (make 1 pest11)]
@@ -93,7 +103,7 @@ defcard 206 "Nita, Forum Conciliator" "{1}{W}{B}" "Legendary Creature — Human 
     [tgtIn .graveyard (.instantOrSorcery &&& .ownedBy .opponents)]]
 defcard 207 "Old-Growth Educator" "{2}{B}{G}" "Creature — Treefolk Druid" 4/4 [.reach, .vigilance,
   etb (.whenC gained (grow me 2))]
--- GAP 208 Paradox Surveyor
+defcard 208 "Paradox Surveyor" "{G}{G/U}{U}" "Creature — Elf Druid" 3/3 [.reach, etb (.dig 5 (.land ||| .hasX) 1)]
 defcard 209 "Pest Mascot" "{1}{B}{G}" "Creature — Pest Ape" 2/3 [.trample, whenever (.gainsLife .you) (grow me)]
 defcard 210 "Practiced Scrollsmith" "{R}{R/W}{W}" "Creature — Dwarf Cleric" 3/2 [.firstStrike,
   etb (.exile T >> .mayPlay it { zone := .exile } .endOfYourNextTurn) [fromYard (.noncreature &&& .nonland)]]
@@ -130,19 +140,21 @@ defcard 223 "Sanar, Unfinished Genius" "{U}{R}" "Legendary Creature — Goblin S
   .activated { cost := [.tap], body := Body.of (make 1 treasure)
                cond := .cmp (.thisTurn .instantsAndSorceriesCast .you) .ge 1 }]
   prepare "Wild Idea" "{3}{U}{R}" "Sorcery" [spell (.search .you .instantOrSorcery 1 .hand)]
--- GAP 224 Scolding Administrator
+defcard 224 "Scolding Administrator" "{W}{B}" "Creature — Dwarf Cleric" 2/2 [.menace, repartee (grow me),
+  dies (.putSameCounters T .event) [upTo 1 .creature] (cond := hadCounters)]
 defcard 225 "Silverquill Charm" "{W}{B}" "Instant" [
   spellModes [mode (grow T 2) [tgt .creature], mode (.exile T) [tgt (.creature &&& .powerLE 2)], mode (drain 3)]]
 defcard 226 "Silverquill, the Disputant" "{2}{W}{B}" "Legendary Creature — Elder Dragon" 4/4 [.flying, .vigilance,
   spellsHave (.kwN .casualty 1)]
--- GAP 227 Snooping Page
+defcard 227 "Snooping Page" "{1}{W}{B}" "Creature — Human Cleric" 2/3 [repartee (gain me [.quality .cantBeBlocked]),
+  hitsPlayer (.draw .you 1 >> .loseLife .you 1)]
 defcard 228 "Social Snub" "{1}{W}{B}" "Sorcery" [
   .triggered { event := .casts .you .self, zones := [.stack], whenever := youControl .creature
                body := Body.of (.may (.copySpell .self 1)) },
   spell (.sacrifice .each 1 .creature >> drain 1)]
 defcard 229 "Spectacular Skywhale" "{2}{U}{R}" "Creature — Elemental Whale" 1/4 [.flying,
   opus (.ite fiveSpent (grow me 3) (pump me 3 0))]
--- GAP 230 Spirit Mascot
+defcard 230 "Spirit Mascot" "{R}{W}" "Creature — Spirit Ox" 2/2 [whenever yardShrinks (grow me)]
 defcard 231 "Splatter Technique" "{1}{U}{U}{R}{R}" "Sorcery" [
   spellModes [mode (.draw .you 4), mode (damageTo (field (.creature ||| .planeswalker)) 4)]]
 defcard 232 "Stadium Tidalmage" "{2}{U}{R}" "Creature — Djinn Sorcerer" 4/4 [
@@ -168,7 +180,9 @@ defcard 241 "Vicious Rivalry" "{2}{B}{G}" "Sorcery" [alsoPay (.life .x),
 defcard 242 "Visionary's Dance" "{5}{U}{R}" "Sorcery" [spell (make 2 elemental33),
   .activated { cost := [.mana (mana! "{2}"), .discardSelf], zone := .hand
                body := Body.of (lookTake 2 1 (.toGraveyard it)) }]
--- GAP 243 Wilt in the Heat
+defcard 243 "Wilt in the Heat" "{2}{R}{W}" "Instant" [costsLess 2 yardShrank,
+  spell (damageTo T 5 >> .shield T (.goesElsewhere .self (some .battlefield) .graveyard .exile .top) .endOfTurn)
+    [tgt .creature]]
 defcard 244 "Witherbloom Charm" "{B}{G}" "Instant" [
   spellModes [mode (.may (.sacrifice .you 1) (.draw .you 2)), mode (.gainLife .you 5),
     mode (.destroy T) [tgt (.nonland &&& .mvLE 2)]]]
