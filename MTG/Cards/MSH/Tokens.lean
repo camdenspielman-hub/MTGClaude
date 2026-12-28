@@ -53,28 +53,28 @@ def onlyIf (c : Cond) : Filter := .stat .manaValue .ge (.ite c 0 1000000)
 /-- the only attacking creature there is (506.5) -/
 def aloneInCombat : Filter := .attacking &&& onlyIf (.cmp (countField .attacking) .eq 1)
 
-/-- "two or more creature cards are in your graveyard" -/
+/-- at least two dead creatures in your graveyard -/
 def twoDead : Cond := .cmp (countYard .creature) .ge 2
 
-/-- "if the first … entered this turn or you control a basic land" -/
+/-- when the new lands can make colored mana: at once, or next to a basic land -/
 def freshOrBasic : Cond := .isA .self .arrivedThisTurn ||| youControl .basicLand
 
 /-! ## Abilities -/
 
-/-- "Power-up — [mana]: …" -/
+/-- a power-up ability (702.193) that costs mana -/
 def powers (m : ManaCost) (e : Effect) (targets : List TargetSpec := []) : Ability :=
   .powerUp { cost := [.mana m], body := Body.of e targets }
 
-/-- "[mana]: Transform this.  Activate only as a sorcery." -/
+/-- turning a double-faced permanent over for mana, at sorcery speed -/
 def turns (m : ManaCost) : Ability := actSorcery [.mana m] (.transform me)
 
 def basicLandcycling : Ability := .cycling (mana! "{2}") .basicLand
 
-/-- "Whenever this is dealt damage, …": once, however many sources deal it -/
+/-- a trigger on damage to this creature: once, however many sources deal it -/
 def enrage (e : Effect) : Ability :=
   whenever (.oneOrMore (.dealsDamage .any (some .self) none none)) e
 
-/-- "Whenever you draw your second card each turn, …" -/
+/-- a trigger on the second draw of a turn -/
 def onSecondDraw (e : Effect) (targets : List TargetSpec := []) : Ability :=
   whenever (.draws .you) e targets (given := secondDraw)
 
@@ -85,7 +85,7 @@ def ward2 : Ability := .ward [.mana (mana! "{2}")]
 
 def teamwork (n : Nat) : Ability := .kwN .teamwork n
 
-/-- "if this spell was cast using teamwork" -/
+/-- the teamwork cost was paid -/
 def team : Cond := .paid "teamwork"
 
 /-- The same in a description of targets.  A card that isn't on the stack yet could still be cast that way,
@@ -97,31 +97,31 @@ def teamModes (ms : List Mode) : Ability := spellModes ms (.ite team 2 1) (.ite 
 
 /-! ### Plans -/
 
-/-- "put a plan counter on this enchantment" -/
+/-- one more plan counter on this -/
 def plan : Effect := .putCounters me (.named "plan") 1
 
-/-- "When the `n`th plan counter is put on this enchantment, sacrifice it and …" -/
+/-- With the `n`th plan counter, this is sacrificed and `e` happens. -/
 def planThen (n : Nat) (e : Effect) : Ability :=
   whenever (.nthCounter (.named "plan") n .self) (.sacrificeThose me >> e)
 
-/-- "…, sacrifice it.  When you do, …" -/
+/-- … and here `e` is a reflexive trigger (603.12), which has targets of its own. -/
 def planWhenDone (n : Nat) (e : Effect) (targets : List TargetSpec := []) : Ability :=
   planThen n (.whenC (.isA .it .any) (.whenYouDo (Body.of e targets)))
 
 /-! ### Everything else -/
 
-/-- "Exile the top `n` cards of your library.  You may play them." -/
+/-- exile `n` cards from your library that you may play for a while -/
 def impulse (n : Amount) (d : Duration) : Effect := .exileTop .you n >> .mayPlay it playIt d
 
-/-- "Exile target ….  Return it at the beginning of the next end step." -/
+/-- The target is gone until the next end step, and comes back to its owner. -/
 def backLater : Effect := .exile T >> .note 0 >>
   .delayed (.begins .endStep .each) (Body.of (.toBattlefield (.ref (.noted 0))))
 
-/-- "any other target" -/
+/-- any target except this -/
 def anyOtherTarget : TargetSpec :=
   { filter := some ((.creature ||| .planeswalker ||| .type .battle) &&& .other), players := some .each }
 
-/-- "sacrifice an artifact or discard …" -/
+/-- a cost: an artifact, or a card from hand -/
 def scrapOrDiscard (f : Filter := .any) : Cost := .either (.sacrifice 1 .artifact) (.discard 1 f)
 
 /-- a land that enters tapped, gains its controller 1 life, and taps for either color -/

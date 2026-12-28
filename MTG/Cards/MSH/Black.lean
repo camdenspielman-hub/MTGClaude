@@ -6,7 +6,7 @@ import MTG.Cards.MSH.Tokens
 namespace MTG.Cards.MSH
 open Filter Ability
 
-/-- "Whenever another Villain you control enters, …" -/
+/-- the arrival of another Villain on your side -/
 def villainArrives : Trigger := .enters (villain &&& .yours &&& .other)
 
 defcard 85 "Agents of HYDRA" "{1}{B}" "Creature — Human Spy Villain" 1/1 [dies (make 1 villain21)]
