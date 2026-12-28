@@ -44,7 +44,7 @@ defcard 45 "Kiora, the Rising Tide" "{2}{U}" "Legendary Creature — Merfolk Nob
   etb (.draw .you 2 >> .discard .you 2),
   attacks (.may (make 1 scionOfTheDeep)) (cond := threshold)]
 defcard 46 "Lunar Insight" "{2}{U}" "Sorcery" [
-  spell (.draw .you (.differentManaValues (field (.nonland &&& .yours))))]
+  spell (.draw .you (.different .manaValue (field (.nonland &&& .yours))))]
 defcard 47 "Mischievous Mystic" "{1}{U}" "Creature — Human Wizard" 2/1 [.flying,
   whenever (.draws .you) (make 1 faerie11) (given := secondDraw)]
 defcard 48 "Refute" "{1}{U}{U}" "Instant" [spell (.counterSpell T >> loot) [tgtSpell]]

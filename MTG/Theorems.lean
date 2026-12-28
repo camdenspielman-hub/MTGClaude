@@ -406,13 +406,15 @@ end Objects
 
 section StateBased
 
-/-- 704.5a: a player with 0 or less life loses the game, unless an effect says they can't (101.2). -/
+/-- 704.5a: a player with 0 or less life loses the game, unless an effect says that they don't, or that they
+can't lose (101.2). -/
 @[cr "704.5a" "101.2"]
 theorem zero_life_loses (e : Env) (p : PlayerId) (h : p < e.g.numPlayers)
     (alive : (e.g.player p).lost = false) (hl : (e.g.player p).life ≤ 0)
-    (can : e.playerHas p .cantLose = false) : p ∈ e.sbaLosers := by
+    (can : e.playerHas p .cantLose = false) (mortal : e.playerHas p .survivesNoLife = false) :
+    p ∈ e.sbaLosers := by
   simp only [Env.sbaLosers, List.mem_filter, Game.mem_livingPlayers]
-  exact ⟨⟨h, alive⟩, by simp [hl, can]⟩
+  exact ⟨⟨h, alive⟩, by simp [hl, can, mortal]⟩
 
 /-- 704.5c: so does a player with ten or more poison counters. -/
 @[cr "704.5c"]
@@ -561,11 +563,12 @@ theorem tapped_cant_attack (e : Env) (p : PlayerId) (o : ObjId) (h : (e.g.obj o)
     e.canAttack p o = false := by
   simp [Env.canAttack, h]
 
-/-- 702.3b: creatures with defender can't attack. -/
+/-- 702.3b: creatures with defender can't attack, unless an effect lets them. -/
 @[cr "702.3b"]
 theorem defender_cant_attack (e : Env) (p : PlayerId) (o : ObjId)
-    (h : (e.chars o).hasKeyword .defender = true) : e.canAttack p o = false := by
-  simp [Env.canAttack, h]
+    (h : (e.chars o).hasKeyword .defender = true)
+    (still : (e.chars o).quality .attacksDespiteDefender = false) : e.canAttack p o = false := by
+  simp [Env.canAttack, h, still]
 
 /-- 302.6: a creature that just came under your control can't attack without haste. -/
 @[cr "302.6"]
