@@ -76,8 +76,8 @@ def Amount.walk (h : Words m) : Nat → Amount → m Amount
     return Amount.countPlayers (← (Who.walk h n) a0)
   | n + 1, .playersWith a0 a1 => do
     return Amount.playersWith (← (Who.walk h n) a0) (← (Cond.walk h n) a1)
-  | n + 1, .differentManaValues a0 => do
-    return Amount.differentManaValues (← (Sel.walk h n) a0)
+  | n + 1, .different a0 a1 => do
+    return Amount.different a0 (← (Sel.walk h n) a1)
   | n + 1, .differentNames a0 => do
     return Amount.differentNames (← (Sel.walk h n) a0)
   | n + 1, .greatest a0 a1 => do
@@ -98,6 +98,10 @@ def Amount.walk (h : Words m) : Nat → Amount → m Amount
     return Amount.colorsOf (← (Sel.walk h n) a0)
   | n + 1, .cardTypesOf a0 => do
     return Amount.cardTypesOf (← (Sel.walk h n) a0)
+  | n + 1, .creatureTypes a0 => do
+    return Amount.creatureTypes (← (Sel.walk h n) a0)
+  | n + 1, .symbols a0 a1 => do
+    return Amount.symbols (← (h.color) a0) (← (Sel.walk h n) a1)
   | n + 1, .manaSpentOf a0 => do
     return Amount.manaSpentOf (← (h.mana) a0)
   | n + 1, .spellsBefore a0 => do
@@ -122,6 +126,8 @@ def Amount.walk (h : Words m) : Nat → Amount → m Amount
     return Amount.deeds a0 (← (Who.walk h n) a1)
   | n + 1, .happened a0 => do
     return Amount.happened (← h.past (← (Trigger.walk h n) a0))
+  | n + 1, .happenedLastTurn a0 => do
+    return Amount.happenedLastTurn (← (Trigger.walk h n) a0)
   | n + 1, .creaturesEntered a0 a1 => do
     return Amount.creaturesEntered (← (Who.walk h n) a0) a1
   | n + 1, .attackedWith a0 a1 => do
@@ -142,6 +148,8 @@ def Amount.walk (h : Words m) : Nat → Amount → m Amount
     return Amount.difference (← (Amount.walk h n) a0) (← (Amount.walk h n) a1)
   | n + 1, .half a0 a1 => do
     return Amount.half a0 (← (Amount.walk h n) a1)
+  | n + 1, .per a0 a1 => do
+    return Amount.per (← (h.number) a0) (← (Amount.walk h n) a1)
   | n + 1, .ite a0 a1 a2 => do
     return Amount.ite (← (Cond.walk h n) a0) (← (Amount.walk h n) a1) (← (Amount.walk h n) a2)
   | _, same => pure same
@@ -162,6 +170,8 @@ def Cond.walk (h : Words m) : Nat → Cond → m Cond
     return Cond.playerHas (← (Who.walk h n) a0) a1
   | n + 1, .targetLegal a0 => do
     return Cond.targetLegal (← (h.number) a0)
+  | n + 1, .shareCardType a0 => do
+    return Cond.shareCardType (← (Sel.walk h n) a0)
   | _, same => pure same
 
 def Filter.walk (h : Words m) : Nat → Filter → m Filter
@@ -224,6 +234,16 @@ def Filter.walk (h : Words m) : Nat → Filter → m Filter
     return Filter.linkedTo (← (Ref.walk h n) a0)
   | n + 1, .sameSector a0 => do
     return Filter.sameSector (← (Ref.walk h n) a0)
+  | n + 1, .among a0 => do
+    return Filter.among (← (Sel.walk h n) a0)
+  | n + 1, .targetingPlayer a0 => do
+    return Filter.targetingPlayer (← (Who.walk h n) a0)
+  | n + 1, .fromSource a0 => do
+    return Filter.fromSource (← (Filter.walk h n) a0)
+  | n + 1, .attackingSide a0 => do
+    return Filter.attackingSide (← (Who.walk h n) a0)
+  | n + 1, .hasAttached a0 => do
+    return Filter.hasAttached (← (Filter.walk h n) a0)
   | _, same => pure same
 
 def Sel.walk (h : Words m) : Nat → Sel → m Sel
@@ -283,6 +303,8 @@ def Trigger.walk (h : Words m) : Nat → Trigger → m Trigger
     return Trigger.casts (← (Who.walk h n) a0) (← (Filter.walk h n) a1)
   | n + 1, .becomesTarget a0 a1 => do
     return Trigger.becomesTarget (← (Filter.walk h n) a0) (← (Who.walk h n) a1)
+  | n + 1, .playerBecomesTarget a0 a1 => do
+    return Trigger.playerBecomesTarget (← (Who.walk h n) a0) (← (Who.walk h n) a1)
   | n + 1, .gainsLife a0 => do
     return Trigger.gainsLife (← (Who.walk h n) a0)
   | n + 1, .losesLife a0 => do
@@ -355,6 +377,12 @@ def Trigger.walk (h : Words m) : Nat → Trigger → m Trigger
 
 end
 
+def LibraryPos.walk (h : Words m) : Nat → LibraryPos → m LibraryPos
+  | 0, same => pure same
+  | n + 1, .nth a0 => do
+    return LibraryPos.nth (← (h.number) a0)
+  | _, same => pure same
+
 def Cost.walk (h : Words m) : Nat → Cost → m Cost
   | 0, same => pure same
   | n + 1, .mana a0 => do
@@ -411,6 +439,14 @@ def Cost.walk (h : Words m) : Nat → Cost → m Cost
     return Cost.either (← (Cost.walk h n) a0) (← (Cost.walk h n) a1)
   | n + 1, .both a0 a1 => do
     return Cost.both (← (Cost.walk h n) a0) (← (Cost.walk h n) a1)
+  | n + 1, .exileTotal a0 a1 a2 a3 => do
+    return Cost.exileTotal a0 (← (Filter.walk h n) a1) (← (Amount.walk h n) a2) (← (h.number) a3)
+  | n + 1, .removeXCounters a0 => do
+    return Cost.removeXCounters (← (CounterKind.walk h n) a0)
+  | n + 1, .getCounters a0 a1 => do
+    return Cost.getCounters (← (CounterKind.walk h n) a0) (← (h.number) a1)
+  | n + 1, .selfToLibrary a0 => do
+    return Cost.selfToLibrary (← (LibraryPos.walk h n) a0)
   | _, same => pure same
 
 def Keyword.walk (h : Words m) : Nat → Keyword → m Keyword
@@ -420,8 +456,8 @@ def Keyword.walk (h : Words m) : Nat → Keyword → m Keyword
 
 def TargetSpec.walk (h : Words m) : Nat → TargetSpec → m TargetSpec
   | 0, same => pure same
-  | n + 1, ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ => do
-    return TargetSpec.mk a0 (← (fun z0 => z0.mapM (Filter.walk h n)) a1) (← (fun z0 => z0.mapM (Who.walk h n)) a2) (← (Amount.walk h n) a3) (← (Amount.walk h n) a4) a5 a6 a7 a8 a9 (← (fun z0 => z0.mapM (Amount.walk h n)) a10) a11 (← (fun z0 => z0.mapM (Who.walk h n)) a12)
+  | n + 1, ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14⟩ => do
+    return TargetSpec.mk a0 (← (fun z0 => z0.mapM (Filter.walk h n)) a1) (← (fun z0 => z0.mapM (Who.walk h n)) a2) (← (Amount.walk h n) a3) (← (Amount.walk h n) a4) a5 a6 a7 a8 a9 (← (fun z0 => z0.mapM (Amount.walk h n)) a10) a11 (← (fun z0 => z0.mapM (fun (y1_0, y1_1) => do return (y1_0, (← (Amount.walk h n) y1_1)))) a12) a13 (← (fun z0 => z0.mapM (Who.walk h n)) a14)
 
 def Quality.walk (h : Words m) : Nat → Quality → m Quality
   | 0, same => pure same
@@ -439,6 +475,10 @@ def Quality.walk (h : Words m) : Nat → Quality → m Quality
     return Quality.maxCounters (← (CounterKind.walk h n) a0) (← (h.number) a1)
   | n + 1, .cantBeBlockedByMoreThan a0 => do
     return Quality.cantBeBlockedByMoreThan (← (h.number) a0)
+  | n + 1, .attackedByAtMost a0 => do
+    return Quality.attackedByAtMost (← (h.number) a0)
+  | n + 1, .cantBeTargetedBy a0 => do
+    return Quality.cantBeTargetedBy (← (Filter.walk h n) a0)
   | _, same => pure same
 
 def PlayerQuality.walk (h : Words m) : Nat → PlayerQuality → m PlayerQuality
@@ -465,6 +505,12 @@ def PlayerQuality.walk (h : Words m) : Nat → PlayerQuality → m PlayerQuality
     return PlayerQuality.extraDilemmas (← (h.number) a0)
   | n + 1, .searchesTop a0 => do
     return PlayerQuality.searchesTop (← (h.number) a0)
+  | n + 1, .loyaltyAnyTime a0 => do
+    return PlayerQuality.loyaltyAnyTime (← (Filter.walk h n) a0)
+  | n + 1, .maxHandSize a0 => do
+    return PlayerQuality.maxHandSize (← (h.number) a0)
+  | n + 1, .cantSacrifice a0 => do
+    return PlayerQuality.cantSacrifice (← (Filter.walk h n) a0)
   | _, same => pure same
 
 def CostChange.walk (h : Words m) : Nat → CostChange → m CostChange
@@ -517,6 +563,8 @@ def DamageChange.walk (h : Words m) : Nat → DamageChange → m DamageChange
     return DamageChange.redirect (← (fun z0 => z0.mapM (Ref.walk h n)) a0) (← (fun z0 => z0.mapM (Who.walk h n)) a1)
   | n + 1, .redirectNext a0 a1 a2 => do
     return DamageChange.redirectNext (← (h.number) a0) (← (fun z0 => z0.mapM (Ref.walk h n)) a1) (← (fun z0 => z0.mapM (Who.walk h n)) a2)
+  | n + 1, .more a0 => do
+    return DamageChange.more (← (Amount.walk h n) a0)
   | _, same => pure same
 
 def AsEnters.walk (h : Words m) : Nat → AsEnters → m AsEnters
@@ -527,6 +575,8 @@ def AsEnters.walk (h : Words m) : Nat → AsEnters → m AsEnters
     return AsEnters.permanentToCopy (← (Filter.walk h n) a0)
   | n + 1, .creatureTypeAmong a0 => do
     return AsEnters.creatureTypeAmong (← (fun z0 => z0.mapM (h.creature)) a0)
+  | n + 1, .number a0 a1 => do
+    return AsEnters.number (← (h.number) a0) (← (h.number) a1)
   | _, same => pure same
 
 def ManaSpec.walk (h : Words m) : Nat → ManaSpec → m ManaSpec
@@ -549,14 +599,8 @@ def ManaSpec.walk (h : Words m) : Nat → ManaSpec → m ManaSpec
 
 def ManaRider.walk (h : Words m) : Nat → ManaRider → m ManaRider
   | 0, same => pure same
-  | n + 1, ⟨a0, a1, a2, a3, a4, a5⟩ => do
-    return ManaRider.mk (← (fun z0 => z0.mapM (Filter.walk h n)) a0) (← (fun z0 => z0.mapM (Filter.walk h n)) a1) (← (fun z0 => z0.mapM (Filter.walk h n)) a2) (← (fun z0 => z0.mapM (Filter.walk h n)) a3) a4 a5
-
-def LibraryPos.walk (h : Words m) : Nat → LibraryPos → m LibraryPos
-  | 0, same => pure same
-  | n + 1, .nth a0 => do
-    return LibraryPos.nth (← (h.number) a0)
-  | _, same => pure same
+  | n + 1, ⟨a0, a1, a2, a3, a4, a5, a6, a7⟩ => do
+    return ManaRider.mk (← (fun z0 => z0.mapM (Filter.walk h n)) a0) (← (fun z0 => z0.mapM (Filter.walk h n)) a1) a2 (← (fun z0 => z0.mapM (Filter.walk h n)) a3) (← (fun z0 => z0.mapM (Filter.walk h n)) a4) (← (fun z0 => z0.mapM (Filter.walk h n)) a5) a6 a7
 
 def Reword.walk (h : Words m) : Nat → Reword → m Reword
   | 0, same => pure same
@@ -651,16 +695,16 @@ def Effect.walk (h : Words m) : Nat → Effect → m Effect
     return Effect.revealUntil (← (Who.walk h n) a0) (← (Filter.walk h n) a1) a2 a3 a4
   | n + 1, .piles a0 => do
     return Effect.piles (← (h.number) a0)
-  | n + 1, .search a0 a1 a2 a3 a4 => do
-    return Effect.search (← (Who.walk h n) a0) (← (Filter.walk h n) a1) (← (Amount.walk h n) a2) a3 a4
+  | n + 1, .search a0 a1 a2 a3 a4 a5 => do
+    return Effect.search (← (Who.walk h n) a0) (← (Filter.walk h n) a1) (← (Amount.walk h n) a2) a3 a4 a5
   | n + 1, .searchMany a0 a1 => do
     return Effect.searchMany (← (Who.walk h n) a0) (← (fun z0 => z0.mapM (fun (y1_0, y1_1, y1_2, y1_3) => do return ((← (Filter.walk h n) y1_0), (← (Amount.walk h n) y1_1), y1_2, y1_3))) a1)
   | n + 1, .searchToTop a0 => do
     return Effect.searchToTop (← (Filter.walk h n) a0)
   | n + 1, .find a0 a1 a2 => do
     return Effect.find (← (Who.walk h n) a0) (← (Filter.walk h n) a1) (← (Amount.walk h n) a2)
-  | n + 1, .findAnywhere a0 a1 a2 => do
-    return Effect.findAnywhere (← (Who.walk h n) a0) (← (Filter.walk h n) a1) (← (h.number) a2)
+  | n + 1, .findAnywhere a0 a1 a2 a3 => do
+    return Effect.findAnywhere (← (Who.walk h n) a0) (← (Filter.walk h n) a1) (← (h.number) a2) a3
   | n + 1, .turnOver a0 a1 a2 => do
     return Effect.turnOver (← (Who.walk h n) a0) (← (Cond.walk h n) a1) a2
   | n + 1, .shuffle a0 => do
@@ -731,6 +775,12 @@ def Effect.walk (h : Words m) : Nat → Effect → m Effect
     return Effect.moveCounters (← (Ref.walk h n) a0) (← (Ref.walk h n) a1) (← (fun z0 => z0.mapM (CounterKind.walk h n)) a2) (← (Amount.walk h n) a3)
   | n + 1, .takeCounters a0 a1 => do
     return Effect.takeCounters (← (Sel.walk h n) a0) a1
+  | n + 1, .removeAmong a0 a1 a2 => do
+    return Effect.removeAmong (← (Sel.walk h n) a0) (← (Amount.walk h n) a1) (← (Amount.walk h n) a2)
+  | n + 1, .addEachCounter a0 a1 => do
+    return Effect.addEachCounter (← (Sel.walk h n) a0) (← (fun z0 => z0.mapM (Who.walk h n)) a1)
+  | n + 1, .anotherCounter a0 => do
+    return Effect.anotherCounter (← (Sel.walk h n) a0)
   | n + 1, .distributeCounters a0 a1 => do
     return Effect.distributeCounters (← (h.number) a0) (← (CounterKind.walk h n) a1)
   | n + 1, .playerCounters a0 a1 a2 => do
@@ -825,6 +875,8 @@ def Effect.walk (h : Words m) : Nat → Effect → m Effect
     return Effect.rule (← (Static.walk h n) a0) a1
   | n + 1, .nextSpell a0 a1 a2 => do
     return Effect.nextSpell (← (Filter.walk h n) a0) (← (fun z0 => z0.mapM (Mod.walk h n)) a1) a2
+  | n + 1, .nextSpellFree a0 a1 => do
+    return Effect.nextSpellFree (← (Filter.walk h n) a0) a1
   | n + 1, .chooseSource a0 => do
     return Effect.chooseSource (← (Filter.walk h n) a0)
   | n + 1, .shield a0 a1 a2 => do
@@ -857,6 +909,10 @@ def Effect.walk (h : Words m) : Nat → Effect → m Effect
     return Effect.exileUntilCheaper (← (Amount.walk h n) a0) a1 a2
   | n + 1, .castCopy a0 => do
     return Effect.castCopy (← (Ref.walk h n) a0)
+  | n + 1, .copyCards a0 a1 => do
+    return Effect.copyCards (← (Sel.walk h n) a0) (← (Amount.walk h n) a1)
+  | n + 1, .castWithin a0 a1 => do
+    return Effect.castWithin (← (Sel.walk h n) a0) (← (Amount.walk h n) a1)
   | n + 1, .addMana a0 a1 => do
     return Effect.addMana (← (ManaSpec.walk h n) a0) (← (ManaRider.walk h n) a1)
   | n + 1, .doubleMana a0 => do
@@ -873,6 +929,10 @@ def Effect.walk (h : Words m) : Nat → Effect → m Effect
     return Effect.keepOneOfEachType (← (Who.walk h n) a0)
   | n + 1, .extraTurn a0 => do
     return Effect.extraTurn (← (Who.walk h n) a0)
+  | n + 1, .extraTurnWith a0 a1 => do
+    return Effect.extraTurnWith (← (Who.walk h n) a0) (← (Static.walk h n) a1)
+  | n + 1, .wouldDo a0 a1 a2 => do
+    return Effect.wouldDo a0 (← (Ref.walk h n) a1) (← (Effect.walk h n) a2)
   | n + 1, .vote a0 a1 a2 a3 => do
     return Effect.vote a0 (← (Effect.walk h n) a1) a2 (← (Effect.walk h n) a3)
   | n + 1, .clash a0 => do
@@ -906,8 +966,8 @@ def EnterHow.walk (h : Words m) : Nat → EnterHow → m EnterHow
 
 def CopyExtra.walk (h : Words m) : Nat → CopyExtra → m CopyExtra
   | 0, same => pure same
-  | n + 1, ⟨a0, a1, a2, a3⟩ => do
-    return CopyExtra.mk (← (Filter.walk h n) a0) (← (fun z0 => z0.mapM (Mod.walk h n)) a1) (← (fun z0 => z0.mapM (fun (y1_0, y1_1) => do return ((← (CounterKind.walk h n) y1_0), (← (Amount.walk h n) y1_1)))) a2) (← (fun z0 => z0.mapM (Body.walk h n)) a3)
+  | n + 1, ⟨a0, a1, a2, a3, a4⟩ => do
+    return CopyExtra.mk (← (Filter.walk h n) a0) (← (fun z0 => z0.mapM (Mod.walk h n)) a1) (← (fun z0 => z0.mapM (fun (y1_0, y1_1) => do return ((← (CounterKind.walk h n) y1_0), (← (Amount.walk h n) y1_1)))) a2) a3 (← (fun z0 => z0.mapM (Body.walk h n)) a4)
 
 def Mode.walk (h : Words m) : Nat → Mode → m Mode
   | 0, same => pure same
@@ -958,7 +1018,9 @@ def Replacement.walk (h : Words m) : Nat → Replacement → m Replacement
   | n + 1, .entersTapped a0 => do
     return Replacement.entersTapped (← (Filter.walk h n) a0)
   | n + 1, .entersTappedUnless a0 => do
-    return Replacement.entersTappedUnless (← (h.number) a0)
+    return Replacement.entersTappedUnless (← (fun z0 => z0.mapM (Cost.walk h n)) a0)
+  | n + 1, .entersUntapped a0 => do
+    return Replacement.entersUntapped (← (Filter.walk h n) a0)
   | n + 1, .entersWithCounters a0 a1 a2 => do
     return Replacement.entersWithCounters (← (Filter.walk h n) a0) (← (CounterKind.walk h n) a1) (← (Amount.walk h n) a2)
   | n + 1, .mayEnterWithCounters a0 a1 a2 => do
@@ -999,14 +1061,20 @@ def Replacement.walk (h : Words m) : Nat → Replacement → m Replacement
     return Replacement.createTokens (← (Who.walk h n) a0) (← (Change.walk h n) a1)
   | n + 1, .tokensAreCopies a0 => do
     return Replacement.tokensAreCopies (← (Ref.walk h n) a0)
+  | n + 1, .tokensAre a0 a1 => do
+    return Replacement.tokensAre (← (Filter.walk h n) a0) (← (fun f => do h.token f (← Face.walk h n f)) a1)
   | n + 1, .exiledAsItResolves a0 => do
     return Replacement.exiledAsItResolves (← (CounterKind.walk h n) a0)
-  | n + 1, .putCounters a0 a1 a2 => do
-    return Replacement.putCounters (← (Filter.walk h n) a0) (← (fun z0 => z0.mapM (CounterKind.walk h n)) a1) (← (Change.walk h n) a2)
+  | n + 1, .putCounters a0 a1 a2 a3 => do
+    return Replacement.putCounters (← (Filter.walk h n) a0) (← (fun z0 => z0.mapM (CounterKind.walk h n)) a1) (← (Change.walk h n) a2) (← (Who.walk h n) a3)
   | n + 1, .draw a0 a1 => do
     return Replacement.draw (← (Who.walk h n) a0) (← (Change.walk h n) a1)
   | n + 1, .dredge a0 => do
     return Replacement.dredge (← (h.number) a0)
+  | n + 1, .notDestroyed a0 a1 => do
+    return Replacement.notDestroyed (← (Filter.walk h n) a0) (← (Effect.walk h n) a1)
+  | n + 1, .first a0 a1 a2 => do
+    return Replacement.first a0 (← (Filter.walk h n) a1) (← (Effect.walk h n) a2)
   | n + 1, .andThen a0 a1 => do
     return Replacement.andThen (← (Replacement.walk h n) a0) (← (Effect.walk h n) a1)
   | _, same => pure same
@@ -1053,10 +1121,16 @@ def Static.walk (h : Words m) : Nat → Static → m Static
     return Static.setAside a0 (← (fun z0 => z0.mapM (Cost.walk h n)) a1) a2 (← (fun z0 => z0.mapM (fun (y1_0, y1_1) => do return ((← (CounterKind.walk h n) y1_0), (← (h.number) y1_1)))) a3) (← (fun z0 => z0.mapM (Permission.walk h n)) a4)
   | n + 1, .attackCost a0 a1 a2 => do
     return Static.attackCost (← (Filter.walk h n) a0) a1 (← (fun z0 => z0.mapM (Cost.walk h n)) a2)
+  | n + 1, .cantAttackYou a0 => do
+    return Static.cantAttackYou (← (Filter.walk h n) a0)
   | n + 1, .blockCost a0 a1 => do
     return Static.blockCost (← (Filter.walk h n) a0) (← (fun z0 => z0.mapM (Cost.walk h n)) a1)
   | n + 1, .extraTrigger a0 a1 => do
     return Static.extraTrigger (← (fun z0 => z0.mapM (Trigger.walk h n)) a0) (← (Filter.walk h n) a1)
+  | n + 1, .quietArrival a0 => do
+    return Static.quietArrival (← (Filter.walk h n) a0)
+  | n + 1, .morePowerUps a0 => do
+    return Static.morePowerUps (← (Filter.walk h n) a0)
   | n + 1, .cantPrevent a0 => do
     return Static.cantPrevent (← (Filter.walk h n) a0)
   | n + 1, .loyaltyCost a0 a1 => do
@@ -1083,6 +1157,8 @@ def Static.walk (h : Words m) : Nat → Static → m Static
     return Static.companion (← (DeckCond.walk h n) a0)
   | n + 1, .cantEnter a0 a1 => do
     return Static.cantEnter (← (Filter.walk h n) a0) a1
+  | n + 1, .cantPhaseIn a0 => do
+    return Static.cantPhaseIn (← (Filter.walk h n) a0)
   | _, same => pure same
 
 def Activated.walk (h : Words m) : Nat → Activated → m Activated

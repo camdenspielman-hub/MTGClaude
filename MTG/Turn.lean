@@ -35,7 +35,7 @@ def Env.sbaGraveyard (e : Env) : List ObjId :=
     let c := e.chars o
     let ob := e.g.obj o
     (c.isCreature && (c.toughness.getD 0) ≤ 0) ||
-    (c.hasType .planeswalker && ob.counter .loyalty == 0) ||
+    (c.hasType .planeswalker && ob.counter .loyalty == 0 && !c.quality .survivesNoLoyalty) ||
     (c.hasType .battle && ob.counter .defense == 0 &&
       (!c.hasSubtype (.battle .siege) || !e.g.hasUnfinishedTrigger o)) ||
     (worlds.length > 1 && worlds.contains o && ob.timestamp != newest) ||
@@ -63,7 +63,7 @@ def Env.sbaDestroy (e : Env) : List ObjId :=
 def Env.sbaLosers (e : Env) : List PlayerId :=
   e.g.livingPlayers.filter fun p =>
     let q := e.g.player p
-    (q.life ≤ 0 || q.drewFromEmpty || getCount q.counters .poison ≥ 10 ||
+    (q.life ≤ 0 && !e.playerHas p .survivesNoLife || q.drewFromEmpty || getCount q.counters .poison ≥ 10 ||
       (e.g.format.commander && q.commanderDamage.any (·.2 ≥ 21))) && !e.playerHas p .cantLose
 
 /-- Attachments that come off without going to the graveyard (704.5n, 704.5p). -/
@@ -91,7 +91,7 @@ def checkSBA : M Bool := do
   let field := e.visible .battlefield
   let losers := e.sbaLosers
   -- legend rule: each player keeps one of each name
-  let legends := field.filter fun o => (e.chars o).isLegendary
+  let legends := field.filter fun o => (e.chars o).isLegendary && !e.playerHas (e.controller o) .noLegendRule
   let mut extra : List ObjId := []
   for o in legends do
     let grp := legends.filter fun x => !extra.contains x && e.controller x == e.controller o &&
@@ -144,6 +144,8 @@ def checkSBA : M Bool := do
     dead.map (fun o => { obj := o, dest := .graveyard, cause := .destroy }) ++
     sagas.map fun o => { obj := o, dest := .graveyard, cause := .sacrifice }
   let _ ← moveAll moves
+  -- what happens instead of the destruction of something
+  manaAct.follow
   playersLeave losers
   -- battles need a protector
   let mut other := false
@@ -277,6 +279,7 @@ def noteChanges : M Unit := do
     match l.duration with
     | .whileSourceRemains => (g.obj l.ctx.source).live
     | .whileYouControlSource => (g.obj l.ctx.source).live && e.controller l.ctx.source == l.ctx.you
+    | .whileSourceTapped => (g.obj l.ctx.source).live && (g.obj l.ctx.source).tapped
     | _ => true }
   -- creatures stop being paired if either isn't a creature you control any more (702.95e)
   for o in e.g.battlefield do
@@ -328,7 +331,7 @@ def untapStep : M Unit := do
   let p := e.g.active
   let mine := e.g.battlefield.filter fun o => (e.g.obj o).heldBy == p
   let back := mine.filter fun o => (e.g.obj o).phasedOut && !(e.g.obj o).phasedOutIndirectly &&
-    (e.g.obj o).phasedUntil.isNone
+    (e.g.obj o).phasedUntil.isNone && e.canPhaseIn o
   let out := mine.filter fun o => !(e.g.obj o).phasedOut && (e.chars o).hasKeyword .phasing
   modify fun g => (g.phaseIn back).phaseOut out
   let now ← get
@@ -347,7 +350,10 @@ def untapStep : M Unit := do
   modify fun g => { g with objs := g.objs.map fun ob =>
     if ob.designations.contains exerted then
       { ob with designations := ob.designations.filter (· != exerted) } else ob }
-  let _ ← untapObjs os
+  -- some may be left tapped
+  let choosy := os.filter fun o => (e.g.obj o).tapped && (e.chars o).quality .mayStayTapped
+  let left ← choose p .stayTapped (choosy.map fun o => (.object o, o)) 0 choosy.length
+  let _ ← untapObjs (os.filter (!left.contains ·))
 
 /-- The cleanup step (514). -/
 @[cr "514.1" "514.2" "514.3a" "703.4n" "703.4p" "402.2" "120.7" "611.2a"]
@@ -355,8 +361,16 @@ def cleanupStep : M Unit := do
   let e := (← get).env
   let p := e.g.active
   let hand := (e.g.player p).hand
-  if !e.playerHas p .noMaxHandSize && hand.length > 7 && !(e.g.player p).lost then
-    let n := hand.length - 7
+  -- of several effects that set the maximum hand size, the newest one counts (613.7, 613.11)
+  let most := (e.playerQualities p).foldl (init := (0, some 7)) fun (t, most) (q, c) =>
+    let t' := if e.g.lasting.any fun l => l.ctx == c then c.began else (e.g.obj c.source).timestamp
+    match q with
+    | .noMaxHandSize => if t' ≥ t then (t', none) else (t, most)
+    | .maxHandSize n => if t' ≥ t then (t', some n) else (t, most)
+    | _ => (t, most)
+  let most := most.2.getD hand.length
+  if hand.length > most && !(e.g.player p).lost then
+    let n := hand.length - most
     let _ ← discardCards (← chooseObjects p .discard hand n n)
   modify fun g => { g with
     objs := g.objs.map fun ob => if ob.zone == .battlefield && ob.movedTo.isNone then
@@ -462,32 +476,41 @@ def Game.whoIsNext (g : Game) : Nat → Game × PlayerId
         ({ g with extraTurns := [], regularTurn := p }, p)
     if (g.player p).skipTurns > 0 then
       (g.modifyPlayer p fun q => { q with skipTurns := q.skipTurns - 1 }).whoIsNext fuel
-    else (g, p)
+    else ({ g with extraNow := match extra with | _ :: ps => some (ps.length + 1) | [] => none }, p)
 
 /-- Whose turn is next (500.7), and a clean slate for everything that is counted per turn. -/
 @[cr "500.7" "102.1" "302.6" "800.4k" "800.4m" "305.2"]
 def nextTurn (g : Game) : Game :=
   let spells := (g.player g.active).stats.spellsCast
   let last := g.regularTurn
+  let rules := (g.keepTurns fun p => !(g.player p).lost).turnRules
   let (g, p) := g.whoIsNext 100
+  -- what holds during this extra turn
+  let now := rules.filter fun (k, _) => g.extraNow == some k
   -- players who have left and whose turn would have begun in between (800.4m)
   let absent := if g.regularTurn == last then [] else
     ((List.range g.numPlayers).map fun i => (last + 1 + i) % g.numPlayers).takeWhile (· != g.regularTurn)
       |>.filter fun q => (g.player q).lost
   -- someone may control this player during the turn (724.1)
   let control := (g.player p).nextController.bind fun c => if (g.player c).lost then none else some (p, c)
-  let g := g.modifyPlayer p fun q => { q with nextController := none }
+  let g := g.modifyPlayer p fun q => { q with
+    nextController := none
+    designations := if g.extraNow.isSome then q.designations.insert "began an extra turn" else q.designations }
   { g with
     lastTurnSpells := spells, control
     active := p, turn := g.turn + 1, step := .untap, upcoming := turnSteps
     stage := .stepBegins, combat := {}, damageLog := [], creaturesDied := 0, permanentsDied := 0
-    uses := [], deeds := [], arrivals := [], attacks := [], acted := [], modesThisTurn := [], history := [], memory := [], ignoring := []
+    uses := [], deeds := [], arrivals := [], attacks := [], acted := [], modesThisTurn := [], history := [], lastMemory := g.memory, memory := [], ignoring := []
     resolutions := [], typesPlayed := [], endingTurn := false
     players := g.players.map fun q => { q with stats := {} }
     objs := g.objs.map fun ob =>
       if ob.zone == .battlefield && ob.movedTo.isNone && ob.heldBy == p then { ob with sick := false }
       else ob
-    lasting := g.lasting.filter fun l => !(l.duration == .untilYourNextTurn && (p :: absent).contains l.ctx.you) }
+    turnRules := rules.filter fun (k, _) => g.extraNow.any (k < ·)
+    clock := g.clock + now.length
+    lasting := (g.lasting.filter fun l => !(l.duration == .untilYourNextTurn && (p :: absent).contains l.ctx.you)) ++
+      now.mapIdx fun i (_, c, rule) => { id := g.clock + i, kind := .rule rule, ctx := c, timestamp := g.clock + i
+                                         duration := .endOfTurn, turn := g.turn + 1 } }
 
 /-- A step ends: unspent mana disappears, and the next step or turn begins. -/
 @[cr "500.4" "500.5" "106.4" "106.4a" "703.4q" "511.2" "511.3" "500.9" "500.10" "500.11" "614.10b"]
@@ -560,6 +583,11 @@ def Env.asides (e : Env) (p : PlayerId) (o : ObjId) :
 def Env.actions (e : Env) (p : PlayerId) : List Action :=
   let g := e.g
   let playable := (g.player p).hand ++ g.zone .graveyard ++ g.exile ++ g.command ++
+    -- a card outside the game, if something lets its owner play it from there
+    (if (e.g.statics e.v).any (fun (_, _, s) => match s with | .permission q => q.zone == .outside | _ => false) ||
+        g.lasting.any (fun l => match l.kind with
+          | .permission _ q | .permissionFor _ q => q.zone == .outside
+          | _ => false) then (g.player p).outside else []) ++
     (g.players.toList.flatMap fun q => q.library.take 1)
   let plays := playable.flatMap fun o =>
     (e.permissions p o).zipIdx.filterMap fun (q, i) =>

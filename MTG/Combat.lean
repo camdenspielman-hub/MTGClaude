@@ -16,7 +16,8 @@ def Env.canAttack (e : Env) (p : PlayerId) (o : ObjId) : Bool :=
   let c := e.chars o
   let ob := e.g.obj o
   c.isCreature && !c.hasType .battle && c.controller == p && !ob.phasedOut && !ob.tapped &&
-  (!ob.sick || c.hasKeyword .haste) && !c.hasKeyword .defender && !c.quality .cantAttack
+  (!ob.sick || c.hasKeyword .haste) && (!c.hasKeyword .defender || c.quality .attacksDespiteDefender) &&
+  !c.quality .cantAttack && !e.playerHas p .cantAttack
 
 /-- Players who goaded this creature. -/
 def Env.goaders (e : Env) (o : ObjId) : List PlayerId :=
@@ -30,6 +31,27 @@ def Env.mustAttackPlayers (e : Env) (o : ObjId) : List PlayerId :=
 @[cr "506.7"]
 def Env.hasToAttack (e : Env) (o : ObjId) : Bool :=
   (e.chars o).quality .mustAttack || !(e.goaders o).isEmpty || !(e.mustAttackPlayers o).isEmpty
+
+/-- May this creature attack `d`, as far as rules about whom it can attack go? -/
+@[cr "508.1c" "101.2"]
+def Env.mayAttack (e : Env) (o : ObjId) (d : Defender) : Bool :=
+  !(e.g.statics e.v).any fun (_, c, s) => match s with
+    | .cantAttackYou f => d == .player c.you && (e.withCtx c).sat f o
+    | _ => false
+
+/-- How many creatures can attack this each combat, if there is a limit. -/
+def Env.attackLimit (e : Env) : Defender → Option Nat
+  | .player _ => none
+  | .object o => (e.chars o).qualities.foldl (init := none) fun m (q, _) => match q with
+    | .attackedByAtMost n => some (match m with | some k => min k n | none => n)
+    | _ => m
+
+/-- Do the rules about more than one attacker allow this declaration?  A creature that can't attack alone needs
+company, and some planeswalkers can't be attacked by too many. -/
+@[cr "508.1c" "506.5"]
+def Env.attackTogether (e : Env) (as : List (ObjId × Defender)) : Bool :=
+  (as.length != 1 || as.all fun (o, _) => !(e.chars o).quality .cantAttackAlone) &&
+  as.all fun (_, d) => (e.attackLimit d).all ((as.filter (·.2 == d)).length ≤ ·)
 
 /-- Costs that effects demand for attacking or for blocking: who has to pay for which creatures. -/
 @[cr "508.1h" "509.1d"]
@@ -46,17 +68,21 @@ def Env.taxOn (e : Env) (ts : List (Ctx × Filter × Bool × List Cost)) (o : Ob
     if (!onlyYou || d == some (.player c.you)) && (e.withCtx c).sat f o then some (c, cs) else none
 
 /-- Is this a legal declaration?  Each creature attacks one thing, and every requirement that can be
-met is met.  No attacking restriction in the formalization concerns more than one creature, so
-requirements can be checked one creature at a time (508.1d).  Nobody has to pay a cost to attack in
-order to meet a requirement. -/
+met is met.  The few restrictions that concern more than one creature are lifted by leaving some at home, so
+requirements can be checked one creature at a time (508.1d): a creature has to attack only if it could be
+added to the declaration, or go where there is still room.  Nobody has to pay a cost to attack in order to
+meet a requirement. -/
 @[cr "508.1c" "508.1d" "701.15" "701.15a" "701.15b"]
 def Env.attackLegal (e : Env) (p : PlayerId) (as : List (ObjId × Defender)) : Bool :=
   let all := e.defenders p
   let taxes := e.taxes false
   let able := (e.visible .battlefield).filter (e.canAttack p)
-  (as.map (·.1)).Nodup && as.all (fun (o, d) => able.contains o && all.contains d) &&
+  (as.map (·.1)).Nodup && as.all (fun (o, d) => able.contains o && all.contains d && e.mayAttack o d) &&
+  e.attackTogether as &&
   able.all fun o =>
-    let ds := if taxes.isEmpty then all else all.filter fun d => (e.taxOn taxes o (some d)).isEmpty
+    let others := as.filter (·.1 != o)
+    let ds := all.filter fun d => (taxes.isEmpty || (e.taxOn taxes o (some d)).isEmpty) && e.mayAttack o d &&
+      e.attackTogether (others ++ [(o, d)])
     let goaders := e.goaders o
     let who := e.mustAttackPlayers o
     let must := e.hasToAttack o
@@ -70,15 +96,23 @@ def Env.attackLegal (e : Env) (p : PlayerId) (as : List (ObjId × Defender)) : B
 
 /-- A declaration that is always legal: only the creatures that must attack do so. -/
 def Env.forcedAttack (e : Env) (p : PlayerId) : List (ObjId × Defender) :=
-  ((e.visible .battlefield).filter (e.canAttack p)).filterMap fun o =>
+  let able := (e.visible .battlefield).filter (e.canAttack p)
+  -- creatures that can't attack alone come last, when there may be others
+  let (shy, bold) := (able.filter e.hasToAttack).partition fun o => (e.chars o).quality .cantAttackAlone
+  let add (company : Bool) (as : List (ObjId × Defender)) (o : ObjId) : List (ObjId × Defender) :=
     let goaders := e.goaders o
     let who := e.mustAttackPlayers o
-    if e.hasToAttack o then
-      let ds := (e.defenders p).filter fun d => (e.taxOn (e.taxes false) o (some d)).isEmpty
-      let wanted := ds.filter fun | .player q => who.contains q | .object _ => false
-      let good := ds.filter fun | .player q => !goaders.contains q | .object _ => true
-      ((wanted ++ good ++ ds).head?).map (o, ·)
-    else none
+    let ds := (e.defenders p).filter fun d => (e.taxOn (e.taxes false) o (some d)).isEmpty && e.mayAttack o d &&
+      (company || e.attackTogether (as ++ [(o, d)]))
+    let wanted := ds.filter fun | .player q => who.contains q | .object _ => false
+    let good := ds.filter fun | .player q => !goaders.contains q | .object _ => true
+    match (wanted ++ good ++ ds).head? with
+    | some d => as ++ [(o, d)]
+    | none => as
+  let as := (bold ++ shy).foldl (add false) []
+  -- two that can't attack alone can attack together
+  let pair := (shy.take 2).foldl (add true) []
+  if as.isEmpty && e.attackTogether pair then pair else as
 
 /-- Ask until the declaration is legal; an illegal declaration is simply made again (734.1). -/
 @[cr "508.1" "734.1"]
@@ -87,7 +121,7 @@ def askAttack (p : PlayerId) : Nat → M (List (ObjId × Defender))
   | fuel + 1 => do
     let e := (← get).env
     let opts := ((e.visible .battlefield).filter (e.canAttack p)).flatMap fun o =>
-      (e.defenders p).map fun d => (Choice.attack o d, (o, d))
+      ((e.defenders p).filter (e.mayAttack o)).map fun d => (Choice.attack o d, (o, d))
     let as ← choose p .attackers opts 0 opts.length
     if e.attackLegal p as then return as else askAttack p fuel
 
@@ -355,7 +389,9 @@ def Env.defenderTarget (e : Env) (d : Defender) : Option Target :=
 /-- How much combat damage a creature assigns: as much as its power, unless an effect says otherwise. -/
 @[cr "510.1a"]
 def Env.strength (e : Env) (o : ObjId) : Nat :=
-  let other := (e.chars o).qualities.findSome? fun | (.assignsWith s, _) => some s | _ => none
+  let others := (e.chars o).qualities.filterMap fun | (.assignsWith s, _) => some s | _ => none
+  -- "as though its power were positive" matters only as long as nothing says to use another number
+  let other := (others.find? (· != .absPower)).orElse fun _ => others.head?
   ((e.readStat (other.getD .power) o).getD 0).toNat
 
 /-- "Trample over planeswalkers" is trample with `n := 1`. -/

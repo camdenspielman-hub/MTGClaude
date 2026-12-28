@@ -71,6 +71,8 @@ structure CastInfo where
   earlier : Nat := 0
   /-- counters that the permission to cast it gives to the creature it becomes -/
   counters : List (CounterKind × Nat) := []
+  /-- its caster hadn't cast a spell in this game before -/
+  first : Bool := false
   deriving Repr, BEq, Inhabited
 
 /-- What a triggered ability remembers about the event that triggered it. -/
@@ -142,6 +144,8 @@ structure AbilityInst where
   key : AbilityKey
   /-- the object whose effect granted this ability -/
   granter : Option ObjId := none
+  /-- the timestamp of the effect that granted it (613.7a) -/
+  since : Nat := 0
   deriving Inhabited
 
 /-- The characteristics of an object at some moment, with its controller and the statements that
@@ -275,6 +279,8 @@ structure Obj where
   movedTo : Option ObjId := none
   /-- its characteristics as it last existed in its zone -/
   lki : Option Chars := none
+  /-- what was attached to it as it left the battlefield -/
+  hadAttached : List ObjId := []
   deriving Inhabited
 
 /-! ## Effects that outlive the spell or ability that made them -/
@@ -296,6 +302,8 @@ inductive LastingKind where
   | phaseInWhenLeaves (objs : List ObjId)
   /-- the next matching spell its controller casts is changed like this (611.2f) -/
   | nextSpell (f : Filter) (mods : List Mod)
+  /-- … or may be cast without paying its mana cost -/
+  | nextSpellFree (f : Filter)
   /-- something that holds as though a permanent said it -/
   | rule (s : Static)
   /-- these objects are copies of something with these copiable values (707.4) -/
@@ -370,6 +378,8 @@ structure Player where
   nextController : Option PlayerId := none
   /-- the top card of this player's library, if the library is being played with that card revealed -/
   shown : Option ObjId := none
+  /-- this player has cast a spell in this game -/
+  hasCast : Bool := false
   deriving Repr, BEq, Inhabited
 
 /-! ## Combat -/
@@ -624,6 +634,11 @@ structure Game where
   /-- the rest of this turn -/
   upcoming : List Step := []
   extraTurns : List PlayerId := []
+  /-- if this turn is an extra one: how many there were when it began, itself included -/
+  extraNow : Option Nat := none
+  /-- what holds during certain extra turns; each is given by how many extra turns there were once it had
+  been added -/
+  turnRules : List (Nat × Ctx × Static) := []
   /-- whose turn it was last, not counting extra turns -/
   regularTurn : PlayerId := 0
   /-- during this turn, the choices of the first player are made by the second (724) -/
@@ -644,6 +659,8 @@ structure Game where
   deeds : List DeedRecord := []
   /-- everything that has happened this turn -/
   memory : List Memory := []
+  /-- … and everything that happened during the turn before -/
+  lastMemory : List Memory := []
   /-- creatures that have entered the battlefield this turn, and under whose control -/
   arrivals : List (ObjId × PlayerId) := []
   /-- creatures that have been declared as attackers this turn -/
@@ -877,6 +894,14 @@ def removeFromZone (g : Game) (o : ObjId) (owner : PlayerId) (z : ZoneKind) : Ga
   | .hand => g.modifyPlayer owner fun p => { p with hand := p.hand.filter (· != o) }
   | .graveyard => g.modifyPlayer owner fun p => { p with graveyard := p.graveyard.filter (· != o) }
   | .outside => g.modifyPlayer owner fun p => { p with outside := p.outside.filter (· != o) }
+
+/-- Only these players still get their extra turns.  What was to hold during the others goes with them. -/
+def keepTurns (g : Game) (stays : PlayerId → Bool) : Game :=
+  { g with
+    extraTurns := g.extraTurns.filter stays
+    turnRules := g.turnRules.filterMap fun (k, c, r) =>
+      let rest := g.extraTurns.drop (g.extraTurns.length - k)
+      if rest.head?.any stays then some ((rest.filter stays).length, c, r) else none }
 
 /-- The players who can see which card an object is. -/
 def watchers (g : Game) (ob : Obj) : List PlayerId := (List.range g.numPlayers).filter ob.visibleTo

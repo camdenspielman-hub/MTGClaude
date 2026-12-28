@@ -105,7 +105,7 @@ def text (k : Keyword) : List Ability :=
   | .disturb => [casting k.cost "disturb" { zone := .graveyard, back := true }]
   | .harmonize => [casting (k.cost ++ [.tapToReduce creature]) "harmonize"
       { zone := .graveyard, exileAfter := true }]
-  | .beamMeUp => [casting (k.cost ++ [.returnToHand 1 (creature &&& yours &&& .ableTo .beamUp)]) "beamed up"
+  | .beamMeUp => [casting (k.cost ++ [.returnToHand 1 (creature &&& yours &&& .ableTo .beamUp &&& k.quality)]) "beamed up"
       { zone := .graveyard, exileAfter := true }]
   | .mayhem =>
     let thisTurn : Cond := .designated "discarded" &&& .isA .self .arrivedThisTurn

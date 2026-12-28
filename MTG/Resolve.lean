@@ -30,12 +30,12 @@ def playersLeave (ps : List PlayerId) : M Unit := do
         { ob with zone := .outside, lki := some (e.chars o) }
     let g := ps.foldl (init := g) fun g p => g.modifyPlayer p fun q => { q with lost := true }
     -- effects that give a leaving player control of something end (800.4a)
+    let g := g.keepTurns (!ps.contains ·)
     let g := { g with
       lasting := g.lasting.filter fun l => !(ps.contains l.ctx.you && match l.kind with
         | .modify _ ms => ms.any fun | .control _ => true | _ => false
         | _ => false)
       pending := g.pending.filter fun t => !ps.contains t.ctx.you
-      extraTurns := g.extraTurns.filter fun p => !ps.contains p
       monarch := if g.monarch.any ps.contains then
           some (if ps.contains g.active then g.nextPlayer g.active else g.active) else g.monarch }
     -- so does the initiative (727.4)
@@ -498,6 +498,23 @@ def lookFor (e : Env) (p : PlayerId) (f : Filter) (n : Nat) (already : List ObjI
   if !(f matches .any) then reveal os
   return os
 
+/-- The player chooses up to `n` of these cards that all have different names; a card without a name has none in
+common with anything, but it can't be shown to differ either.  Having found the first, they go on until there
+are enough. -/
+@[cr "201.2" "701.23b" "701.23h"]
+def pickDifferent (e : Env) (p : PlayerId) (opts : List ObjId) (n : Nat) : M (List ObjId) := do
+  let mut opts := opts
+  let mut mine : List ObjId := []
+  let different (os : List ObjId) : Nat := (os.foldl (init := ([] : List Chars)) fun seen o =>
+    let ch := e.chars o
+    if ch.names.isEmpty || seen.any ch.sameName then seen else ch :: seen).length
+  if different opts ≥ n then
+    for i in List.range n do
+      let some o := (← choose p .search (opts.map fun o => (.object o, o)) (min i 1) 1).head? | break
+      mine := mine ++ [o]
+      opts := opts.filter fun x => !(e.chars x).names.isEmpty && !(e.chars x).sameName (e.chars o)
+  return mine
+
 /-- An object became another one, and what refers to it follows it there (400.7c, 400.7k). -/
 @[cr "400.7c" "400.7k"]
 def _root_.MTG.Game.rename (g : Game) (old new : ObjId) : Game :=
@@ -705,16 +722,16 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
   -- life, damage and cards
   | .damage src objs players n => do
     let e := (← get).env.withCtx c
-    let n := e.nat n
     let os := (objs.map e.acting).getD []
     let ps := (players.map e.players).getD []
-    match (e.refs src).head? with
-    | none => return { c with num := 0, excess := 0, it := [] }
-    | some s =>
-      let ds := os.map (fun o => { src := s, to := .object o, n : Damage }) ++
+    -- several sources deal damage at the same time, each as much as it says for that one
+    let ds := (e.refs src).flatMap fun s =>
+      let n := (if c.current.isSome then e else e.withCtx { c with current := some s }).nat n
+      os.map (fun o => { src := s, to := .object o, n : Damage }) ++
         ps.map fun p => { src := s, to := .player p, n : Damage }
-      let (total, excess) ← dealDamage ds
-      return { c with num := total, excess, it := os }
+    if ds.isEmpty then return { c with num := 0, excess := 0, it := [] }
+    let (total, excess) ← dealDamage ds
+    return { c with num := total, excess, it := os }
   | .damageParts src parts => do
     let e := (← get).env.withCtx c
     match (e.refs src).head? with
@@ -854,11 +871,18 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
       let _ ← moveAll (hand.map (fun o => { obj := o, dest := .hand }) ++
         yard.map fun o => { obj := o, dest := .graveyard })
       return { c with num := top.length }
-  | .search w f n dest tapped => do
+  | .search w f n dest tapped differentNames => do
     let e := (← get).env.withCtx c
     -- everybody chooses, then all the cards move (701.23i)
     let mut picked : List ObjId := []
-    for p in e.players w do picked := picked ++ (← lookFor e p f (e.nat n) [])
+    for p in e.players w do
+      if differentNames then
+        let lib := (e.g.player p).library
+        lookAt [p] lib
+        let mine ← pickDifferent e p (lib.filter (e.sat f)) (e.nat n)
+        reveal mine
+        picked := picked ++ mine
+      else picked := picked ++ (← lookFor e p f (e.nat n) [])
     let r ← moveAll (picked.map fun o =>
       { obj := o, dest, tapped, exiledVia := c.granter, exiledBy := if dest == .exile then some c.source else none })
     for p in e.players w do shuffleLibrary p
@@ -889,24 +913,19 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     let mut found : List ObjId := []
     for p in e.players w do found := found ++ (← lookFor e p f (e.nat n) [])
     return { c with it := found, num := found.length }
-  | .findAnywhere w f n => do
+  | .findAnywhere w f n zones => do
     let e := (← get).env.withCtx c
     let mut found : List ObjId := []
     for p in e.players w do
-      let lib := (e.g.player p).library
-      lookAt [p] lib
-      let mut opts := (lib ++ (e.g.player p).outside).filter (e.sat f)
-      let mut mine : List ObjId := []
-      let different (os : List ObjId) : Nat := (os.foldl (init := ([] : List Chars)) fun seen o =>
-        let ch := e.chars o
-        if ch.names.isEmpty || seen.any ch.sameName then seen else ch :: seen).length
-      if different opts ≥ n then
-        for i in List.range n do
-          -- having found the first, the player goes on until there are enough
-          let some o := (← choose p .search (opts.map fun o => (.object o, o)) (min i 1) 1).head? | break
-          mine := mine ++ [o]
-          opts := opts.filter fun x => !(e.chars x).names.isEmpty && !(e.chars x).sameName (e.chars o)
-      found := found ++ mine
+      let q := e.g.player p
+      if zones.contains .library then lookAt [p] q.library
+      let opts := zones.flatMap fun
+        | .library => q.library
+        | .outside => q.outside
+        | .graveyard => q.graveyard
+        | .hand => q.hand
+        | _ => []
+      found := found ++ (← pickDifferent e p (opts.filter (e.sat f)) n)
     return { c with it := found, num := found.length }
   | .turnOver w done exile => do
     let mut all : List ObjId := []
@@ -945,7 +964,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     let e := (← get).env.withCtx c
     let mut moves : List (PlayerId × List ObjId) := []
     for p in e.players w do
-      let mine := (e.visible .battlefield).filter fun o => e.controller o == p && e.sat f o
+      let mine := (e.visible .battlefield).filter fun o => e.canSacrifice p o && e.sat f o
       let k := min (e.nat n) mine.length
       moves := moves ++ [(p, ← chooseObjects p .sacrifice mine k k)]
     let all := moves.flatMap (·.2)
@@ -953,7 +972,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
     return { c with it := all, num := all.length }
   | .sacrificeThose s => do
     let e := (← get).env.withCtx c
-    let os := (e.acting s).filter fun o => (e.g.obj o).zone == .battlefield
+    let os := (e.acting s).filter fun o => e.canSacrifice (e.controller o) o
     let _ ← moveAll (os.map fun o => { obj := o, dest := .graveyard, cause := .sacrifice })
     return { c with it := os, num := os.length }
   | .exile s => do
@@ -1089,13 +1108,11 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
         | .object o => (e.chars o).hasType .planeswalker && e.controller o == p
         | _ => false
       | none => []
-    match (e.refs r).head? with
-    | none => return { c with it := [], num := 0 }
-    | some o =>
-      let (t, back, backUp) := e.g.tokenFaces o (exceptions.map (Mod.freeze e))
-      let mut all : List ObjId := []
-      for p in e.players w do all := all ++ (← createTokens p (e.nat n) t tapped places back (backUp := backUp))
-      return { c with it := all, num := all.length }
+    -- copies of several things are created at the same time
+    let kinds := (e.refs r).map fun o => e.g.tokenFaces o (exceptions.map (Mod.freeze e))
+    let mut all : List ObjId := []
+    for p in e.players w do all := all ++ (← createKinds p (e.nat n) kinds tapped places)
+    return { c with it := all, num := all.length }
   | .copySpell r n => do
     let e := (← get).env.withCtx c
     match (e.refs r).head? with
@@ -1164,6 +1181,38 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
           total := total + m
       return { c with it := if total == 0 then [] else [b], num := total }
     | _, _ => return { c with it := [], num := 0 }
+  | .removeAmong s lo hi => do
+    let e := (← get).env.withCtx c
+    let os := e.acting s
+    let have_ := ((os.flatMap fun o => (e.g.obj o).counters).map (·.2)).sum
+    let mut lost : List ObjId := []
+    let mut total := 0
+    for i in List.range (min (e.nat hi) have_) do
+      let g ← get
+      let opts := os.flatMap fun o => ((g.obj o).counters.filter (·.2 > 0)).map fun (k, _) => (o, k)
+      let [o] ← choose c.you (.costObjects c.source "remove a counter") ((opts.map (·.1)).eraseDups.map fun o => (.object o, o))
+          (if i < e.nat lo then 1 else 0) 1 | break
+      let some k ← chooseOne c.you (.costObjects c.source "which counter")
+          ((opts.filter (·.1 == o)).map fun x => (.counter x.2, x.2)) | break
+      total := total + (← removeCounters o k 1)
+      lost := (lost ++ [o]).eraseDups
+    return { c with it := lost, num := total }
+  | .addEachCounter s w => do
+    let e := (← get).env.withCtx c
+    let os := e.acting s
+    for o in os do for (k, n) in (e.g.obj o).counters do if n > 0 then putCounters c.you [o] k 1
+    for p in (w.map e.players).getD [] do
+      for (k, n) in (e.g.player p).counters do if n > 0 then putPlayerCounters p k 1
+    return { c with it := os, num := os.length }
+  | .anotherCounter s => do
+    let e := (← get).env.withCtx c
+    let mut more : List ObjId := []
+    for o in e.acting s do
+      if let some k ← chooseOne c.you (.costObjects c.source "which counter")
+          (((e.g.obj o).counters.filter (·.2 > 0)).map fun (k, _) => (.counter k, k)) then
+        putCounters c.you [o] k 1
+        more := more ++ [o]
+    return { c with it := more, num := more.length }
   | .distributeCounters slot k => do
     for (t, n) in (c.targets.getD slot []).zip (c.division.getD slot []) do
       if let .object o := t then putCounters c.you [o] k n
@@ -1265,7 +1314,7 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
   | .phaseIn f => do
     let e := (← get).env.withCtx c
     let os := e.g.battlefield.filter fun o =>
-      (e.g.obj o).phasedOut && !(e.g.obj o).phasedOutIndirectly && e.sat f o
+      (e.g.obj o).phasedOut && !(e.g.obj o).phasedOutIndirectly && e.sat f o && e.canPhaseIn o
     modify (·.phaseIn os)
     return { c with it := os, num := os.length }
   | .turnFaceDown s => do
@@ -1401,6 +1450,52 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
           | .error _ => pure ()
       | _ => break
     return { c with it := done, num := done.length }
+  | .castWithin s total => do
+    let mut left := (((← get).env.withCtx c).acting s)
+    let mut room := ((← get).env.withCtx c).amount total
+    let mut done : List ObjId := []
+    for _ in left do
+      let g ← get
+      let e := g.env.withCtx c
+      let price (o : ObjId) (q : Permission) : Int := (((g.obj o).faceFor q).manaCost.getD []).manaValue
+      let ways (o : ObjId) := (e.waysToCast c.you o { zone := (g.obj o).zone, cost := .free }).filter (price o · ≤ room)
+      let opts := left.filter fun o => (g.obj o).live && !(ways o).isEmpty
+      let [o] ← choose c.you (.may c.source) (opts.map fun o => (.object o, o)) 0 1 | break
+      left := left.filter (· != o)
+      if let some q ← chooseWay c.you o (ways o) then
+        if let .ok s ← attempt (castSpell act c.you o q) then
+          done := done ++ [s]
+          room := room - price o q
+    return { c with it := done, num := done.length }
+  | .copyCards s n => do
+    let e := (← get).env.withCtx c
+    let mut copies : List ObjId := []
+    for o in e.acting s do
+      for _ in List.range (e.nat n) do
+        let ob := e.g.obj o
+        let card : Card := if let some f := ob.copyOf then { front := f } else ob.card
+        let (g, copy) := (← get).newObj fun id =>
+          { id, kind := .copy, owner := c.you, controller := c.you, zone := .exile, card, timestamp := (id : Nat) }
+        set g
+        copies := copies ++ [copy]
+    return { c with it := copies, num := copies.length }
+  | .nextSpellFree f d => do
+    addLasting (.nextSpellFree f) c d
+    return c
+  | .wouldDo d r e => do
+    let env := (← get).env.withCtx c
+    let some o := (env.refs r).head? | execWith act c e
+    -- what replacement effects put in front of it happens first
+    let before := env.waiting.filterMap fun w => match w.r with
+      | .first d' f x => if d == d' && w.covers env f o then some (w, x) else none
+      | _ => none
+    for (w, x) in ← order c.you .orderReplacements (before.map fun w => (.object w.1.c.source, w)) do
+      modify fun g => { g with followUps := g.followUps ++
+        [({ w.c with event := { object := some o, player := some c.you }, began := g.clock }, x)] }
+    if !before.isEmpty then act.follow
+    let c ← execWith act c e
+    notice (← get).env [.did d c.you (some o) none 0 []]
+    return c
   | .mustCast r how => do
     let e := (← get).env.withCtx c
     let some o := (e.acting (.ref r)).head? | return { c with it := [], num := 0 }
@@ -1532,13 +1627,19 @@ def execWith (act : ManaActivator) (c : Ctx) : Effect → M Ctx
       for t in [CardType.artifact, .battle, .creature, .enchantment, .land, .planeswalker] do
         kept := kept ++ (← chooseObjects p (.choose c.source)
           (mine.filter fun o => (e.chars o).hasType t) 1 1)
-      doomed := doomed ++ mine.filter (!kept.contains ·)
+      doomed := doomed ++ mine.filter fun o => !kept.contains o && e.canSacrifice p o
     let _ ← moveAll (doomed.map fun o => { obj := o, dest := .graveyard, cause := .sacrifice })
     return { c with it := doomed, num := doomed.length }
   -- the game itself
   | .extraTurn w => do
     for p in ((← get).env.withCtx c).players w do
       modify fun g => { g with extraTurns := p :: g.extraTurns }
+    return c
+  | .extraTurnWith w rule => do
+    for p in ((← get).env.withCtx c).players w do
+      modify fun g => { g with
+        extraTurns := p :: g.extraTurns
+        turnRules := g.turnRules ++ [(g.extraTurns.length + 1, c.settle g, rule)] }
     return c
   | .extraCombat withMain => do
     modify fun g =>
@@ -1859,11 +1960,14 @@ def activateMana : Nat → ManaActivator
     let some (i, a) := (e.activatable who true).find? (·.1.key == key)
       | illegal "can't activate that"
     let c := { ctxFor e.g who key.obj i.granter with cast := {} }
-    let hasX := a.cost.any fun | .mana m => m.hasX | _ => false
-    let x ← if hasX then number who (.valueOfX key.obj) 0 99 else pure 0
+    let hasX := a.cost.any fun | .mana m => m.hasX | .removeXCounters _ => true | _ => false
+    let most := a.cost.foldl (init := 99) fun n c => match c with
+      | .removeXCounters k => min n ((e.g.obj key.obj).counter k)
+      | _ => n
+    let x ← if hasX then number who (.valueOfX key.obj) 0 most else pure 0
     let c := { c with cast := { x } }
     let (more, less, lessBy) := e.abilityCostChanges who i a
-    let paid ← payAll (activateMana depth) who c a.cost (.activate key.obj) more less (lessBy := lessBy)
+    let paid ← payAll (activateMana depth) who c a.cost (.activate key.obj (e.keywordOf key)) more less (lessBy := lessBy)
     let c := { c with cast.paid := paid.objs, cast.manaSpent := paid.mana.map (·.type)
                       tappedForMana := a.cost.contains .tap
                       began := (← get).clock }
@@ -1906,6 +2010,11 @@ def recheckTargets (e : Env) (src about : ObjId) (m : Mode) (mc : ModeChoice) (c
     -- something that has left still counts for the others, as it last was
     let kept := (ts.zipIdx).filter fun (t, i) => ec.canTarget src about spec t &&
       (!spec.grouped || (ts.zipIdx).all fun (u, j) => i == j || ec.compatible spec [u] t)
+    -- targets whose total has become too large are all illegal
+    let kept : List (Target × Nat) := match spec.totalAtMost, kept.getLast? with
+      | some _, some (t, _) => if ec.compatible { spec with sharingType := false, sharingCardType := false }
+          ((kept.map (·.1)).dropLast) t then kept else []
+      | _, _ => kept
     (acc.1 ++ [kept.map (·.1)], acc.2 ++ [if ds.isEmpty then [] else kept.map fun (_, i) => ds.getD i 0])
   let (targets, division) := mc.targets.zipIdx.foldl step ([], [])
   { mc with targets, division }

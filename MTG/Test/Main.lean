@@ -21,6 +21,7 @@ import MTG.Test.HOB
 import MTG.Test.FRA
 import MTG.Test.TRK
 import MTG.Test.Sight
+import MTG.Test.NewWords
 
 /-!
 # The test driver
@@ -40,7 +41,7 @@ def setTests : List (String × List Test) := [("TMT", allTMT), ("SOS", allSOS), 
 
 def allTests : List Test :=
   ruleTests ++ keywordTests ++ mechanicTests ++ moreKeywordTests ++ cardTests ++ moreCardTests ++
-    missingRuleTests ++ deedTests ++ moreCombatTests ++ choiceTests ++ detailTests ++ copyTests ++ wholeTests ++ remainingTests ++ past ++ orderTests ++ sightTests ++ lorwynTests ++ lorwynBlue ++ lorwynBlack ++ lorwynRed ++ lorwynGreen ++ lorwynGold ++ lorwynRulings ++
+    missingRuleTests ++ deedTests ++ moreCombatTests ++ choiceTests ++ detailTests ++ copyTests ++ wholeTests ++ remainingTests ++ past ++ orderTests ++ sightTests ++ lorwynTests ++ lorwynBlue ++ lorwynBlack ++ lorwynRed ++ lorwynGreen ++ lorwynGold ++ lorwynRulings ++ newWordTests ++
     setTests.flatMap (·.2)
 
 /-- Run the scenarios with these names, or all of them; of those, every `parts`-th one. -/

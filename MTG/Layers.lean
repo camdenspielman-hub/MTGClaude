@@ -43,7 +43,8 @@ def Mod.layer (cda : Bool) : Mod → Layer
   | .addTypes _ | .setTypes _ | .removeTypes _ | .addSupertypes _ | .removeSupertypes _ | .addSubtypes _
   | .setSubtypes _ | .allCreatureTypes | .addChosenType | .loseCreatureTypes | .setLandType _ => .types
   | .setColors _ | .addColors _ | .isChosenColor => .colors
-  | .addAbility _ | .activatedAbilitiesOf _ | .loseAllAbilities | .loseKeyword _ | .flashbackForManaCost => .abilities
+  | .addAbility _ | .activatedAbilitiesOf _ | .loseAllAbilities | .loseKeyword _ | .flashbackForManaCost
+  | .beamUpForManaCost => .abilities
   | .setPT _ _ => if cda then .ptDefine else .ptSet
   | .modPT _ _ => .ptModify
   | .switchPT => .ptSwitch
@@ -196,6 +197,12 @@ def Mod.apply (e : Env) (src : ObjId) (tag : Nat) (o : ObjId) (c : Chars) : Mod 
       let kw : Keyword := { kind := .flashback, cost := [.mana m] }
       { c with abilities := c.abilities ++ [{ ability := .keyword kw, key, granter := some src }] }
     | none => c
+  | .beamUpForManaCost => match c.manaCost with
+    | some m =>
+      let key : AbilityKey := { obj := o, granter := src + 1, index := tag }
+      let kw : Keyword := { kind := .beamMeUp, cost := [.mana m], quality := ~~~(.is .granter) }
+      { c with abilities := c.abilities ++ [{ ability := .keyword kw, key, granter := some src }] }
+    | none => c
   | .setPT p t =>
     let p' := (p.map e.amount).orElse fun _ => c.power
     let t' := (t.map e.amount).orElse fun _ => c.toughness
@@ -273,10 +280,11 @@ private def isStat : Stat → Bool
 mutual
 /-- Does this text ask for a power or toughness? -/
 def Amount.readsPT : Amount → Bool
-  | .count s | .differentManaValues s | .differentNames s | .colorsOf s | .cardTypesOf s => s.readsPT
+  | .count s | .differentNames s | .colorsOf s | .cardTypesOf s | .creatureTypes s | .symbols _ s => s.readsPT
+  | .different st s => isStat st || s.readsPT
   | .greatest s _ | .least s _ | .total s _ | .stat s _ => isStat s
   | .add a b | .sub a b | .mul a b | .difference a b => a.readsPT || b.readsPT
-  | .half _ a => a.readsPT
+  | .half _ a | .per _ a => a.readsPT
   | .ite c a b => c.readsPT || a.readsPT || b.readsPT
   | _ => false
 def Cond.readsPT : Cond → Bool
@@ -284,11 +292,14 @@ def Cond.readsPT : Cond → Bool
   | .and a b | .or a b => a.readsPT || b.readsPT
   | .cmp a _ b => a.readsPT || b.readsPT
   | .isA _ f => f.readsPT
+  | .shareCardType s => s.readsPT
   | _ => false
 def Filter.readsPT : Filter → Bool
   | .and a b | .or a b => a.readsPT || b.readsPT
   | .not a => a.readsPT
   | .stat s _ _ => isStat s
+  | .among s => s.readsPT
+  | .fromSource f | .hasAttached f => f.readsPT
   | _ => false
 def Sel.readsPT : Sel → Bool
   | .ref _ | .topOfGraveyard _ | .past _ => false
@@ -331,7 +342,8 @@ def startView (g : Game) : View :=
 @[cr "113.6" "113.6a" "113.6b" "604.1" "604.2" "604.3" "611.3a" "611.3b"]
 def statics (g : Game) (v : View) : List (AbilityInst × Ctx × Static) :=
   let lasting := g.lasting.filterMap fun l => match l.kind with
-    | .rule s => some ({ ability := .static s, key := { obj := l.ctx.source, index := 200000 + l.id } }, l.ctx, s)
+    | .rule s => some ({ ability := .static s, key := { obj := l.ctx.source, index := 200000 + l.id },
+                         since := l.timestamp }, l.ctx, s)
     | _ => none
   lasting ++ g.viewScope.flatMap fun o =>
     let ob := g.obj o
@@ -352,7 +364,9 @@ def staticEffects (g : Game) (v : View) : List LiveEffect :=
     let o := a.key.obj
     let mk (objs : List ObjId) (mods : List Mod) (cda := false) : Option LiveEffect :=
       if objs.isEmpty then none else some
-        { id := (o + 1, a.key.granter, a.key.index), src := o, timestamp := (g.obj o).timestamp
+        { id := (o + 1, a.key.granter, a.key.index), src := o
+          -- an ability that was granted later than the object arrived counts from then (613.7a)
+          timestamp := max (g.obj o).timestamp a.since
           cda, objs, mods, c }
     match s with
     | .modify f ms => mk ((e.visible .battlefield).filter (e.sat f)) ms
@@ -404,7 +418,10 @@ def LiveEffect.applyIn (l : LiveEffect) (g : Game) (ly : Layer) (v : View) : Vie
       let env : Env := { g, v, c := { l.c with current := some o } }
       let base := if l.id.1 == 0 then 100000 + l.id.2.2 * 16 else l.id.2.2 * 16
       let c' := l.mods.zipIdx.foldl (init := c) fun c (m, i) =>
-        if m.layer l.cda == ly then m.apply env l.src (base + i) o c else c
+        if m.layer l.cda != ly then c else
+        let c := m.apply env l.src (base + i) o c
+        if m matches .addAbility _ then { c with abilities := c.abilities.map fun a =>
+          if a.granter.isSome && a.since == 0 then { a with since := l.timestamp } else a } else c
       { map := v'.map.insert o c' }
 
 /-- Whether applying `b` first would change whether `a` exists or what it applies to (613.8a). -/
@@ -539,6 +556,13 @@ def ofObj (e : Env) (o : ObjId) (granter : Option ObjId := none) : Env :=
   { e with c := ctxFor e.g (e.controller o) o granter }
 
 def abilities (e : Env) (o : ObjId) : List AbilityInst := (e.chars o).allAbilities o
+
+/-- Can this phased-out permanent phase in? -/
+@[cr "702.26c" "101.2"]
+def canPhaseIn (e : Env) (o : ObjId) : Bool :=
+  !(e.g.statics e.v).any fun (_, c, s) => match s with
+    | .cantPhaseIn f => (e.withCtx c).sat f o
+    | _ => false
 
 /-- Statements about players that are true now. -/
 @[cr "613.10" "613.11" "113.1b" "116.2d"]

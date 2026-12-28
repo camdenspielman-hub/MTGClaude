@@ -93,6 +93,8 @@ inductive Stat where
   | powerAndToughness
   /-- by how much toughness is greater than power -/
   | toughnessMinusPower
+  /-- the power without its minus sign -/
+  | absPower
   deriving DecidableEq, Repr, Inhabited
 
 /-- What the game remembers about each player's current turn, for effects that look back (608.2i). -/
@@ -138,6 +140,11 @@ inductive Deed where
   /-- a permanent phases out, comes off what it was attached to, or changes controllers; a spell or ability
   is countered: triggers on these look back in time (603.10b–e) -/
   | phaseOut | unattach | loseControl | counter
+  /-- a loyalty ability is activated; the number is how many loyalty counters were removed to pay for it -/
+  | useLoyalty
+  /-- a creature is tapped to pay for teamwork -/
+  | teamwork
+  | powerUp | connive
   deriving DecidableEq, Repr, Inhabited
 
 /-- Deeds that take away what the ability would otherwise look at. -/
@@ -183,6 +190,8 @@ inductive Ref where
   | devoured
   /-- everything else that took part in the event, such as the creatures that crewed a Vehicle -/
   | eventOthers
+  /-- the objects that the spell or ability in the event targets, or last targeted -/
+  | eventTargets
   deriving DecidableEq, Repr, Inhabited
 
 /-- Noun phrases that pick out players. -/
@@ -244,8 +253,8 @@ inductive Amount where
   | countPlayers (w : Who)
   /-- for how many of these players this holds, each of them being `Who.current` in turn -/
   | playersWith (w : Who) (c : Cond)
-  /-- number of different mana values among the selection -/
-  | differentManaValues (s : Sel)
+  /-- how many different values of this kind there are among the selection -/
+  | different (stat : Stat) (s : Sel)
   | differentNames (s : Sel)
   | greatest (stat : Stat) (s : Sel)
   | least (stat : Stat) (s : Sel)
@@ -259,6 +268,10 @@ inductive Amount where
   | colorsOf (s : Sel)
   /-- the number of card types among these objects -/
   | cardTypesOf (s : Sel)
+  /-- the number of creature types among these objects -/
+  | creatureTypes (s : Sel)
+  /-- how many mana symbols of this color are in the mana costs of these objects -/
+  | symbols (c : Color) (s : Sel)
   | manaSpent
   /-- how much mana of this type was spent -/
   | manaSpentOf (t : ManaType)
@@ -289,6 +302,8 @@ inductive Amount where
   /-- how often this has happened this turn; each time counts with the characteristics that the objects had
   then -/
   | happened (t : Trigger)
+  /-- … and how often it happened during the turn before this one -/
+  | happenedLastTurn (t : Trigger)
   /-- creatures that entered under these players' control this turn, perhaps without counting this one -/
   | creaturesEntered (w : Who) (another : Bool)
   /-- creatures of this type that these players attacked with this turn, as they were when declared -/
@@ -307,6 +322,8 @@ inductive Amount where
   /-- "the difference between": the greater minus the lesser -/
   | difference (a b : Amount)
   | half (roundUp : Bool) (a : Amount)
+  /-- one for every `n`, rounded down -/
+  | per (n : Nat) (a : Amount)
   | ite (c : Cond) (a b : Amount)
 
 /-- Conditions: "if", "as long as", "unless". -/
@@ -359,6 +376,10 @@ inductive Cond where
   | prowling
   /-- … or was an Assassin or a commander (702.173a) -/
   | freerunning
+  /-- it was cast, and its caster hadn't cast a spell earlier in the game -/
+  | firstSpellOfGame
+  /-- some card type is common to all of these; so it is if there are none -/
+  | shareCardType (s : Sel)
 
 /-- Descriptions of objects: "nontoken creature you control with power 4 or greater". -/
 inductive Filter where
@@ -468,6 +489,20 @@ inductive Filter where
   | sameSector (r : Ref)
   /-- a double-faced permanent with its back face up (701.27h) -/
   | transformed
+  /-- it's one of these, even if they have changed zones since -/
+  | among (s : Sel)
+  /-- it has dealt damage this turn -/
+  | dealtDamageThisTurn
+  /-- a spell or ability that targets one of these players -/
+  | targetingPlayer (w : Who)
+  /-- an ability whose source matches `f` (113.7) -/
+  | fromSource (f : Filter)
+  /-- it was cast as a prepare spell, or is a copy of a spell that was (723.3d) -/
+  | prepareSpell
+  /-- attacking one of these players or a planeswalker they control -/
+  | attackingSide (w : Who)
+  /-- something matching `f` is attached to it -/
+  | hasAttached (f : Filter)
 
 /-- Sets of objects. -/
 inductive Sel where
@@ -518,6 +553,8 @@ inductive Trigger where
   | casts (w : Who) (f : Filter)
   /-- becomes the target of a spell or ability controlled by one of `w` -/
   | becomesTarget (f : Filter) (w : Who)
+  /-- one of these players becomes the target of a spell or ability controlled by one of `by_` -/
+  | playerBecomesTarget (w by_ : Who)
   | gainsLife (w : Who)
   | losesLife (w : Who)
   | draws (w : Who)
@@ -601,6 +638,16 @@ instance : Coe Subtype Filter := ⟨.subtype⟩
 
 /-! ## Costs -/
 
+inductive LibraryPos where
+  | top | bottom
+  | bottomRandom
+  | shuffled
+  /-- the owner chooses top or bottom -/
+  | ownersChoice
+  /-- `n`th from the top; on the bottom if the library is too small (401.7) -/
+  | nth (n : Nat)
+  deriving DecidableEq, Repr, Inhabited
+
 /-- A cost is an action or payment (118.1). -/
 @[cr "118.1" "118.8" "602.1a" "606.4" "107.5" "107.6"]
 inductive Cost where
@@ -664,6 +711,15 @@ inductive Cost where
   /-- `a` or `b`, chosen as the cost is announced -/
   | either (a b : Cost)
   | both (a b : Cost)
+  /-- exile any number of cards from one of your zones, if `what`, added up for each of them as
+  `Ref.current`, is at least `n` -/
+  | exileTotal (z : ZoneKind) (f : Filter) (what : Amount) (n : Nat)
+  /-- remove X counters of this kind from it, where X is chosen as the ability is activated -/
+  | removeXCounters (k : CounterKind)
+  /-- the player who pays gets `n` counters of this kind -/
+  | getCounters (k : CounterKind) (n : Nat)
+  /-- put this card into its owner's library -/
+  | selfToLibrary (pos : LibraryPos)
   deriving Repr, BEq, Inhabited
 
 /-- A keyword ability together with its parameters.  Unused parameters keep their defaults. -/
@@ -711,6 +767,10 @@ structure TargetSpec where
   divide : Option Amount := none
   /-- "other targets": different from everything chosen for earlier instances of "target" -/
   distinct : Bool := false
+  /-- "with total mana value 6 or less": what is added up, and the most it can come to -/
+  totalAtMost : Option (Stat × Amount) := none
+  /-- other zones where object targets can be as well -/
+  alsoIn : List ZoneKind := []
   /-- "target creature of an opponent's choice": who chooses it, if not the controller (601.7, 602.3) -/
   chooser : Option Who := none
   deriving Repr, BEq, Inhabited
@@ -747,6 +807,21 @@ inductive Quality where
   /-- "assigns combat damage equal to its toughness rather than its power" (510.1a) -/
   | assignsWith (s : Stat)
   | cantBeBlockedByMoreThan (n : Nat)
+  /-- can attack as though it didn't have defender -/
+  | attacksDespiteDefender
+  | cantAttackAlone
+  /-- no more than `n` creatures can attack it each combat -/
+  | attackedByAtMost (n : Nat)
+  /-- isn't put into a graveyard for having loyalty 0 -/
+  | survivesNoLoyalty
+  /-- its abilities with {T} or {Q} can be activated as though it had haste -/
+  | readyToActivate
+  /-- its controller may choose not to untap it during their untap step -/
+  | mayStayTapped
+  /-- its triggered abilities trigger an additional time -/
+  | triggersAgain
+  /-- can't be the target of spells and abilities matching `f` -/
+  | cantBeTargetedBy (f : Filter)
   deriving Repr, BEq, Inhabited
 
 /-- Statements about players (113.1b, 613.10, 613.11). -/
@@ -784,6 +859,16 @@ inductive PlayerQuality where
   | controlledWhileSearching
   /-- gains life rather than losing it because of rad counters (729.1a) -/
   | radiationHeals
+  /-- may activate loyalty abilities of matching permanents whenever they could cast an instant -/
+  | loyaltyAnyTime (f : Filter)
+  /-- the "legend rule" doesn't apply to permanents they control -/
+  | noLegendRule
+  | maxHandSize (n : Nat)
+  /-- creatures they control can't attack -/
+  | cantAttack
+  /-- doesn't lose the game for having 0 or less life -/
+  | survivesNoLife
+  | cantSacrifice (f : Filter)
   deriving Repr, BEq, Inhabited
 
 @[cr "601.2f" "118.7"]
@@ -882,6 +967,10 @@ inductive Duration where
   | whileSourceRemains
   /-- "for as long as you control this creature" -/
   | whileYouControlSource
+  /-- until the source, a card in exile, is cast from there -/
+  | untilCast
+  /-- "for as long as this remains tapped" -/
+  | whileSourceTapped
   | forever
   deriving DecidableEq, Repr, Inhabited
 
@@ -905,7 +994,11 @@ inductive DamageChange where
   | redirect (obj : Option Ref) (player : Option Who)
   /-- the next `n` damage is dealt to an object or a player instead -/
   | redirectNext (n : Nat) (obj : Option Ref) (player : Option Who)
-  deriving DecidableEq, Repr, Inhabited
+  /-- that much more, worked out as the damage would be dealt -/
+  | more (n : Amount)
+  /-- the damage already marked on it is removed as this damage is dealt -/
+  | healFirst
+  deriving BEq, Repr, Inhabited
 
 @[cr "614.12a" "614.1c"]
 inductive AsEnters where
@@ -924,6 +1017,8 @@ inductive AsEnters where
   | word (ws : List String)
   /-- one of these creature types -/
   | creatureTypeAmong (ts : List CreatureType)
+  /-- a number from `lo` to `hi`, noted on the object -/
+  | number (lo hi : Nat)
   deriving BEq, Repr, Inhabited
 
 /-- What mana an effect adds. -/
@@ -955,6 +1050,10 @@ structure ManaRider where
   onlyCast : Option Filter := none
   /-- … or to activate abilities of sources matching this -/
   orActivate : Option Filter := none
+  /-- … or to activate the abilities that this keyword stands for -/
+  orKeyword : Option KeywordKind := none
+  /-- may be spent on anything but casting spells that match this -/
+  notCast : Option Filter := none
   /-- a spell matching the filter that this mana is spent on gains haste until end of turn -/
   givesHaste : Option Filter := none
   /-- a spell matching the filter that this mana is spent on is copied -/
@@ -964,16 +1063,6 @@ structure ManaRider where
   /-- stays in the pool until end of combat -/
   untilEndOfCombat : Bool := false
   deriving Repr, BEq, Inhabited
-
-inductive LibraryPos where
-  | top | bottom
-  | bottomRandom
-  | shuffled
-  /-- the owner chooses top or bottom -/
-  | ownersChoice
-  /-- `n`th from the top; on the bottom if the library is too small (401.7) -/
-  | nth (n : Nat)
-  deriving DecidableEq, Repr, Inhabited
 
 /-- When a card may be exiled from hand with a special action. -/
 @[cr "116.2f" "116.2h" "116.2k"]
@@ -1090,6 +1179,7 @@ inductive Effect where
   /-- top five in two piles; an opponent chooses one for your hand, the other to the graveyard -/
   | piles (n : Nat)
   | search (w : Who) (f : Filter) (n : Amount) (dest : ZoneKind) (tapped : Bool := false)
+      (differentNames : Bool := false)
   /-- search a library once for several things, then shuffle: which cards, how many, where they go, and
   whether they are tapped (701.23h) -/
   | searchMany (w : Who) (parts : List (Filter × Amount × ZoneKind × Bool))
@@ -1099,7 +1189,7 @@ inductive Effect where
   | find (w : Who) (f : Filter) (n : Amount)
   /-- find exactly `n` cards with different names, in the library or among the cards the player owns outside
   the game, or none; they stay where they are and become "it" -/
-  | findAnywhere (w : Who) (f : Filter) (n : Nat)
+  | findAnywhere (w : Who) (f : Filter) (n : Nat) (zones : List ZoneKind := [.library, .outside])
   /-- reveal, or exile, cards from the top of each of these libraries one after another until the condition
   holds, with those of that library as "it"; then "it" is all of them -/
   | turnOver (w : Who) (untilThis : Cond) (exile : Bool := false)
@@ -1160,6 +1250,12 @@ inductive Effect where
   | moveCounters (r to : Ref) (k : Option CounterKind) (n : Amount)
   /-- remove all counters, or any number of them -/
   | takeCounters (s : Sel) (any : Bool := false)
+  /-- remove between `lo` and `hi` counters, of whatever kinds, from among these; "it" is what lost some -/
+  | removeAmong (s : Sel) (lo hi : Amount)
+  /-- one more counter of each kind that these objects and players have -/
+  | addEachCounter (s : Sel) (w : Option Who)
+  /-- one more counter of a kind that the object has, chosen by you -/
+  | anotherCounter (s : Sel)
   /-- counters distributed as chosen when target slot `i` was chosen -/
   | distributeCounters (slot : Nat) (k : CounterKind)
   | playerCounters (w : Who) (k : CounterKind) (n : Amount)
@@ -1251,6 +1347,8 @@ inductive Effect where
   | rule (s : Static) (d : Duration)
   /-- the next spell matching `f` that you cast is changed like this (611.2f) -/
   | nextSpell (f : Filter) (mods : List Mod) (d : Duration)
+  /-- you may cast the next spell matching `f` without paying its mana cost -/
+  | nextSpellFree (f : Filter) (d : Duration)
   /-- you choose a source of damage matching `f`: a permanent, a spell, something that an ability or an
   effect refers to, or a face-up object in the command zone (609.7a) -/
   | chooseSource (f : Filter)
@@ -1286,6 +1384,11 @@ inductive Effect where
   | exileUntilCheaper (limit : Amount) (orEqual toHand : Bool)
   /-- copy a card; you may cast the copy without paying its mana cost (707.12) -/
   | castCopy (r : Ref)
+  /-- copy each of these cards `n` times; the copies are in exile, become "it", and cease to exist unless
+  they're cast at once (707.12) -/
+  | copyCards (s : Sel) (n : Amount)
+  /-- cast any number of these for free, as long as the mana values of the spells add up to `total` at most -/
+  | castWithin (s : Sel) (total : Amount)
   | addMana (m : ManaSpec) (rider : ManaRider := {})
   /-- double the amount of each type of unspent mana you have, or of just this type (701.10f) -/
   | doubleMana (t : Option ManaType)
@@ -1301,6 +1404,11 @@ inductive Effect where
   | keepOneOfEachType (w : Who)
   /- the game itself -/
   | extraTurn (w : Who)
+  /-- an extra turn during which this holds as well -/
+  | extraTurnWith (w : Who) (rule : Static)
+  /-- `r` would do this now: replacement effects can put something in front of it, and it counts as done
+  afterward -/
+  | wouldDo (d : Deed) (r : Ref) (e : Effect)
   | extraCombat (withMain : Bool)
   /-- additional steps after this one, or after this combat phase; "you get" means only on your turn
   (500.10a) -/
@@ -1367,6 +1475,8 @@ structure CopyExtra where
   onlyIf : Filter := .any
   mods : List Mod := []
   counters : List (CounterKind × Amount) := []
+  /-- it also enters with as many counters of each kind as the original has -/
+  sameCounters : Bool := false
   /-- "when you do, …" -/
   trigger : Option Body := none
 
@@ -1443,6 +1553,8 @@ inductive Mod where
   | loseKeyword (k : KeywordKind)
   /-- gains flashback with cost equal to its mana cost -/
   | flashbackForManaCost
+  /-- … or beam me up with that cost, for which the source of this effect can't be returned -/
+  | beamUpForManaCost
   /- layer 7 -/
   | setPT (p t : Option Amount)
   /-- in an exception to a copy effect: this isn't copied, and the original value stays (707.9c) -/
@@ -1455,8 +1567,10 @@ inductive Mod where
 /-- Replacement and prevention effects (614, 615). -/
 inductive Replacement where
   | entersTapped (f : Filter)
-  /-- "as this enters, you may pay `life` life; if you don't, it enters tapped" -/
-  | entersTappedUnless (life : Nat)
+  /-- "as this enters, you may pay 2 life (or behold something); if you don't, it enters tapped" -/
+  | entersTappedUnless (cs : List Cost)
+  /-- something matching `f` that would enter tapped enters untapped -/
+  | entersUntapped (f : Filter)
   | entersWithCounters (f : Filter) (k : CounterKind) (n : Amount)
   /-- you may have it enter with counters; if you don't, it gets `otherwise` -/
   | mayEnterWithCounters (k : CounterKind) (n : Amount) (otherwise : List Mod)
@@ -1496,9 +1610,11 @@ inductive Replacement where
   | createTokens (w : Who) (c : Change)
   /-- you may create that many tokens that are copies of this instead -/
   | tokensAreCopies (r : Ref)
+  /-- instead of tokens matching `f` that you would create, you create that many of these -/
+  | tokensAre (f : Filter) (t : Face)
   /-- as this spell resolves, it's exiled with a counter instead of going to its owner's graveyard -/
   | exiledAsItResolves (k : CounterKind)
-  | putCounters (f : Filter) (k : Option CounterKind) (c : Change)
+  | putCounters (f : Filter) (k : Option CounterKind) (c : Change) (by_ : Who := .each)
   /-- draw a different number of cards instead -/
   | draw (w : Who) (c : Change)
   /-- instead of drawing, mill `n` and return this card from the graveyard to hand (702.52) -/
@@ -1507,6 +1623,10 @@ inductive Replacement where
   | regenerate
   /-- if the attached permanent would be destroyed, destroy this Aura instead (702.89) -/
   | umbra
+  /-- something matching `f` that would be destroyed isn't; `e` happens instead, with it as `Ref.event` -/
+  | notDestroyed (f : Filter) (e : Effect)
+  /-- if something matching `f` would do this, `e` happens first; see `Effect.wouldDo` -/
+  | first (d : Deed) (f : Filter) (e : Effect)
   /-- if an opponent's spell or ability makes you discard this, put it onto the battlefield -/
   | discardedByOpponent
   /-- `r`, with something else that happens immediately afterward: "prevent that damage and draw that many
@@ -1552,11 +1672,19 @@ inductive Static where
   /-- creatures matching `f` can't attack (you, if `onlyYou`) unless their controller pays this for each
   of them (508.1h) -/
   | attackCost (f : Filter) (onlyYou : Bool) (cs : List Cost)
+  /-- creatures matching `f` can't attack you -/
+  | cantAttackYou (f : Filter)
   /-- … and the same for blocking (509.1d) -/
   | blockCost (f : Filter) (cs : List Cost)
   /-- if `cause`, or anything at all, causes a triggered ability of an object matching `f` to trigger, it
   triggers an additional time (603.2d) -/
   | extraTrigger (cause : Option Trigger) (f : Filter)
+  /-- a permanent matching `f` that enters doesn't cause abilities to trigger -/
+  | quietArrival (f : Filter)
+  /-- power-up abilities of permanents matching `f` can be activated one more time -/
+  | morePowerUps (f : Filter)
+  /-- nobody can activate abilities that this keyword stands for -/
+  | cantActivateKeyword (k : KeywordKind)
   /-- damage from these sources can't be prevented (615.12) -/
   | cantPrevent (f : Filter)
   /-- loyalty abilities of permanents matching `f` cost you this many more loyalty counters (606.5) -/
@@ -1587,6 +1715,8 @@ inductive Static where
   | companion (c : DeckCond)
   /-- objects matching `f` can't enter the battlefield from these zones (614.17d) -/
   | cantEnter (f : Filter) (froms : List ZoneKind)
+  /-- permanents matching `f` can't phase in -/
+  | cantPhaseIn (f : Filter)
   /-- "enchanted creature is a copy of the chosen creature" (707.2c) -/
   | hostIsCopy
   /-- "cast this spell only …": a condition for casting it at all -/
@@ -1769,6 +1899,7 @@ def Effect.has (p : Effect → Bool) : Effect → Bool
   | .onceEachTurn a => p (.onceEachTurn a) || a.has p
   | .stoppable _ _ a | .controlDuring _ a | .dilemma a => a.has p
   | .flipCoin a b | .vote _ a _ b => a.has p || b.has p
+  | .wouldDo _ _ a => a.has p
   | e => p e
 
 /-- The body of a nonmodal ability. -/

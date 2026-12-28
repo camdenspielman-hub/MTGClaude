@@ -30,9 +30,12 @@ def Env.canTarget (e : Env) (src about : ObjId) (spec : TargetSpec) (t : Target)
       let onField := ob.zone == .battlefield
       let hexed := c.controller != who && c.keywords.any fun k =>
         k.kind == .hexproof && (e.ofObj o).sat k.quality about
-      ob.live && !ob.phasedOut && (ob.zone == spec.zone || spec.orSpell && ob.zone == .stack) && o != src &&
+      ob.live && !ob.phasedOut && (ob.zone == spec.zone || spec.orSpell && ob.zone == .stack || spec.alsoIn.contains ob.zone) && o != src &&
         e.sat f o &&
-        !(onField && (hexed || c.hasKeyword .shroud || e.protectedFrom t about))
+        !(onField && (hexed || c.hasKeyword .shroud || e.protectedFrom t about ||
+          c.qualities.any fun (q, s) => match q with
+            | .cantBeTargetedBy f => (e.ofObj s).sat f src
+            | _ => false))
   | .player p =>
     match spec.players with
     | none => false
@@ -44,7 +47,8 @@ def Env.canTarget (e : Env) (src about : ObjId) (spec : TargetSpec) (t : Target)
 
 def Env.legalTargets (e : Env) (src about : ObjId) (spec : TargetSpec) : List Target :=
   (if spec.players.isSome then e.g.apnap.map Target.player else []) ++
-  (if spec.filter.isSome then (e.visible spec.zone ++ if spec.orSpell then e.g.stack else []).map Target.object
+  (if spec.filter.isSome then (e.visible spec.zone ++ (if spec.orSpell then e.g.stack else []) ++
+      (spec.alsoIn.filter (· != spec.zone)).flatMap e.visible).map Target.object
     else [])
   |>.filter (e.canTarget src about spec)
 
@@ -63,11 +67,17 @@ def Env.compatible (e : Env) (spec : TargetSpec) (chosen : List Target) (t : Tar
     | _, _ => true) &&
   (!spec.sharingCardType || chosen.all fun a => match a, t with
     | .object a, .object b => (e.chars a).types.any (e.chars b).types.contains
-    | _, _ => true)
+    | _, _ => true) &&
+  (match spec.totalAtMost with
+    | none => true
+    | some (st, n) => (chosen ++ [t]).foldl (init := (0 : Int)) (fun k t => match t with
+        | .object o => k + (e.readStat st o).getD 0
+        | .player _ => k) ≤ e.amount n)
 
 /-- Do the targets have to go together in some way? -/
 def TargetSpec.grouped (spec : TargetSpec) : Bool :=
-  spec.differentControllers || spec.singleOwner || spec.sharingType || spec.sharingCardType
+  spec.differentControllers || spec.singleOwner || spec.sharingType || spec.sharingCardType ||
+    spec.totalAtMost.isSome
 
 /-- Who makes a choice that the text gives to somebody else.  If several players could, the controller
 says who does. -/
@@ -137,8 +147,8 @@ def Env.modeFeasible (e : Env) (src about : ObjId) (m : Mode) : Bool :=
   e.cond m.cond && m.targets.all fun spec =>
     let lo := e.nat spec.lo
     let legal := e.legalTargets src about spec
-    lo == 0 || legal.length ≥ lo && (!spec.grouped || lo == 1 ||
-        legal.any fun t => legal.any (e.compatible spec [t])) ||
+    lo == 0 || legal.length ≥ lo && (!spec.grouped || (if lo == 1 then legal.any (e.compatible spec []) else
+        legal.any fun t => legal.any (e.compatible spec [t]))) ||
       (spec.filter.map (·.asksAbout fun | .attachedTo (.target _) => true | _ => false)).getD false
 
 /-- Choose modes (601.2b, 700.2).  `none` if not enough modes can be chosen. -/
@@ -233,7 +243,7 @@ it have haste? -/
 @[cr "302.6" "602.5a" "702.10b" "702.10c"]
 def Env.canUseTapSymbol (e : Env) (o : ObjId) : Bool :=
   let c := e.chars o
-  !c.isCreature || !(e.g.obj o).sick || c.hasKeyword .haste
+  !c.isCreature || !(e.g.obj o).sick || c.hasKeyword .haste || c.quality .readyToActivate
 
 /-- Is a spell with split second on the stack? -/
 @[cr "702.61a" "702.61b"]
@@ -257,6 +267,32 @@ def combineLoyalty (costs : List Cost) (x : Nat) (extra : Int) : List Cost :=
     | _ => n
   .loyalty n :: costs.filter (!·.isLoyalty)
 
+/-- The keyword that this ability belongs to, if a keyword stands for it. -/
+def Env.keywordOf (e : Env) (k : AbilityKey) : Option KeywordKind :=
+  match ((e.chars k.obj).allAbilities k.obj).find? (·.key == k) with
+  -- "power-up" is written in front of the ability it names
+  | some { ability := .activated { deed := some .powerUp, .. }, .. } => some .powerUp
+  | _ =>
+    if k.index < 1000 then none else
+      match (e.chars k.obj).abilities[(k.index - 1000) / 20]? with
+      | some { ability := .keyword k, .. } => some k.kind
+      | _ => none
+
+/-- May `p` activate loyalty abilities of this permanent whenever they could cast an instant? -/
+@[cr "606.3" "101.1"]
+def Env.loyaltyAtInstantSpeed (e : Env) (p : PlayerId) (o : ObjId) : Bool :=
+  (e.playerQualities p).any fun (q, c) => match q with
+    | .loyaltyAnyTime f => (e.withCtx c).sat f o
+    | _ => false
+
+/-- How many times `p` can activate a power-up ability of this permanent: once, and once more for each effect
+that says so. -/
+@[cr "702.193a"]
+def Env.powerUps (e : Env) (o : ObjId) : Nat :=
+  1 + (e.g.statics e.v).countP fun (_, c, s) => match s with
+    | .morePowerUps f => (e.withCtx c).sat f o
+    | _ => false
+
 /-- May this player begin to activate this ability now? -/
 @[cr "602.1" "602.2" "602.5" "602.5a" "602.5b" "602.5c" "602.5d" "602.5e" "606.3" "606.4" "113.6"
      "117.1b" "117.1d" "605.3a" "605.3c" "702.61a"]
@@ -270,15 +306,17 @@ def Env.canActivate (e : Env) (p : PlayerId) (i : AbilityInst) (a : Activated)
   let isMana := a.isMana
   let banned := (e.g.statics e.v).any fun (_, sc, s) => match s with
     | .cantActivate f exceptMana => !(exceptMana && isMana) && (e.withCtx sc).sat f o
+    | .cantActivateKeyword k => e.keywordOf i.key == some k
     | _ => false
   let zoneOk := if a.cost.contains .discardSelf then ob.zone == .hand else ob.zone == a.zone
   ob.live && !ob.phasedOut && zoneOk && e.controller o == p &&
   !banned && !c.quality .cantActivate && (isMana || !e.splitSecond) &&
-  (!a.sorcerySpeed && !loyalty || e.g.sorceryTiming p) &&
+  (!a.sorcerySpeed && !loyalty || e.g.sorceryTiming p ||
+    loyalty && !a.sorcerySpeed && e.loyaltyAtInstantSpeed p o) &&
   (!a.yourTurnOnly || e.g.active == p) &&
   (!loyalty || getCount e.g.uses { obj := o, index := 999 } == 0) &&
   a.perTurn.all (getCount e.g.uses i.key < ·) &&
-  !(a.once && e.g.spent.contains i.key) &&
+  (!a.once || e.g.spent.count i.key < if a.deed == some .powerUp then e.powerUps o else 1) &&
   ea.cond a.cond &&
   -- costs that visibly can't be paid
   (!a.cost.contains .tap || !ob.tapped && e.canUseTapSymbol o) &&
@@ -288,7 +326,10 @@ def Env.canActivate (e : Env) (p : PlayerId) (i : AbilityInst) (a : Activated)
         n ≥ 0 || (ob.counter .loyalty : Int) ≥ -n
     | .removeCounters k n => ob.counter k ≥ n
     | .sacrifice n f => ((e.visible .battlefield).filter fun x =>
-        e.controller x == p && ea.sat f x).length ≥ n
+        e.canSacrifice p x && ea.sat f x).length ≥ n
+    | .sacrificeSelf => e.canSacrifice p o
+    | .exileTotal z f what n => ((e.visible z).filter fun x => (e.g.obj x).owner == p && ea.sat f x && x != o).foldl
+        (init := (0 : Int)) (fun k x => k + (ea.withCtx { ea.c with current := some x }).amount what) ≥ n
     | .discard n f => ((e.g.player p).hand.filter fun x => ea.sat f x && x != o).length ≥ n
     | .returnToHand n f => ((e.visible .battlefield).filter fun x =>
         e.controller x == p && ea.sat f x).length ≥ n
@@ -299,13 +340,6 @@ def Env.canActivate (e : Env) (p : PlayerId) (i : AbilityInst) (a : Activated)
     | .tapGranter => i.granter.all fun g => (e.g.obj g).live && !(e.g.obj g).tapped
     | _ => true) &&
   (anyTime || isMana || a.body.modes.any (ea.modeFeasible e.g.objs.size o))
-
-/-- The keyword that this ability belongs to, if a keyword stands for it. -/
-def Env.keywordOf (e : Env) (k : AbilityKey) : Option KeywordKind :=
-  if k.index < 1000 then none else
-    match (e.chars k.obj).abilities[(k.index - 1000) / 20]? with
-    | some { ability := .keyword k, .. } => some k.kind
-    | _ => none
 
 /-- Other costs that `p` may pay for this ability instead of its own. -/
 @[cr "118.9" "602.2b"]
@@ -320,8 +354,8 @@ def Env.activatable (e : Env) (p : PlayerId) (manaOnly : Bool := false) :
     List (AbilityInst × Activated) :=
   let hand := (e.g.player p).hand
   let yard := (e.g.player p).graveyard
-  (e.visible .battlefield ++ hand ++ yard ++ e.g.command).flatMap fun o =>
-    if e.controller o != p then [] else
+  (e.visible .battlefield ++ hand ++ yard ++ e.g.command ++ e.g.exile).flatMap fun o =>
+    if e.controller o != p || (e.g.obj o).hidden.isSome then [] else
     (e.abilities o).filterMap fun i => match i.ability with
       | .activated a =>
         if (!manaOnly || a.isMana) && (e.canActivate p i a ||
@@ -334,18 +368,20 @@ def Env.activatable (e : Env) (p : PlayerId) (manaOnly : Bool := false) :
 spells" (106.6). -/
 inductive Purpose where
   | cast (o : ObjId)
-  | activate (source : ObjId)
+  /-- … perhaps one that a keyword stands for -/
+  | activate (source : ObjId) (keyword : Option KeywordKind := none)
   | other
   deriving DecidableEq, Repr, Inhabited
 
 @[cr "106.6"]
 def Env.mayUse (e : Env) (pu : Purpose) (u : ManaUnit) : Bool :=
   let ea : Env := match u.source with | some s => e.ofObj s | none => e
-  match u.rider.onlyCast, pu with
-  | none, _ => true
-  | some f, .cast o => ea.sat f o
-  | some _, .activate s => match u.rider.orActivate with | some f => ea.sat f s | none => false
-  | some _, .other => false
+  let r := u.rider
+  let restricted := r.onlyCast.isSome || r.orActivate.isSome || r.orKeyword.isSome
+  match pu with
+  | .cast o => (!restricted || r.onlyCast.any (ea.sat · o)) && !r.notCast.any (ea.sat · o)
+  | .activate s k => !restricted || r.orActivate.any (ea.sat · s) || r.orKeyword.isSome && r.orKeyword == k
+  | .other => !restricted
 
 /-- Can this mana pay for this (non-generic) symbol? -/
 @[cr "107.4a" "107.4c" "107.4h" "118.3a" "609.4b"]
@@ -483,10 +519,10 @@ def payOther (who : PlayerId) (c : Ctx) (cost : Cost) : M (List ObjId) := do
     let _ ← loseLife [who] n
     return []
   | .sacrificeSelf =>
-    require (ob.live && e.controller me == who) "can't sacrifice this"
+    require (e.canSacrifice who me) "can't sacrifice this"
     sacrificeObjs who [me]
   | .sacrifice n f =>
-    let os ← pickFrom (mine.filter (e.sat f)) n "sacrifice"
+    let os ← pickFrom (mine.filter fun o => e.canSacrifice who o && e.sat f o) n "sacrifice"
     sacrificeObjs who os
   | .discardSelf =>
     require (ob.live && ob.zone == .hand) "can't discard this"
@@ -534,6 +570,25 @@ def payOther (who : PlayerId) (c : Ctx) (cost : Cost) : M (List ObjId) := do
     require (ob.counter .loyalty ≥ c.cast.x) "not enough loyalty"
     let _ ← removeCounters me .loyalty c.cast.x
     return []
+  | .removeXCounters k =>
+    require (ob.counter k ≥ c.cast.x) "not enough counters"
+    let _ ← removeCounters me k c.cast.x
+    return []
+  | .getCounters k n =>
+    putPlayerCounters who k n
+    return []
+  | .selfToLibrary pos =>
+    require ob.live "can't put this into the library"
+    let _ ← moveAll [{ obj := me, dest := .library, atBottom := pos matches .bottom | .bottomRandom
+                       shuffle := pos == .shuffled, nth := match pos with | .nth n => some n | _ => none }]
+    return [me]
+  | .exileTotal z f what n =>
+    let opts := (e.visible z).filter fun o => (e.g.obj o).owner == who && e.sat f o && o != me
+    let os ← choose who (.costObjects me "exile") (opts.map fun o => (.object o, o)) 0 opts.length
+    let total := os.foldl (fun t o => t + (e.withCtx { c with current := some o }).amount what) (0 : Int)
+    require (total ≥ n) "that isn't enough"
+    let _ ← moveAll (os.map fun o => { obj := o, dest := .exile })
+    return os
   | .tapOthers n f =>
     let os ← pickFrom (mine.filter fun o => !(e.g.obj o).tapped && e.sat f o) n "tap"
     tapObjs os
@@ -542,7 +597,11 @@ def payOther (who : PlayerId) (c : Ctx) (cost : Cost) : M (List ObjId) := do
     let os ← choose who (.costObjects me "tap") (opts.map fun o => (.object o, o)) 0 opts.length
     let total := os.foldl (fun t o => t + (e.readStat .power o).getD 0) (0 : Int)
     require (total ≥ n) "not enough power"
-    tapObjs os
+    let os ← tapObjs os
+    -- only spells have teamwork; crew and saddle are abilities
+    if ob.zone == .stack && ob.text.isNone then
+      notice e (os.map fun o => .did .teamwork who (some o) (some me) 0 [])
+    return os
   | .tapGranter =>
     match c.granter with
     | some g =>
@@ -728,7 +787,7 @@ def payAll (act : ManaActivator) (who : PlayerId) (c : Ctx) (costs : List Cost) 
     gatherMana act who (if anyType then m.anyType else m) 100
     paid := { paid with mana := ← spendMana who m pu anyType }
   if life > 0 then let _ ← payOther who c (.life life)
-  let isLast : Cost → Bool | .sacrificeSelf | .exileSelf | .discardSelf => true | _ => false
+  let isLast : Cost → Bool | .sacrificeSelf | .exileSelf | .discardSelf | .selfToLibrary _ => true | _ => false
   let others := plain.filter fun | .mana _ | .waterbend _ => false | _ => true
   for x in others.filter (!isLast ·) ++ others.filter isLast do
     paid := { paid with objs := paid.objs ++ (← payOther who c x) }
@@ -847,8 +906,16 @@ def Env.permissions (e : Env) (p : PlayerId) (o : ObjId) : List Permission :=
     (others.filter (·.1 != o)).map (·.2) ++ fromLasting ++ prepared).flatMap (e.ownWays p o)
   let fromYard := if aftermath && owner && ob.zone == .graveyard then
       [{ zone := .graveyard, back := true, exileAfter := true, tag := "aftermath" }] else []
-  (normal ++ fromYard ++ fromStatics ++ fromLasting ++ prepared ++ own).filter fun q =>
+  let all := (normal ++ fromYard ++ fromStatics ++ fromLasting ++ prepared ++ own).filter fun q =>
     q.onlyOwn.all fun t => q.tag == t
+  -- "you may cast the next … spell without paying its mana cost" is another way to pay for each of these
+  let gifts := e.g.lasting.filterMap fun l => match l.kind with
+    | .nextSpellFree f => if l.ctx.you == p then some (l.ctx, f) else none
+    | _ => none
+  if gifts.isEmpty then all else all ++ all.filterMap fun q =>
+    if q.spells && !q.faceDown && q.cost matches .normal &&
+        gifts.any fun (c, f) => ((if q.back then back else front).withCtx c).sat f o then
+      some { q with cost := .free, lands := false } else none
 
 /-- The source of a once-per-type permission, so that its use can be recorded. -/
 def Env.onceSource (e : Env) (o : ObjId) : Option ObjId :=
@@ -945,7 +1012,13 @@ def Env.canCast (e : Env) (p : PlayerId) (o : ObjId) (q : Permission) (anyTime :
     && (let b := c.spellBody
         -- the text that it has when it's cast this way: overload, cleave, awaken
         let ctx := { ctx with cast := { ctx.cast with tags := q.tag :: ctx.cast.tags } }
-        let ok := (e.withCtx ctx).modeFeasible e.g.objs.size o
+        -- … or with its optional costs paid
+        let paid := (e.abilities o).filterMap fun a => match a.ability with
+          | .static (.optionalCost tag ..) .. => some tag
+          | _ => none
+        let rich := { ctx with cast := { ctx.cast with tags := ctx.cast.tags ++ paid } }
+        let ok (m : Mode) := (e.withCtx ctx).modeFeasible e.g.objs.size o m ||
+          !paid.isEmpty && (e.withCtx rich).modeFeasible e.g.objs.size o m
         b.modes.isEmpty || if b.modal then b.modes.any ok else b.modes.all ok)
 
 /-- The faces of `o` that a player who is told they may cast it this way can choose from.  If only spells of a
@@ -973,7 +1046,7 @@ abilities.  They last as long as the spell, or the permanent it becomes, exists.
 def changeAsCast (who : PlayerId) (s : ObjId) : M Unit := do
   let e := (← get).env
   let next := e.g.lasting.filter fun l => l.ctx.you == who && match l.kind with
-    | .nextSpell f _ => (e.withCtx l.ctx).sat f s
+    | .nextSpell f _ | .nextSpellFree f => (e.withCtx l.ctx).sat f s
     | _ => false
   let waiting := next.filterMap fun l => match l.kind with
     | .nextSpell _ ms => some (l.ctx, ms)
@@ -1016,7 +1089,8 @@ def Env.abilityCostChanges (e : Env) (p : PlayerId) (i : AbilityInst) (a : Activ
       ((e.chars o).manaCost).getD [] else []
   (e.g.statics e.v).foldl (init := (0, 0, new)) fun (more, less, by_) (_, c, st) => match st with
     | .abilityCost w f kind ch about =>
-      let ec := e.withCtx c
+      -- the ability on the stack counts as the event, so that the amount can depend on its targets
+      let ec := e.withCtx { c with event := { c.event with object := s } }
       if !((ec.players w).contains p && ec.sat f o && (kind.isNone || e.keywordOf i.key == kind) &&
           (about == .any || s.any (ec.sat about))) then
         (more, less, by_)
@@ -1075,7 +1149,7 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
                                      faceDown := q.faceDown, cause := .cast }
   let info : CastInfo := {
     wasCast := true, caster := some who, zone := some fromZone, exileAfter := q.exileAfter, counters := q.counters
-    sorceryTime := e₀.g.sorceryTiming who
+    sorceryTime := e₀.g.sorceryTiming who, first := !(e₀.g.player who).hasCast
     earlier := ((← get).player who).stats.instantsAndSorceriesCast
     tags := if q.tag == "" then [] else [q.tag] }
   let copyOf := if q.fused then some ((e₀.g.obj card).faceFor q) else (g'.obj s).copyOf
@@ -1196,7 +1270,11 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
   -- (i) the spell has been cast
   let e₁ := (← get).env
   let quick := (e₁.chars s).hasType .instant || (e₁.chars s).hasType .sorcery
+  modify fun g => { g with lasting := g.lasting.filter fun l =>
+    -- an effect that lasts until its source is cast from exile ends now
+    !(l.duration == .untilCast && (l.ctx.source == card || (g.obj l.ctx.source).movedTo == some card)) }
   modify fun g => g.modifyPlayer who fun p => { p with
+    hasCast := true
     stats := { p.stats with
       spellsCast := p.stats.spellsCast + 1
       instantsAndSorceriesCast := p.stats.instantsAndSorceriesCast + if quick then 1 else 0
@@ -1272,9 +1350,12 @@ def activateAbility (act : ManaActivator) (who : PlayerId) (i : AbilityInst) (a 
       a := { a with cost }
       break
   let costs := a.cost ++ modes.flatMap fun k => (a.body.modes[k]?.map (·.cost)).getD []
-  let hasX := costs.any fun | .mana m => m.hasX | .loyaltyMinusX => true | .life .x => true | _ => false
+  let hasX := costs.any fun | .mana m => m.hasX | .loyaltyMinusX | .removeXCounters _ => true | .life .x => true | _ => false
   let extra := g.env.loyaltyExtra who o
-  let maxX := if costs.contains .loyaltyMinusX then ((g.obj o).counter .loyalty + extra).toNat else 99
+  let maxX := if costs.contains .loyaltyMinusX then ((g.obj o).counter .loyalty + extra).toNat else
+    costs.foldl (init := 99) fun n c => match c with
+      | .removeXCounters k => min n ((g.obj o).counter k)
+      | _ => n
   let x ← if hasX then number who (.valueOfX o) 0 maxX else pure 0
   let mut info : CastInfo := { x }
   let (costs, life) ← proposeCosts who { base with cast := info } (combineLoyalty costs x extra)
@@ -1286,7 +1367,7 @@ def activateAbility (act : ManaActivator) (who : PlayerId) (i : AbilityInst) (a 
   info := { info with modes := chosen }
   modify fun g => g.modifyObj s fun ob => { ob with cast := info }
   let (more, less, lessBy) := (← get).env.abilityCostChanges who i a (some s)
-  let paid ← payAll act who { base with cast := info } costs (.activate o) more less (lessBy := lessBy)
+  let paid ← payAll act who { base with cast := info } costs (.activate o (g.env.keywordOf i.key)) more less (lessBy := lessBy)
     (life₀ := life)
   info := { info with manaSpent := paid.mana.map (·.type), paid := paid.objs }
   modify fun g =>
@@ -1300,7 +1381,10 @@ def activateAbility (act : ManaActivator) (who : PlayerId) (i : AbilityInst) (a 
   let keyword := e.keywordOf i.key
   let cycling := keyword == some .cycling
   let helped (d : Deed) : List Fact := paid.objs.map fun x => .did d who (some x) (some o) 0 []
+  -- how many loyalty counters were removed to pay for a loyalty ability
+  let removed := costs.foldl (fun n c => match c with | .loyalty k => n + (-k).toNat | _ => n) 0
   let named : List Fact := a.body.dilemma who s modes ++ [.did .activate who (some o) none 0 []] ++
+    (if a.cost.any (·.isLoyalty) then [.did .useLoyalty who (some o) none removed []] else []) ++
     (a.deed.map fun d => .did d who (some o) none 0 []).toList ++
     match keyword with
     | some .crew => helped .crew

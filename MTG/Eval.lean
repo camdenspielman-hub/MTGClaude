@@ -161,6 +161,10 @@ def refs (e : Env) : Ref → List ObjId
   | .partner => (e.g.obj e.c.source).pairedWith.toList
   | .devoured => (e.g.obj e.c.source).devoured
   | .eventOthers => e.c.event.others
+  | .eventTargets => (e.c.event.object.map fun s => (e.g.obj s).cast.modes.flatMap fun m =>
+      m.targets.flatten.filterMap fun
+        | .object o => some o
+        | .player _ => none).getD []
 
 /-- The players a noun phrase refers to, in turn order starting with the active player. -/
 @[cr "102.2" "109.5" "608.2f"]
@@ -206,6 +210,7 @@ def readStat (e : Env) (s : Stat) (o : ObjId) : Option Int :=
   | .toughnessMinusPower => match (e.chars o).power, (e.chars o).toughness with
     | some p, some t => some (t - p)
     | _, _ => none
+  | .absPower => (e.chars o).power.map fun p => (p.natAbs : Int)
 
 def readTurnStat (s : TurnStats) : TurnStat → Nat
   | .lifeGained => s.lifeGained
@@ -232,6 +237,13 @@ exist (702.26d). -/
 def visible (e : Env) (z : ZoneKind) : List ObjId :=
   (e.g.zone z).filter fun o => !(e.g.obj o).phasedOut
 
+/-- What is attached to an object, or was when it left the battlefield (608.2h). -/
+@[cr "608.2h"]
+def attachments (e : Env) (o : ObjId) : List ObjId :=
+  let ob := e.g.obj o
+  if ob.live then (e.visible .battlefield).filter fun a => (e.g.obj a).attachedTo == some (.object o)
+  else ob.hadAttached
+
 /-- The targets of a spell or ability on the stack (115.9). -/
 @[cr "115.9" "115.9a"]
 def targetsOf (e : Env) (o : ObjId) : List Target :=
@@ -254,7 +266,7 @@ def amount (e : Env) : Amount → Int
   | .eventAmount => e.c.event.amount
   | .count s => (e.select s).length
   | .countPlayers w => (e.players w).length
-  | .differentManaValues s => ((e.select s).map e.manaValue).eraseDups.length
+  | .different st s => ((e.select s).filterMap (e.readStat st)).eraseDups.length
   | .differentNames s => ((e.select s).foldl (init := ([] : List Chars)) fun seen o =>
       let c := e.chars o
       if c.names.isEmpty || seen.any c.sameName then seen else c :: seen).length
@@ -273,6 +285,13 @@ def amount (e : Env) : Amount → Int
     let os := e.select s
     (Color.all.filter fun k => os.any fun o => (e.chars o).colors.contains k).length
   | .cardTypesOf s => ((e.select s).flatMap fun o => (e.chars o).types).eraseDups.length
+  | .creatureTypes s =>
+    let cs := (e.select s).map e.chars
+    if cs.any fun c => c.everyCreatureType && (c.hasType .creature || c.hasType .kindred) then
+      CreatureType.table.length
+    else (cs.flatMap fun c => c.subtypes.filter fun | .creature _ => true | _ => false).eraseDups.length
+  | .symbols k s => ((e.select s).map fun o =>
+      (((e.chars o).manaCost.getD []).filter fun m => m.colors.contains k).length).sum
   | .manaSpent => e.c.cast.manaSpent.length
   | .playersWith w c => ((e.players w).filter fun p =>
       ({ e with c := { e.c with currentPlayer := some p } } : Env).cond c).length
@@ -311,6 +330,9 @@ def amount (e : Env) : Amount → Int
   | .happened t => ((e.g.memory.map fun m =>
       let then_ := { e with was := m.was.get }
       (t.matches then_ then_ m.fact).length).sum : Nat)
+  | .happenedLastTurn t => ((e.g.lastMemory.map fun m =>
+      let then_ := { e with was := m.was.get }
+      (t.matches then_ then_ m.fact).length).sum : Nat)
   | .deeds d w => (e.g.deeds.filter fun r => r.deed == d && (e.players w).contains r.who).length
   | .creaturesEntered w another =>
     (e.g.arrivals.filter fun (o, p) => (e.players w).contains p && !(another && o == e.c.source)).length
@@ -329,6 +351,7 @@ def amount (e : Env) : Amount → Int
   | .mul a b => e.amount a * e.amount b
   | .difference a b => ((e.amount a - e.amount b).natAbs : Nat)
   | .half up a => if up then (e.amount a + 1) / 2 else e.amount a / 2
+  | .per n a => e.amount a / n
   | .ite c a b => if e.cond c then e.amount a else e.amount b
 
 /-- Whether a condition holds. -/
@@ -380,6 +403,10 @@ def cond (e : Env) : Cond → Bool
   | .freerunning => e.g.damageLog.any fun d => d.combat && (d.to matches .player _) &&
       d.controller == e.c.you && (d.commander || d.everyCreatureType ||
         d.subtypes.contains (.creature .assassin))
+  | .firstSpellOfGame => e.c.cast.wasCast && e.c.cast.first
+  | .shareCardType s => match (e.select s).map fun o => (e.chars o).types with
+    | [] => true
+    | ts :: rest => ts.any fun t => rest.all (·.contains t)
 
 /-- Whether an object fits a description. -/
 @[cr "702.124n" "109.2" "115.9b" "115.9c" "702.158e" "701.27h" "506.6" "506.7" "700.10" "702.122c" "700.6" "700.9" "701.60b" "201.2b" "201.2c" "607.5" "607.5a"]
@@ -411,12 +438,9 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
   | .sick => (e.g.obj o).sick && !(e.chars o).hasKeyword .haste
   | .faceDown => (e.g.obj o).faceDown
   | .paired => (e.g.obj o).pairedWith.isSome
-  | .modified => (e.g.obj o).counters.any (·.2 > 0) || (e.visible .battlefield).any fun a =>
-      (e.g.obj a).attachedTo == some (.object o) &&
-        ((e.chars a).isEquipment || (e.chars a).isAura && e.controller a == e.controller o)
-  | .attachedTo r => match (e.g.obj o).attachedTo with
-    | some (.object a) => (e.refs r).contains a
-    | _ => false
+  | .modified => (e.g.obj o).counters.any (·.2 > 0) || (e.attachments o).any fun a =>
+      (e.chars a).isEquipment || (e.chars a).isAura && e.controller a == e.controller o
+  | .attachedTo r => (e.refs r).any fun a => (e.attachments a).contains o
   | .stat s c n => match e.readStat s o with
     | some k => c.holds k (e.amount n)
     | none => false
@@ -479,10 +503,9 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
   | .designated t => (e.g.obj o).designations.contains t
   | .historic => (e.chars o).hasType .artifact || (e.chars o).isLegendary
       || (e.chars o).hasSubtype (.enchantment .saga)
-  | .enchanted => (e.visible .battlefield).any fun a =>
-      (e.chars a).isAura && (e.g.obj a).attachedTo == some (.object o)
-  | .equipped => (e.visible .battlefield).any fun a =>
-      (e.chars a).isEquipment && (e.g.obj a).attachedTo == some (.object o)
+  | .enchanted => (e.attachments o).any fun a => (e.chars a).isAura
+  | .equipped => (e.attachments o).any fun a => (e.chars a).isEquipment
+  | .hasAttached f => (e.attachments o).any (e.sat f)
   | .wasCastBy w => match (e.g.obj o).cast.caster with
     | some p => (e.g.obj o).cast.wasCast && (e.players w).contains p
     | none => false
@@ -498,8 +521,18 @@ def sat (e : Env) (f : Filter) (o : ObjId) : Bool :=
       (e.g.obj o).designations.contains s && (e.g.obj x).designations.contains s
   | .linkedTo r => (e.g.obj o).linkedTo.any (e.refs r).contains
   | .transformed => let ob := e.g.current o
-    ob.zone == .battlefield && ob.back && ob.card.layout == .transforming && !ob.faceDown &&
+    ob.zone == .battlefield && ob.back && (ob.card.layout matches .transforming | .modalDoubleFaced) && !ob.faceDown &&
       ob.components.isEmpty && ob.copyOf.isNone
+  | .among s => (e.select s).any fun a => a == o || e.follow a == o
+  | .dealtDamageThisTurn => e.g.damageLog.any (·.src == o)
+  | .targetingPlayer w => (e.targetsOf o).any fun
+    | .player p => (e.players w).contains p
+    | .object _ => false
+  | .fromSource f => (e.g.obj o).text.any fun t => e.sat f t.ctx.source
+  | .prepareSpell => (e.g.obj o).cast.tags.contains "prepare spell"
+  | .attackingSide w => e.g.combat.attackers.any fun a => a.obj == o && match a.defender with
+      | .player p => (e.players w).contains p
+      | .object x => (e.chars x).hasType .planeswalker && (e.players w).contains (e.controller x)
 
 /-- How many times a trigger condition matches what just happened, and what each match remembers.
 `before` and `after` are the two positions seen by the ability's source. -/
@@ -588,12 +621,16 @@ def _root_.MTG.Trigger.matches (before after : Env) (t : Trigger) (fact : Fact) 
   | .becomesTarget f w, .targeted (.object o) s =>
     if after.sat f o && (after.players w).contains (after.controller s) then
       [{ object := some o, source := some s, player := some (after.controller s) }] else []
+  | .playerBecomesTarget w by_, .targeted (.player p) s =>
+    if (after.players w).contains p && (after.players by_).contains (after.controller s) then
+      [{ player := some p, source := some s }] else []
   | .gainsLife w, .gainedLife p n | .losesLife w, .lostLife p n =>
     if (after.players w).contains p then [{ player := some p, amount := n }] else []
   | .draws w, .drew p o =>
     if (after.players w).contains p then [{ player := some p, object := some o }] else []
   | .discards w f, .discarded p old new =>
-    if (after.players w).contains p && after.sat f old then
+    -- "when you discard this card" is an ability of the card where it ends up
+    if (after.players w).contains p && (after.sat f old || f == .self && new == after.c.source) then
       [{ player := some p, object := some old, newObject := some new }] else []
   | .sacrifices w f, .sacrificed p old new =>
     if (before.players w).contains p && before.sat f old then
@@ -641,7 +678,8 @@ def _root_.MTG.Trigger.matches (before after : Env) (t : Trigger) (fact : Fact) 
     let hit := as.filterMap fun (_, d) => match d with
       | .player q => if (after.players v).contains q then some q else none
       | .object _ => none
-    hit.eraseDups.map fun q => { player := some q, amount := hit.count q }
+    hit.eraseDups.map fun q => { player := some q, amount := hit.count q
+                                 others := (as.filter (·.2 == .player q)).map (·.1) }
   | .attacksPlayerAlone f, .attacked _ as =>
     as.filterMap fun (o, d) => match d with
       | .player q => if after.sat f o && as.all (fun x => x.1 == o || x.2 != d) then
