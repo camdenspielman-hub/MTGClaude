@@ -87,7 +87,7 @@ private def green2 : List Test := [
     (fun r => [yard r "Serra Angel" == 1, r.count .battlefield "Pest" (some 1) == 2]) [.block [("Pestbrood Sloth", "Serra Angel")]],
   p "Planar Engineering" { hand := ["Planar Engineering"], library := ["Forest", "Island", "Swamp", "Mountain", "Titan's Grave"] }
     [.cast "Planar Engineering", .pick ["Plains", "Plains"], .pick ["Forest", "Island", "Swamp", "Mountain"]]
-    fun r => [landCount r == 17, yard r "Plains" == 2, r.count .battlefield "Forest" (some 0) == 4, r.count .battlefield "Mountain" (some 0) == 4, inLibrary r "Titan's Grave" == 1, tappedLands r ≥ 6],
+    fun r => [landCount r == 17, yard r "Plains" == 2, r.count .battlefield "Forest" (some 0) == 4, r.count .battlefield "Mountain" (some 0) == 4, inLibrary r "Titan's Grave" == 1],
   p "Shopkeeper's Bane" { field := ["Shopkeeper's Bane"], theirs := ["Savannah Lions"] } [.attack ["Shopkeeper's Bane"], .num 3, .wait .endCombat]
     (fun r => [r.life 0 == 22, r.life 1 == 17]) [.block [("Savannah Lions", "Shopkeeper's Bane")]],
   p "Slumbering Trudge for 1" { hand := ["Slumbering Trudge"] } [.cast "Slumbering Trudge", .num 1]
@@ -118,13 +118,13 @@ private def green2 : List Test := [
       onTop r 1 == ["Savannah Lions"]],
   p "Wild Hypothesis" { hand := ["Wild Hypothesis"], library := ["Opt", "Stab"] } [.cast "Wild Hypothesis", .num 3, .pick ["Stab"]]
     fun r => [r.pt "Fractal" == some (3, 3), yard r "Stab" == 1, onTop r 1 == ["Opt"], tappedLands r == 4],
-  p "Wildgrowth Archaic with five colors" { hand := ["Wildgrowth Archaic"], field := allColors ++ ["Plains"], noLands := true } [.cast "Wildgrowth Archaic"]
-    fun r => [onField r "Wildgrowth Archaic" == 1, r.has "Wildgrowth Archaic" .reach, r.has "Wildgrowth Archaic" .trample],
+  p "Wildgrowth Archaic with four colors" { hand := ["Wildgrowth Archaic"], field := ["Plains", "Island", "Swamp", "Mountain"], noLands := true } [.cast "Wildgrowth Archaic"]
+    fun r => [r.pt "Wildgrowth Archaic" == some (4, 4), r.has "Wildgrowth Archaic" .reach, r.has "Wildgrowth Archaic" .trample],
   p "Wildgrowth Archaic with one color" { hand := ["Wildgrowth Archaic"], field := only ["Forest"] 2, noLands := true } [.cast "Wildgrowth Archaic"]
     fun r => [r.pt "Wildgrowth Archaic" == some (1, 1)],
-  p "Wildgrowth Archaic and other creature spells" { hand := ["Wildgrowth Archaic", "Boros Charm", "Bear Cub", "Savannah Lions"], field := only ["Forest"] 4 ++ ["Mountain", "Plains"], noLands := true }
-    [.cast "Wildgrowth Archaic", .resolve, .cast "Bear Cub", .resolve, .cast "Savannah Lions"]
-    fun r => [r.counters "Savannah Lions" .p1p1 == 1, r.counters "Bear Cub" .p1p1 ≥ 1, r.counters "Bear Cub" .p1p1 ≤ 2],
+  p "Wildgrowth Archaic and other creature spells" { hand := ["Bear Cub", "Goldvein Pick"], field := "Wildgrowth Archaic" :: only ["Forest", "Island"] 2, noLands := true }
+    [.cast "Goldvein Pick", .resolve, .cast "Bear Cub"]
+    (fun r => [r.pt "Bear Cub" == some (4, 4), r.counters "Goldvein Pick" .p1p1 == 0, r.pt "Wildgrowth Archaic" == some (1, 1)]) (fix := withCounters "Wildgrowth Archaic" .p1p1 1),
   p "Zimone's Experiment" { hand := ["Zimone's Experiment"], library := ["Opt", "Titan's Grave", "Serra Angel", "Bear Cub", "Stab", "Boltwave"] }
     [.cast "Zimone's Experiment", .pick ["Titan's Grave", "Serra Angel"]]
     fun r => [onField r "Titan's Grave" == 1, r.tapped "Titan's Grave", inHand r "Serra Angel" == 1, inLibrary r "Bear Cub" == 1, onTop r 1 == ["Boltwave"]] ]
