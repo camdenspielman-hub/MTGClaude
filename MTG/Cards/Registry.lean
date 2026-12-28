@@ -25,7 +25,10 @@ initialize cardExt : SimplePersistentEnvExtension (String × Nat × Name) (Array
     addImportedFn := fun as => as.foldl (· ++ ·) #[]
   }
 
-syntax cardStats := (ppSpace num "/" num)? (&" loyalty " num)? (ppSpace term:max)?
+/-- A power may be printed with a minus sign. -/
+syntax printedPower := ("-" noWs)? num
+
+syntax cardStats := (ppSpace printedPower "/" num)? (&" loyalty " num)? (ppSpace term:max)?
 
 syntax otherFace := &"back " <|> &"adventure " <|> &"prepare " <|> &"other "
 
@@ -48,17 +51,23 @@ private def colorLetters (s : TSyntax `str) : CommandElabM Term := do
 
 private def faceTerm (name line : TSyntax `str) (cost indicator : Term) (stats : TSyntax ``cardStats) :
     CommandElabM Term := do
-  let `(cardStats| $[$p:num / $t:num]? $[loyalty $l:num]? $[$abilities:term]?) := stats
+  let `(cardStats| $[$p:printedPower / $t:num]? $[loyalty $l:num]? $[$abilities:term]?) := stats
     | throwUnsupportedSyntax
   let opt (x : Option (TSyntax `num)) : CommandElabM Term := match x with
     | some x => `(some $x)
+    | none => `(none)
+  let power ← match p with
+    | some p => match p with
+      | `(printedPower| -$n:num) => `(some (-$n))
+      | `(printedPower| $n:num) => `(some $n)
+      | _ => throwUnsupportedSyntax
     | none => `(none)
   let abilities ← match abilities with
     | some a => `(($a : List Ability))
     | none => `(([] : List Ability))
   `(({ name := $name, manaCost := $cost, line := types! $line, abilities := $abilities
        colorIndicator := $indicator
-       power := $(← opt p), toughness := $(← opt t), loyalty := $(← opt l) } : Face))
+       power := $power, toughness := $(← opt t), loyalty := $(← opt l) } : Face))
 
 @[command_elab cardDecl]
 def elabDefcard : CommandElab := fun stx => do
@@ -79,6 +88,7 @@ def elabDefcard : CommandElab := fun stx => do
         | _ => `(Layout.modalDoubleFaced)
       let other ← if word == "back" then faceTerm name' line' (← `(none)) (← colorLetters second) stats'
         else faceTerm name' line' (← costTerm second) (← `([])) stats'
+      let front ← if word == "prepare" then `({ ($front : Face) with prepare := some $other }) else pure front
       elabCommand (← `(def $id : Card := { front := $front, back := some $other, layout := $layout }))
     | _, _, _, _, _ => elabCommand (← `(def $id : Card := { front := $front }))
     record n.getNat ((← getCurrNamespace) ++ id.getId)

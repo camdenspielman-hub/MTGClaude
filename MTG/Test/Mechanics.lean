@@ -32,8 +32,9 @@ private def pieces : Card × Card :=
       layout := .meld },
     cr "Lower" 2 3 3)
 private def student : Card :=
-  { cr "Student" 2 2 2 [static (.replacement (.entersDesignated "prepared")), act (g 1) (.designate me "prepared")] with
-    back := some (half "Recite" 1 [burn 2] .sorcery), layout := .preparation }
+  let recite : Face := half "Recite" 1 [burn 2] .sorcery
+  let body := cr "Student" 2 2 2 [static (.replacement (.entersDesignated "prepared")), act (g 1) (.designate me "prepared")]
+  { front := { body.front with prepare := some recite }, back := some recite, layout := .preparation }
 
 private def dungeonRoom (r : Result) (p : PlayerId) : Option Nat :=
   (r.game.command.find? fun o => (r.game.obj o).owner == p &&
