@@ -6,7 +6,7 @@ import MTG.Cards.TRK.Tokens
 namespace MTG.Cards.TRK
 open Filter Ability
 
-/-- Search for a basic land card or Planet card and put it onto the battlefield tapped. -/
+/-- a tapped basic land or Planet from your library -/
 def terraform : Effect := .search .you (.basicLand ||| planet) 1 .battlefield (tapped := true)
 
 defcard 182 "Adversary by Algorithm" "{2}{G}" "Sorcery" [spell (make 1 illusion33), beamUp (mana! "{3}{G}")]
@@ -26,8 +26,7 @@ defcard 188 "Captain Pike, Fullness of Time" "{1}{G}{G}" "Legendary Creature —
   static (.permission { zone := .library, topOnly := true, filter := .owned, lands := true, spells := false })]
 defcard 189 "Cold-Blooded Crew" "{4}{G}{G}" "Creature — Gorn Warrior" 4/4 [etb (grow T 2) [tgt .creature],
   selfHas [.quality (.cantBeBlockedBy (.creature &&& .powerLE 2))], .cycling (mana! "{2}") .basicLand]
-defcard 190 "Common Goal" "{1}{G}" "Sorcery" [
-  spell (.eachObject T (.damage .current (some T2) none (.stat .power .current))) [tgt .mine 1 2, tgt .enemy]]
+-- GAP 190 Common Goal
 defcard 191 "Culber and Stamets, Star-Crossed" "{3}{G}" "Legendary Creature — Human Doctor Artificer" 3/4 [
   wheneverModes (.enters .self) [mode (grow T) [tgt .creature], mode (.addMana (.anyOneColor 2))]]
 defcard 192 "Dathon and Picard at El-Adrel" "{2}{G}" "Instant" [
@@ -62,7 +61,8 @@ defcard 204 "Jadzia Dax, Living Legacy" "{1}{G}" "Legendary Creature — Trill S
 defcard 205 "Jake Sisko, War Correspondent" "{1}{G}" "Legendary Creature — Human Citizen" 2/2 [
   landfall (.gainLife .you 1 >> .whenC (.cmp .timesResolved .eq 2) (Act.investigate 1))]
 defcard 206 "MACO Strike Team" "{G}" "Creature — Human Soldier" 2/1 [
-  whenever (.becomesTarget .mine .opponents) (make 1 officer11 true)]
+  -- a creature card in your graveyard isn't a creature you control
+  whenever (.becomesTarget .mine .opponents) (make 1 officer11 true) (given := .cmp (countField (.is .event)) .ge 1)]
 defcard 207 "Moopsy" "{G}" "Creature — Beast" 1/1 [.deathtouch, act [.mana (mana! "{2}")] (gain me [.has .reach])]
 defcard 208 "Mugato" "{3}{G}{G}" "Creature — Ape Beast" 6/6 [.reach, .vigilance, .deathtouch]
 defcard 209 "Neelix, Moral Support" "{1}{G}" "Legendary Creature — Talaxian Advisor" 1/1 [etb (make 1 food),

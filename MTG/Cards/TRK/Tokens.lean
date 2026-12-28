@@ -30,7 +30,7 @@ def newPlanet : Face :=
 def spacecraft : Filter := .subtype (.artifact .spacecraft)
 def equipment : Filter := .subtype (.artifact .equipment)
 def planet : Filter := .subtype (.land .planet)
-/-- "artifact creatures you control" -/
+/-- your artifact creatures -/
 def machines : Filter := .artifact &&& .mine
 
 def charge : CounterKind := .named "charge"
@@ -38,19 +38,19 @@ def quest : CounterKind := .named "quest"
 /-- Missions: this has at least `n` quest counters. -/
 def quests (n : Nat) : Cond := .cmp (.counters quest .self) .ge n
 
-/-- "Strange new worlds": the number of differently named lands you control -/
+/-- how many different names your lands have -/
 def newWorlds : Amount := .differentNames (field (.land &&& .yours))
 
 def dilemma (e : Effect) : Ability := whenever (.does .you .faceDilemma) e
 def facedDilemma : Cond := .cmp (.deeds .faceDilemma .you) .ge 1
 
-/-- total power 8 or greater among your creatures -/
+/-- the powers of your creatures add up to at least 8 -/
 def inForce : Cond := .cmp (.total .power (field .mine)) .ge 8
-/-- "Whenever you attack while creatures you control have total power 8 or greater, …" -/
+/-- an attack trigger with a condition on the event: enough power as attackers are declared -/
 def attackInForce (e : Effect) (targets : List TargetSpec := []) : Ability :=
   whenever (.playerAttacks .you .any 1) e targets (given := inForce)
 
-/-- "When this enters, choose one —" and other triggers with modes, of which `lo` to `hi` are chosen -/
+/-- a modal trigger with `lo` to `hi` modes chosen -/
 def whenModes (t : Trigger) (ms : List Mode) (lo hi : Amount := 1) : Ability :=
   .triggered { event := t, body := { modes := ms, lo, hi, modal := true } }
 
@@ -60,43 +60,42 @@ def beamUp (m : ManaCost) : Ability := .kwCost .beamMeUp [.mana m]
 def ship (n : Nat) (p t : Int) (as : List Ability := [.flying]) : List Ability :=
   [.kw .station, .stationed n as (some (p, t))]
 
-/-- "Tap … and put a stun counter on it." -/
+/-- tapped, and kept that way by `n` stun counters -/
 def stun (s : Sel) (n : Amount := 1) : Effect := .tap s >> .putCounters s .stun n
 
-/-- "Exile the top `n` cards of your library.  You may play them until …." -/
+/-- cards from the top of your library can be played from exile for a while -/
 def impulse (n : Amount) (d : Duration) : Effect := .exileTop .you n >> .mayPlay it playIt d
 
-/-- "Exile …, then return it under its owner's control at the beginning of the next end step." -/
+/-- a trip to exile and back (to the owner's side) that takes until the next end step -/
 def blink (s : Sel) : Effect :=
   .exile s >> .note 0 >> .delayed (.begins .endStep .each) (Body.of (.toBattlefield (.ref (.noted 0))))
 
-/-- "At the beginning of the next end step, sacrifice it." -/
+/-- a delayed trigger for the next end step -/
 def sacrificeLater (s : Sel) : Effect := .delayed (.begins .endStep .each) (Body.of (.sacrificeThose s))
 
-/-- "Sacrifice it at the beginning of the next end step", for a Klingon Warrior token -/
+/-- a Klingon Warrior token for one turn -/
 def raider : Effect := make 1 klingon21 >> .note 0 >> sacrificeLater (.ref (.noted 0))
 
-/-- "Whenever this creature deals combat damage to a player, …", granted to all your artifact creatures -/
+/-- all your artifact creatures get this trigger for combat damage to a player -/
 def machinesHit (e : Effect) : Ability := teamHas machines [.addAbility (hitsPlayer e)]
 
-/-- an activation cost of {n} and more, less {1} for each differently named land you control -/
+/-- an activation cost with `n` generic mana, reduced by `newWorlds` -/
 def lessWorlds (n : Nat) (more : ManaCost := []) : List Cost :=
   .generic (.sub n newWorlds) :: if more.isEmpty then [] else [.mana more]
 
-/-- what `turnOver` left on the library, or what was revealed as note 0 and is still there -/
+/-- the cards of note 0 that are still in the library -/
 def leftover : Sel := .all .library (.is (.noted 0))
 
-/-- "Reveal cards until you reveal two land cards.  Put them onto the battlefield and the rest on the bottom."
-The lands are note 1 afterwards. -/
+/-- Turn over cards until there are two lands, which go to the battlefield and become note 1. -/
 def twoLands (tapped : Bool) : Effect :=
   .turnOver .you (.cmp (.count (.only it .land)) .ge 2) >> .note 0 >>
     .toBattlefield (.only it .land) (tapped := tapped) >> .note 1 >> .toLibrary leftover .bottomRandom
 
-/-- "If that creature would die this turn, exile it instead." -/
+/-- for this turn, dying means exile -/
 def exileIfItDies (s : Sel) : Effect :=
   .shield s (.goesElsewhere .self (some .battlefield) .graveyard .exile .top) .endOfTurn
 
-/-- "Look at target opponent's hand": slot 0 -/
+/-- you see the hand of the player in target slot 0 -/
 def lookAtHand : Effect := .lookAt (.all .hand (.ownedBy (.target 0)))
 
 end MTG.Cards.TRK

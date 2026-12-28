@@ -14,9 +14,7 @@ defcard 138 "Beckett Mariner, Impetuous Ensign" "{1}{R}" "Legendary Creature —
     .whenC (.cmp (.counters (.named "promotion") .self) .ge 3)
       (.removeCounters me (.named "promotion") (.counters (.named "promotion") .self) >> damageEach .opponents 2))]
 defcard 139 "Boarding Action" "{1}{R}" "Sorcery" [spell (make 1 klingon21), beamUp (mana! "{2}{R}")]
-defcard 140 "Brazen Bluff" "{R}{R}" "Instant" [
-  spell (.mayDo (.controller (.target 0)) (.exile T) .skip (.castFree (.all .hand (.owned &&& .noncreature)) 1))
-    [tgtSpell (.noncreature &&& .theirs)]]
+-- GAP 140 Brazen Bluff
 defcard 141 "Cantankerous Captain" "{2}{R}" "Creature — Tellarite Officer" 2/3 [
   atYour .beginCombat (pump T 1 0 >> .whenC inForce (gain T [.has .menace])) [tgt .mine]]
 defcard 142 "Captain James T. Kirk" "{2}{R}" "Legendary Creature — Human Officer" 2/2 [
@@ -30,10 +28,7 @@ defcard 145 "D-7 Battle Cruiser" "{1}{R}" "Artifact — Spacecraft" [
   .kw .station, .stationed 3 [atYour .beginCombat raider], .stationed 8 [.flying] (some (3, 3))]
 defcard 146 "Dahar Master" "{3}{R}" "Creature — Klingon Warrior" 4/3 [
   etb (.mayPay .you [.sacrifice 1 (.other &&& .nonland)] (.whenYouDo (Body.of (damageAny 2) [anyTarget])) .skip)]
-defcard 147 "Dominion Infiltration" "{X}{R}{R}{R}" "Sorcery" [
-  spell (.eachObject T (.createCopy .you 1 .current [.has .changeling]) >> .note 0 >>
-    .modify it [.has .haste] .forever >>
-    .delayed (.begins .endStep .each) (Body.of (.exile (.ref (.noted 0))))) [tgt .enemy .x .x]]
+-- GAP 147 Dominion Infiltration
 defcard 148 "Encounter the Unknown" "{1}{R}{R}" "Instant" [
   spellModes [mode (impulse 2 .endOfYourNextTurn), mode (.damage .self (some (field .creature)) (some .each) 2)]]
 defcard 149 "Erica Ortegas, Plucky Pilot" "{3}{R}" "Legendary Creature — Human Pilot" 3/3 [.haste,

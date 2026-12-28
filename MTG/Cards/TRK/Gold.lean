@@ -59,11 +59,7 @@ defcard 246 "Lore, Positronic Provocateur" "{1}{U/B}{U/B}" "Legendary Artifact C
   wheneverModes (.enters .self) [mode (pump T 1 0 [.quality .cantBeBlocked]) [tgt .creature], mode (surveil 2)]]
 defcard 247 "L'Rell, Fierce Visionary" "{1}{B}{R}" "Legendary Creature — Klingon Warrior" 1/4 [atYour .beginCombat raider,
   act [.mana (mana! "{2}"), .sacrifice 1 (.other &&& (.creature ||| .artifact))] (surveil 1)]
-defcard 248 "Mirror Universe Intrusion" "{1}{U}{B}" "Sorcery" [.kicker (mana! "{4}{U}{B}"),
-  .spell { modal := true, altText := true
-           modes := [{ mode (.createCopy .you 1 (.target 0) [.has .menace]) [tgt .enemy] with cond := ~~~.kicked },
-             { mode (.eachObject (field (.creature &&& .controlledBy (.target 0)))
-                 (.createCopy .you 1 .current [.has .menace])) [tgtOpponent] with cond := .kicked }] }]
+-- GAP 248 Mirror Universe Intrusion
 defcard 249 "Nog, Ambitious Cadet" "{B}{G}" "Legendary Creature — Ferengi Rogue" 2/2 [.menace,
   act [.mana (mana! "{1}")] (.whenC (.isA .self (.tribe .rogue)) (.modify me
     [.setSubtypes [.creature .ferengi, .creature .scout], .setPT (some 3) (some 4),

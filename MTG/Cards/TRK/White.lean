@@ -14,12 +14,8 @@ defcard 2 "Andromedan Automatons" "{2}{W}" "Artifact Creature — Android" 3/1 [
 defcard 3 "Antagonist Incorporator" "{1}{W}" "Artifact Creature — Borg" 2/3 [
   machinesHit (.mayPay .you [.mana (mana! "{1}")] (make 1 borg11) .skip)]
 defcard 4 "Assembly Specialist" "{1}{W}" "Artifact Creature — Borg" 1/1 [etb (make 1 borg11)]
-defcard 5 "Brad Boimler, Eager Ensign" "{1}{W}" "Legendary Creature — Human Officer" 2/2 [.lifelink,
-  whenever (.taps .self) (.replace (.putCounters .yours none (.plus 1)) .endOfTurn)]
-defcard 6 "Captain Benjamin Sisko" "{1}{W}" "Legendary Creature — Human Officer" 2/2 [
-  atYour .endStep (make (.deeds .faceDilemma .you) officer11),
-  act [.mana (mana! "{2}{W}{U}{B}{R}{G}"), .tap] (.exileTop .you 5 >>
-    .castFree (.only it (.mvLE (countField (.tribe .officer &&& .yours)))) anyNumber)]
+-- GAP 5 Brad Boimler, Eager Ensign
+-- GAP 6 Captain Benjamin Sisko
 defcard 7 "Captain Jean-Luc Picard" "{2}{W}" "Legendary Creature — Human Officer" 2/3 [
   teamGets (.other &&& .mine) 1 1,
   whenever (.casts .you (.creature ||| spacecraft)) (make 1 officer11),
@@ -36,8 +32,7 @@ defcard 11 "Deanna Troi, Psychic Counsel" "{1}{W}" "Legendary Creature — Betaz
 defcard 12 "DOT-7 Repair Squad" "{3}{W}" "Artifact Creature — Robot" 3/3 [.flying,
   .activated { cost := [.mana (mana! "{1}{W}")], body := Body.of (.untap T) [tgt .creature]
                sorcerySpeed := true, perTurn := some 1 }]
-defcard 13 "Dr. Beverly Crusher" "{2}{W}" "Legendary Creature — Human Doctor" 2/2 [
-  static (.extraTrigger (some (.gainsLife .you)) .yours), whenever (.gainsLife .you) (grow me)]
+-- GAP 13 Dr. Beverly Crusher
 -- GAP 14 Dr. McCoy, Surly Surgeon
 defcard 15 "Emergency Medical Hologram" "{W}" "Artifact Creature — Illusion Doctor" 0/1 [
   etb (grow T >> .gainLife .you 1) [tgt .creature]]
