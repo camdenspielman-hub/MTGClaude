@@ -37,7 +37,8 @@ import MTG.Test.NewWords
 open MTG.Test
 
 /-- The scenarios for each of the newer sets. -/
-def setTests : List (String × List Test) := [("TMT", allTMT), ("SOS", allSOS), ("MSH", allMSH), ("HOB", allHOB), ("FRA", allFRA), ("TRK", allTRK)]
+def setTests : List (String × List Test) :=
+  [("TMT", allTMT), ("SOS", allSOS), ("MSH", allMSH), ("HOB", allHOB), ("FRA", allFRA), ("TRK", allTRK)]
 
 def allTests : List Test :=
   ruleTests ++ keywordTests ++ mechanicTests ++ moreKeywordTests ++ cardTests ++ moreCardTests ++
@@ -62,6 +63,7 @@ def fuzz (first count players : Nat) (commander : Bool) : IO Bool := do
     let r := fuzzGame seed players (commander := commander)
     steps := steps + r.steps
     if r.outcome.isSome then finished := finished + 1
+    else if r.problems.isEmpty then IO.println s!"seed {seed}: stopped on turn {r.last.turn} after {r.steps} steps"
     seen := (seen ++ r.seen).eraseDups
     if !r.problems.isEmpty then
       bad := bad + 1

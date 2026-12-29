@@ -111,14 +111,18 @@ def siegeAbility : Ability :=
   let e : Effect := .seq (.exile (.ref .self)) (.castFree (.ref .it) 1 { cost := .free, back := true })
   .triggered { event := .lastCounterRemoved .defense .self, body := Body.of e }
 
+/-- An ability, and the text that it stands for if it's a keyword. -/
+@[cr "702.1"]
+def AbilityInst.expanded (a : AbilityInst) : List AbilityInst := match a.ability with
+  | .keyword k => a :: k.expand.zipIdx.map fun (b, j) =>
+      { a with ability := b, key.index := 1000 + a.key.index * 20 + j }
+  | _ => [a]
+
 /-- All abilities of an object: those in its text or granted to it, the text that its keywords stand
 for, and the mana abilities that come with basic land types. -/
 @[cr "113.3" "305.6" "702.1"]
 def Chars.allAbilities (c : Chars) (o : ObjId) : List AbilityInst :=
-  let expanded := c.abilities.flatMap fun a => match a.ability with
-    | .keyword k => a :: k.expand.zipIdx.map fun (b, j) =>
-        { a with ability := b, key.index := 1000 + a.key.index * 20 + j }
-    | _ => [a]
+  let expanded := c.abilities.flatMap (·.expanded)
   -- those abilities come from layer 4, so an effect in layer 6 takes them away too
   if c.lostAbilities then expanded else
   let defeated : List AbilityInst := if !c.hasSubtype (.battle .siege) then [] else
@@ -358,28 +362,38 @@ def startView (g : Game) : View :=
         | none => ob
       m.insert o ob.baseChars }
 
-/-- Every static ability that is functioning now, seen from its source (113.6, 604.2). -/
+/-- The static abilities of a certain kind that are functioning now, seen from their sources (113.6, 604.2).
+`scope` is `g.viewScope`, worked out only once by a caller that asks more than once. -/
 @[cr "113.6" "113.6a" "113.6b" "604.1" "604.2" "604.3" "611.3a" "611.3b"]
-def statics (g : Game) (v : View) : List (AbilityInst × Ctx × Static) :=
+def staticsThat (g : Game) (v : View) (scope : List ObjId) (keep : Static → Bool) : List (AbilityInst × Ctx × Static) :=
   let lasting := g.lasting.filterMap fun l => match l.kind with
-    | .rule s => some ({ ability := .static s, key := { obj := l.ctx.source, index := 200000 + l.id },
+    | .rule s => if !keep s then none else
+        some ({ ability := .static s, key := { obj := l.ctx.source, index := 200000 + l.id },
                          since := l.timestamp }, l.ctx, s)
     | _ => none
-  lasting ++ g.viewScope.flatMap fun o =>
+  lasting ++ scope.flatMap fun o =>
     let ob := g.obj o
     if ob.phasedOut then [] else
     let c := (v.map[o]?).getD ob.baseChars
-    (c.allAbilities o).filterMap fun a => match a.ability with
-      | .static s cond zones =>
-        let ctx := ctxFor g c.controller o a.granter
-        if (zones.contains ob.zone || s matches .defines _) && ({ g, v, c := ctx } : Env).cond cond then some (a, ctx, s)
-        else none
-      | _ => none
+    -- the abilities that come with a card type aren't static, so they needn't be looked at here
+    c.abilities.flatMap fun a => if a.ability matches .activated _ | .triggered _ | .spell _ then [] else
+      a.expanded.filterMap fun a => match a.ability with
+        | .static s cond zones =>
+          if !keep s then none else
+          let ctx := ctxFor g c.controller o a.granter
+          if (zones.contains ob.zone || s matches .defines _) && ({ g, v, c := ctx } : Env).cond cond then some (a, ctx, s)
+          else none
+        | _ => none
 
-/-- Continuous effects from static abilities, with the objects each applies to right now. -/
+/-- Every static ability that is functioning now. -/
+def statics (g : Game) (v : View) : List (AbilityInst × Ctx × Static) := g.staticsThat v g.viewScope fun _ => true
+
+/-- Continuous effects from static abilities that change something in this layer, with the objects each applies
+to right now. -/
 @[cr "611.3" "613.6" "604.3" "613.7a"]
-def staticEffects (g : Game) (v : View) : List LiveEffect :=
-  (g.statics v).filterMap fun (a, c, s) =>
+def staticEffects (g : Game) (scope : List ObjId) (ly : Layer) (v : View) : List LiveEffect :=
+  let inLayer (s : Static) : Bool := (s.mods?.getD []).any fun m => m.layer (s matches .defines _) == ly
+  (g.staticsThat v scope inLayer).filterMap fun (a, c, s) =>
     let e : Env := { g, v, c }
     let o := a.key.obj
     let mk (objs : List ObjId) (mods : List Mod) (cda := false) : Option LiveEffect :=
@@ -446,9 +460,9 @@ def LiveEffect.applyIn (l : LiveEffect) (g : Game) (ly : Layer) (v : View) : Vie
 
 /-- Whether applying `b` first would change whether `a` exists or what it applies to (613.8a). -/
 @[cr "613.8" "613.8a"]
-def dependsOn (g : Game) (ly : Layer) (v : View) (a b : LiveEffect) : Bool :=
+def dependsOn (g : Game) (scope : List ObjId) (ly : Layer) (v : View) (a b : LiveEffect) : Bool :=
   if a.id == b.id || a.id.1 == 0 || a.cda != b.cda then false else
-  let after := g.staticEffects (b.applyIn g ly v)
+  let after := g.staticEffects scope ly (b.applyIn g ly v)
   match after.find? (·.id == a.id) with
   | none => true
   | some a' => a'.objs != a.objs
@@ -466,22 +480,23 @@ def Layer.mayInteract (ly : Layer) (es : List LiveEffect) : Bool :=
 /-- The effect to apply next: characteristic-defining abilities first, then by timestamp, except that
 an effect waits for the ones it depends on.  A loop of dependencies is broken by timestamp. -/
 @[cr "613.3" "613.7" "613.8b" "613.8c"]
-def nextEffect (g : Game) (ly : Layer) (v : View) (es : List LiveEffect) : Option LiveEffect :=
+def nextEffect (g : Game) (scope : List ObjId) (ly : Layer) (v : View) (es : List LiveEffect) : Option LiveEffect :=
   let sorted := es.mergeSort fun a b =>
     (a.cda && !b.cda) || (a.cda == b.cda && a.timestamp ≤ b.timestamp)
   if es.length ≤ 1 || !ly.mayInteract es then sorted.head? else
-  (sorted.find? fun a => !(es.any fun b => dependsOn g ly v a b)).orElse fun _ => sorted.head?
+  (sorted.find? fun a => !(es.any fun b => dependsOn g scope ly v a b)).orElse fun _ => sorted.head?
 
 /-- Apply all effects of one layer.  After each one the list of effects is looked at again, because
-abilities may have appeared or disappeared (613.8c).  `fuel` bounds the number of effects. -/
+abilities may have appeared or disappeared (613.8c).  `scope` is `g.viewScope`, `others` are the effects that
+don't come from static abilities, and `fuel` bounds the number of effects. -/
 @[cr "613.6" "613.8c"]
-def runLayer (g : Game) (ly : Layer) : Nat → List (Nat × Nat × Nat) → LayerState → LayerState
+def runLayer (g : Game) (scope : List ObjId) (others : List LiveEffect) (ly : Layer) : Nat → List (Nat × Nat × Nat) → LayerState → LayerState
   | 0, _, s => s
   | fuel + 1, done, s =>
     let hasPart (e : LiveEffect) := e.mods.any fun m => m.layer e.cda == ly
-    let fresh := (g.staticEffects s.v ++ g.counterEffects ++ g.lastingEffects).filter fun e => !s.started.any (·.id == e.id)
+    let fresh := (g.staticEffects scope ly s.v ++ others).filter fun e => !s.started.any (·.id == e.id)
     let todo := (s.started ++ fresh).filter fun e => hasPart e && !done.contains e.id
-    match nextEffect g ly s.v todo with
+    match nextEffect g scope ly s.v todo with
     | none => s
     | some e =>
       -- effects that can't influence each other are applied together
@@ -492,7 +507,7 @@ def runLayer (g : Game) (ly : Layer) : Nat → List (Nat × Nat × Nat) → Laye
           started := s.started ++ todo.filter fun e => !s.started.any (·.id == e.id) }
       else
         let started := if s.started.any (·.id == e.id) then s.started else s.started ++ [e]
-        runLayer g ly fuel (e.id :: done) { v := e.applyIn g ly s.v, started }
+        runLayer g scope others ly fuel (e.id :: done) { v := e.applyIn g ly s.v, started }
 
 /-- Counters change characteristics in layer 7c.  For keyword counters see `counterEffects`. -/
 @[cr "122.1a" "122.1j" "613.4c" "613.1f"]
@@ -519,6 +534,8 @@ def applyCounters (g : Game) (ly : Layer) (v : View) : View :=
 /-- One pass through all layers. -/
 @[cr "613.1" "613.5" "208.3" "208.3a"]
 def runLayers (g : Game) (start : View) (base : View) : View :=
+  let scope := g.viewScope
+  let others := g.counterEffects ++ g.lastingEffects
   let last := Layer.order.foldl (init := ({ v := start, started := [] } : LayerState)) fun s ly =>
     -- power and toughness are reset to their base values as layer 7 begins; see `Game.view`
     let s := if ly == .ptDefine then
@@ -531,7 +548,7 @@ def runLayers (g : Game) (start : View) (base : View) : View :=
       else s
     let s := { s with v := applyCounters g ly s.v }
     let total := 1 + g.lasting.length + 4 * g.objs.size
-    runLayer g ly total [] s
+    runLayer g scope others ly total [] s
   -- a noncreature permanent has no power or toughness (208.3)
   g.battlefield.foldl (init := last.v) fun v o => match v.map[o]? with
     | some c => if c.isCreature || c.power.isNone && c.toughness.isNone then v else

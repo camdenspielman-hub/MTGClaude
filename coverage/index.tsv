@@ -270,9 +270,9 @@ rule	class	declarations or note
 113.3d	cited	MTG.Static
 113.4	info	what abilities are
 113.5	info	what abilities are
-113.6	cited	MTG.Game.statics MTG.Env.triggers MTG.Env.canActivate
-113.6a	cited	MTG.Game.statics
-113.6b	cited	MTG.Game.statics
+113.6	cited	MTG.Game.staticsThat MTG.Env.triggers MTG.Env.canActivate
+113.6a	cited	MTG.Game.staticsThat
+113.6b	cited	MTG.Game.staticsThat
 113.6c	impl	each ability lists the zones it functions in
 113.6d	impl	each ability lists the zones it functions in
 113.6e	impl	each ability lists the zones it functions in
@@ -807,7 +807,7 @@ rule	class	declarations or note
 400.7g	impl	how something was cast or played stays with it (`CastInfo`)
 400.7h	impl	how something was cast or played stays with it (`CastInfo`)
 400.7i	impl	how something was cast or played stays with it (`CastInfo`)
-400.7j	cited	MTG.Ref MTG.Env.follow MTG.Env.acting MTG.Ctx.settle
+400.7j	cited	MTG.Ref MTG.Game.paidWith MTG.Env.follow MTG.Env.acting MTG.Ctx.settle
 400.7k	cited	MTG.Game.rename
 400.7m	out	nontraditional cards, stickers and the sideboard
 400.8	impl	a move from exile to exile makes a new object
@@ -815,7 +815,7 @@ rule	class	declarations or note
 400.10	out	nontraditional cards, stickers and the sideboard
 400.11	cited	MTG.ZoneKind MTG.Game.addOutside
 400.11a	cited	MTG.Game.addOutside
-400.11b	cited	MTG.moveAllAux
+400.11b	cited	MTG.Env.acting MTG.moveAllAux
 400.11c	cited	MTG.execWith
 400.12	impl	such instructions name all cards of the zone
 401.1	cited	MTG.Game.start
@@ -1110,9 +1110,9 @@ rule	class	declarations or note
 603.11	cited	MTG.drawOne
 603.12	cited	MTG.execWith
 603.12a	cited	MTG.execWith
-604.1	cited	MTG.Static MTG.Game.statics
-604.2	cited	MTG.Static MTG.Game.statics
-604.3	cited	MTG.Game.viewScope MTG.Game.statics MTG.Game.staticEffects
+604.1	cited	MTG.Static MTG.Game.staticsThat
+604.2	cited	MTG.Static MTG.Game.staticsThat
+604.3	cited	MTG.Game.viewScope MTG.Game.staticsThat MTG.Game.staticEffects
 604.3a	cited	MTG.Game.viewScope
 604.4	impl	`Static.modifyAttached`
 604.5	cited	MTG.Env.costChanges
@@ -1220,8 +1220,8 @@ rule	class	declarations or note
 611.2e	impl	`EnterHow.mods` applies as the permanent enters
 611.2f	cited	MTG.changeAsCast
 611.3	cited	MTG.Game.staticEffects
-611.3a	cited	MTG.Game.statics MTG.Game.view
-611.3b	cited	MTG.Game.statics
+611.3a	cited	MTG.Game.staticsThat MTG.Game.view
+611.3b	cited	MTG.Game.staticsThat
 611.3c	impl	`EnterHow.mods` applies as the permanent enters
 611.3d	cited	MTG.Permission
 612.1	cited	MTG.Reword MTG.Reword.words MTG.Ability.reword
@@ -1677,7 +1677,7 @@ rule	class	declarations or note
 701.72a	cited	MTG.Act.assimilate
 701.72b	cited	MTG.Act.assimilateCard
 701.72c	cited	MTG.Deed MTG.Act.assimilate
-702.1	cited	MTG.KeywordKind MTG.Keyword MTG.Chars.allAbilities
+702.1	cited	MTG.KeywordKind MTG.Keyword MTG.AbilityInst.expanded MTG.Chars.allAbilities
 702.1a	cited	MTG.Keyword
 702.1b	impl	a keyword granted by an effect is a whole `Keyword`, with its number, cost and quality
 702.1c	impl	a keyword granted by an effect is a whole `Keyword`, with its number, cost and quality
@@ -2211,9 +2211,9 @@ rule	class	declarations or note
 702.130b	impl	every instance of a keyword expands to its own ability (`Keyword.expand`)
 702.131	info	title
 702.131a	cited	MTG.resolveTop
-702.131b	cited	MTG.checkSBA
+702.131b	cited	MTG.gainStanding
 702.131c	impl	a player's designations are permanent and are seen by the next computation
-702.131d	impl	a player's designations are permanent and are seen by the next computation
+702.131d	cited	MTG.gainStanding
 702.132	info	title
 702.132a	cited	MTG.payWithHelp
 702.133	info	title
@@ -2445,9 +2445,9 @@ rule	class	declarations or note
 702.194b	impl	`Cond.kicked`, `Cond.paid` and `CastInfo.tags` record which costs were paid
 702.194c	impl	`Cond.kicked`, `Cond.paid` and `CastInfo.tags` record which costs were paid
 702.195	info	title
-702.195a	cited	MTG.checkSBA
-702.195b	cited	MTG.checkSBA
-702.195c	impl	a player's designations are permanent and are seen by the next computation
+702.195a	cited	MTG.gainStanding
+702.195b	cited	MTG.gainStanding
+702.195c	cited	MTG.gainStanding
 702.196	info	title
 702.196a	cited	MTG.Keyword.text
 702.196b	cited	MTG.Quality MTG.Keyword.text
@@ -2548,11 +2548,11 @@ rule	class	declarations or note
 707.9a	cited	MTG.Face.except
 707.9b	cited	MTG.Face.except
 707.9c	cited	MTG.CopyPart MTG.Face.except
-707.9d	cited	MTG.Mod.apply MTG.Face.except
+707.9d	cited	MTG.Mod.apply MTG.Face.undefining MTG.Face.except
 707.9e	cited	MTG.replaceEntering
 707.9f	cited	MTG.replaceEntering
 707.9g	cited	MTG.replaceEntering
-707.10	cited	MTG.ObjKind MTG.copyOnStack
+707.10	cited	MTG.ObjKind MTG.Obj.castOfCopy MTG.copyOnStack
 707.10a	cited	MTG.copyOnStack
 707.10b	cited	MTG.copyOnStack
 707.10c	cited	MTG.rechooseTargets MTG.copyOnStack
