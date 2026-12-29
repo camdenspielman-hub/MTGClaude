@@ -1,16 +1,28 @@
 # Magic: The Gathering in Lean
 
 The Comprehensive Rules (effective November 6, 2026) as a Lean 4 program that plays the game and
-that theorems can be proved about, with the cards of two sets ported to it: Foundations and Lorwyn
-Eclipsed, 783 different cards in all.
+that theorems can be proved about, with every card of eight sets ported to it, 2,275 different cards in all:
 
-- **Rules.** About 13,500 lines of Lean, no dependencies. Each definition cites the rules it
-  implements, as in `@[cr "704.5a"]`. Of the 2,248 rules that say something to compute and are in
-  scope, 2,244 are implemented and 4 are simplified. Those numbers are the author's
+| Set | Cards | New |
+|---|--:|--:|
+| Foundations (`FDN`) | 517 | 517 |
+| Lorwyn Eclipsed (`ECL`) | 273 | 266 |
+| Teenage Mutant Ninja Turtles (`TMT`) | 195 | 188 |
+| Secrets of Strixhaven (`SOS`) | 271 | 263 |
+| Marvel Super Heroes (`MSH`) | 281 | 275 |
+| The Hobbit (`HOB`) | 193 | 188 |
+| Reality Fracture (`FRA`) | 285 | 277 |
+| Star Trek (`TRK`) | 311 | 301 |
+
+The other cards are also in a set further up.
+
+- **Rules.** About 15,500 lines of Lean, no dependencies. Each definition cites the rules it
+  implements, as in `@[cr "704.5a"]`. Of the 2,250 rules that say something to compute and are in
+  scope, 2,246 are implemented and 4 are simplified. Those numbers are the author's
   claims, not proofs; [COVERAGE.md](COVERAGE.md) lists the decision for each rule that isn't
   implemented.
 - **Cards.** Each card is data, written close to its printed text. All have been compared with
-  the official text, and each is played once by the tests.
+  the official text, and each is used in at least one scenario.
 - **Theorems.** 65, about the same definitions the engine runs.
 
 ## Try it
@@ -31,7 +43,7 @@ That plays a game between two random players with random decks of the ported car
 lake test
 ```
 
-That runs 1,836 scenarios, plays every card once, and plays ten random games, in about a minute.
+That runs 5,532 scenarios, plays every card once, and plays ten random games, in about a minute on four cores.
 After every step of a card test or random game it checks properties such as "no object is in two
 zones" and "nobody gets priority while a state-based action is waiting". The random players see only what
 the rules let them see, and all tests check that nobody is offered a card that's hidden from them.
@@ -49,7 +61,8 @@ The words cards are written with are in `MTG/Cards/Prelude.lean`; the language u
 effects, costs, triggers, filters and static abilities, is in `MTG/Syntax.lean`.
 
 The rules say how the game works, but not every phrase a card can use, so a new set can need new words in
-that language. About 30 of the 273 cards in Lorwyn Eclipsed did.
+that language. About 30 of the 273 cards in Lorwyn Eclipsed did, and 221 of the 1,492 new cards in the six sets
+after it.
 
 A test sets up a position, says what each player does, and checks the result:
 
@@ -91,7 +104,7 @@ function from that view and a question to an answer, and `table` lets several of
 | `Agent` | the scripted and the random player |
 | `Sight` | hidden information: what each player can see, and players who see only that |
 | `Theorems` | what's proved |
-| `Cards/` | Foundations (`FDN`), Lorwyn Eclipsed (`ECL`), and in `Special` a few old cards whose rules need them, such as Shahrazad |
+| `Cards/` | a folder for each set, and in `Special` a few old cards whose rules need them, such as Shahrazad |
 | `Test/` | scenarios, random games, the test driver |
 
 ## What is proved
@@ -128,13 +141,14 @@ matter:
 - **Multiplayer** covers free-for-all and the main rules of Commander. The other variants of sections
   8 and 9 are out of scope, and so are deck construction and tournament rules.
 
-One card differs from its text in play: Sorcerous Spyglass can name only cards that are in
-the game being played, unless the game is given a longer list in `Game.oracle`. Every ported card
+Two cards differ from their text in play: Sorcerous Spyglass and Petrified Hamlet can name only cards that
+are in the game being played, unless the game is given a longer list in `Game.oracle`. Every ported card
 is used in at least one scenario, but a scenario doesn't always try everything its card can do.
 
-Most keywords and many effects are in neither set. They're tested with made-up cards, usually in one
-simple situation, so expect to find more mistakes there than in the two sets, above all where two of
-them meet. Porting Lorwyn Eclipsed turned up several mistakes of that kind.
+130 of the 195 keyword abilities are on none of these cards. They're tested with made-up cards, usually in one
+simple situation, so expect to find more mistakes there, above all where two of them meet. Each new set has
+turned up mistakes of that kind. In the last six sets many of them came to light through official rulings about
+unusual situations, such as a spell with buyback that loses its only target.
 
 ## Checking it
 
