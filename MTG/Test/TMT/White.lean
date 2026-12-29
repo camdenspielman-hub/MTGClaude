@@ -171,16 +171,14 @@ private def white2 : List Test := [
     [.pick ["Super Shredder", "Leonardo, Big Brother"]],
   p "Turtles Forever finds nothing" { hand := ["Turtles Forever"], library := ["Sally Pride, Lioness Leader", "Super Shredder", "Koya, Death from Above", "Leonardo, Big Brother"] }
     [.cast "Turtles Forever", .pick []] fun r => [r.handSize 0 == 0, inLibrary r "Super Shredder" == 1],
-  -- BUG Turtles Forever
-  -- p "Turtles Forever" { hand := ["Turtles Forever"], library := ["Opt", "Sally Pride, Lioness Leader", "Super Shredder", "Koya, Death from Above", "Bear Cub"] }
-  --   [.cast "Turtles Forever", .pick ["Leonardo, Big Brother"], .pick ["Super Shredder"], .pick ["Koya, Death from Above"], .pick ["Sally Pride, Lioness Leader"]]
-  --   (fun r => [inHand r "Leonardo, Big Brother" == 1, inHand r "Super Shredder" == 1, inLibrary r "Koya, Death from Above" == 1, inLibrary r "Sally Pride, Lioness Leader" == 1, r.handSize 0 == 2])
-  --   [.pick ["Super Shredder", "Leonardo, Big Brother"]] (besides ["Leonardo, Big Brother"]),
-  -- BUG Turtles Forever, outside only
-  -- p "Turtles Forever, outside only" { hand := ["Turtles Forever"] }
-  --   [.cast "Turtles Forever", .pick ["Leonardo, Big Brother"], .pick ["Super Shredder"], .pick ["Koya, Death from Above"], .pick ["Sally Pride, Lioness Leader"]]
-  --   (fun r => [inHand r "Leonardo, Big Brother" == 1, inHand r "Super Shredder" == 1, inLibrary r "Koya, Death from Above" == 1, inLibrary r "Sally Pride, Lioness Leader" == 1])
-  --   [.pick ["Super Shredder", "Leonardo, Big Brother"]] (besides ["Leonardo, Big Brother", "Super Shredder", "Koya, Death from Above", "Sally Pride, Lioness Leader"]),
+  p "Turtles Forever" { hand := ["Turtles Forever"], library := ["Opt", "Sally Pride, Lioness Leader", "Super Shredder", "Koya, Death from Above", "Bear Cub"] }
+    [.cast "Turtles Forever", .pick ["Leonardo, Big Brother"], .pick ["Super Shredder"], .pick ["Koya, Death from Above"], .pick ["Sally Pride, Lioness Leader"]]
+    (fun r => [inHand r "Leonardo, Big Brother" == 1, inHand r "Super Shredder" == 1, inLibrary r "Koya, Death from Above" == 1, inLibrary r "Sally Pride, Lioness Leader" == 1, r.handSize 0 == 2])
+    [.pick ["Super Shredder", "Leonardo, Big Brother"]] (besides ["Leonardo, Big Brother"]),
+  p "Turtles Forever, outside only" { hand := ["Turtles Forever"] }
+    [.cast "Turtles Forever", .pick ["Leonardo, Big Brother"], .pick ["Super Shredder"], .pick ["Koya, Death from Above"], .pick ["Sally Pride, Lioness Leader"]]
+    (fun r => [inHand r "Leonardo, Big Brother" == 1, inHand r "Super Shredder" == 1, inLibrary r "Koya, Death from Above" == 1, inLibrary r "Sally Pride, Lioness Leader" == 1])
+    [.pick ["Super Shredder", "Leonardo, Big Brother"]] (besides ["Leonardo, Big Brother", "Super Shredder", "Koya, Death from Above", "Sally Pride, Lioness Leader"]),
   p "Turtles Forever with only three names" { hand := ["Turtles Forever"], library := ["Super Shredder", "Super Shredder", "Koya, Death from Above", "Bear Cub"] }
     [.cast "Turtles Forever"]
     (fun r => [r.handSize 0 == 0, inLibrary r "Super Shredder" == 2, yard r "Turtles Forever" == 1]) (fix := besides ["Leonardo, Big Brother"]),

@@ -136,7 +136,7 @@ private def gone : List Test :=
       [[.cast "Grow", .pick ["Hydra"], .resolve, .cast "Rot", .pick ["Hydra"]]] fun r => [("two of them", r.life 0 == 22), ("dead", has r .graveyard "Hydra")],
     k "a spell that doesn't target it any more" [{ field := [bear, ench "Shield" [act [] (.counterSpell T) [tgtSpell (.targeting (.creature &&& .yours))]]] ++ wastes 1, hand := [instant "Save" 1 [spell (.toHand T) [tgt .creature]]] },
         { field := bear "Cub" :: wastes 1, hand := [instant "Both" 1 [spell (.destroy T >> .destroy T2) [tgt .creature, tgt .creature]]] }]
-      [[.use "Shield", .resolve, .cast "Save", .pick ["Bear"]], [.cast "Both", .pick ["Bear"], .pick ["Cub"]]]
+      [[.use "Shield", .cast "Save", .pick ["Bear"]], [.cast "Both", .pick ["Bear"], .pick ["Cub"]]]
       fun r => [("not countered", has r .graveyard "Cub"), ("saved", has r .hand "Bear")],
     k "fateseal" [{ field := wastes 1, hand := [sorcery "Fate" 1 [spell (Act.fateseal 3)]] }, { library := [bear "A", bear "B", bear "C"] }]
       [[.cast "Fate", .pick ["B"], .pick ["C", "A"]]] fun r => [("C, then A", (((r.game.player 1).library.take 2).map fun o => (r.game.obj o).card.front.name) == ["C", "A"])] ]

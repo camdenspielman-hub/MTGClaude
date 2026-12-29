@@ -300,7 +300,9 @@ def amount (e : Env) : Amount → Int
       | .color c => some c
       | .colorless => none).eraseDups.length
   | .manaSpentOf t => e.c.cast.manaSpent.count t
-  | .spellsBefore r => ((e.refs r).map fun o => (e.g.obj o).cast.earlier).headD 0
+  | .spellsBefore r anyone => ((e.refs r).map fun o =>
+      let c := (e.g.obj o).cast
+      if anyone then c.earlierByAnyone else c.earlier).headD 0
   | .colorsSpent => (e.c.cast.manaSpent.eraseDups.filter (· != .colorless)).length
   | .life w => (e.players w).foldl (fun n p => n + (e.g.player p).life) 0
   | .startingLife w => (e.players w).foldl (fun n p => n + (e.g.player p).startingLife) 0

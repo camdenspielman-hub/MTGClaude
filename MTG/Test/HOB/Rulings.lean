@@ -166,9 +166,8 @@ private def gold : List Test := [
     [.cast "Opt", .resolve, .cast "Patient Instructor", .pick ["Opt"], .pick ["Human Soldier"]] fun r => [r.pt "Human Soldier" == some (2, 2), r.has "Human Soldier" .lifelink],
   p "Ruling: Bard's Company needs its Human only at first" { field := ["Lake-town Lookout"], hand := ["Bard's Company"], theirHand := ["Stab"] } [.wait .beginCombat, .cast "Bard's Company", .wait .endCombat]
     (fun r => [onField r "Bard's Company" == 1, yard r "Lake-town Lookout" == 1]) [.wait .beginCombat, .cast "Stab", .pick ["Lake-town Lookout"]],
-  -- BUG Ruling: Bifur completes a story
-  -- p "Ruling: Bifur completes a story" { field := "Bear Cub" :: tale, hand := ["Bifur, Melodic Rider"] } [.cast "Bifur, Melodic Rider", .pick ["Bear Cub"], .pick ["Bifur, Melodic Rider"]]
-  --   fun r => [r.pt "Bear Cub" == some (3, 3), r.pt "Bifur, Melodic Rider" == some (5, 6)],
+  p "Ruling: Bifur completes a story" { field := "Bear Cub" :: tale, hand := ["Bifur, Melodic Rider"] } [.cast "Bifur, Melodic Rider", .pick ["Bear Cub"], .pick ["Bifur, Melodic Rider"]]
+    fun r => [r.pt "Bear Cub" == some (3, 3), r.pt "Bifur, Melodic Rider" == some (5, 6)],
   p "Ruling: Chief Warg's Company keeps attacking" { field := ["Chief Warg's Company", "Wargling", "Bejeweled Warg"], hand := ["Stab"] }
     [.attack ["Chief Warg's Company"], .wait .declareAttackers, .cast "Stab", .pick ["Wargling"], .wait .endCombat] fun r => [r.life 1 == 15, yard r "Wargling" == 1],
   p "Ruling: hone counters stay with the Equipment" { field := ["Sting, Bilbo's Sword", "Bear Cub", "Savannah Lions"] } [.use "Sting, Bilbo's Sword", .pick ["Bear Cub"], .resolve, .use "Sting, Bilbo's Sword", .pick ["Savannah Lions"]]
@@ -188,9 +187,8 @@ private def gold : List Test := [
 
 private def adventures : List Test := [
   p "Ruling: a countered adventure" { hand := ["Bilbo Baggins, Burglar"], theirHand := ["Cancel"] } [.cast "Bilbo Baggins, Burglar" 1] (fun r => [yard r "Bilbo Baggins, Burglar" == 1, !away r "Take a Glance"]) [.cast "Cancel", .pick ["Take a Glance"]],
-  -- BUG Ruling: an adventure without its target
-  -- p "Ruling: an adventure without its target" { hand := ["Smaug, the Great Calamity"], theirs := ["Bear Cub"], theirHand := ["Unsummon"] } [.cast "Smaug, the Great Calamity" 1, .pick ["Bear Cub"]]
-  --   (fun r => [yard r "Smaug, the Great Calamity" == 1, !away r "Spew Flame"]) [.cast "Unsummon", .pick ["Bear Cub"]],
+  p "Ruling: an adventure without its target" { hand := ["Smaug, the Great Calamity"], theirs := ["Bear Cub"], theirHand := ["Unsummon"] } [.cast "Smaug, the Great Calamity" 1, .pick ["Bear Cub"]]
+    (fun r => [yard r "Smaug, the Great Calamity" == 1, !away r "Spew Flame"]) [.cast "Unsummon", .pick ["Bear Cub"]],
   p "Ruling: exiled, but not by an adventure" { hand := ["Angel of Finality"], yard := ["Bilbo Baggins, Burglar"] } [.cast "Angel of Finality", .pick ["player 0"], .resolve, .cast "Bilbo Baggins, Burglar"]
     (fun r => [exiled r "Bilbo Baggins, Burglar" == 1]) |> impossible,
   p "Ruling: an adventurer card is no sorcery card" { hand := ["Most Decrepit Old Bird"], library := ["Bilbo Baggins, Burglar", "Forest", "Forest", "Opt"] }

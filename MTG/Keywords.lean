@@ -166,7 +166,7 @@ def text (k : Keyword) : List Ability :=
     [casting [.mana [.generic 3]] (if k.kind == .disguise then "disguised" else "face-down")
       { faceDown := true }]
   -- 702.40
-  | .storm => [.triggered { event := .casts .you self, zones := [.stack], body := Body.of (.copySpell .self (.thisTurn .spellsCast .each - 1)) }]
+  | .storm => [.triggered { event := .casts .you self, zones := [.stack], body := Body.of (.copySpell .self (.spellsBefore .self true)) }]
   | .gravestorm => [.triggered { event := .casts .you self, zones := [.stack], body := Body.of (.copySpell .self .permanentsDiedThisTurn) }]
   | .cascade => [.triggered { event := .casts .you self, zones := [.stack], body := Body.of (.exileUntilCheaper (.stat .manaValue .self) false false) }]
   | .ripple => [.triggered { event := .casts .you self, zones := [.stack], body := Body.of (Effect.may

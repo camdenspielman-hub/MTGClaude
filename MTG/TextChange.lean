@@ -104,8 +104,8 @@ def Amount.walk (h : Words m) : Nat → Amount → m Amount
     return Amount.symbols (← (h.color) a0) (← (Sel.walk h n) a1)
   | n + 1, .manaSpentOf a0 => do
     return Amount.manaSpentOf (← (h.mana) a0)
-  | n + 1, .spellsBefore a0 => do
-    return Amount.spellsBefore (← (Ref.walk h n) a0)
+  | n + 1, .spellsBefore a0 a1 => do
+    return Amount.spellsBefore (← (Ref.walk h n) a0) a1
   | n + 1, .manaSpentOn a0 => do
     return Amount.manaSpentOn (← (Ref.walk h n) a0)
   | n + 1, .colorsSpentOn a0 => do

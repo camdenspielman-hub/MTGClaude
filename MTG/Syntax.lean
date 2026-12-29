@@ -275,8 +275,9 @@ inductive Amount where
   | manaSpent
   /-- how much mana of this type was spent -/
   | manaSpentOf (t : ManaType)
-  /-- how many instant and sorcery spells its caster had cast before this spell that turn -/
-  | spellsBefore (r : Ref)
+  /-- how many instant and sorcery spells its caster had cast before this spell that turn, or how many
+  spells of any kind anyone had -/
+  | spellsBefore (r : Ref) (anyone : Bool := false)
   | colorsSpent
   /-- how much mana, and of how many colors, was spent to cast another object -/
   | manaSpentOn (r : Ref)

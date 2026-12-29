@@ -118,8 +118,8 @@ private def blue2 : List Test := [
     fun r => [r.pt "Ray Fillet, Man Ray" == some (3, 3), r.handSize 0 == 1, tappedLands r == 7],
   p "Ray Fillet and somebody else's counter" { field := ["Ray Fillet, Man Ray", "Bear Cub"] } [.use "Ray Fillet, Man Ray"]
     (fun r => [r.pt "Bear Cub" == some (3, 3), r.handSize 0 == 1]) (fix := withCounters "Bear Cub" .p1p1 2),
-  p "Ray Fillet and other counters" { field := ["Ray Fillet, Man Ray", "Bear Cub"] } [.use "Ray Fillet, Man Ray"]
-    (fun r => [r.handSize 0 == 0, tappedLands r == 0, r.counters "Bear Cub" (.named "charge") == 2]) (fix := withCounters "Bear Cub" (.named "charge") 2),
+  cannot <| p "Ray Fillet and other counters" { field := ["Ray Fillet, Man Ray", "Bear Cub"] } [.use "Ray Fillet, Man Ray"]
+    (fun r => [r.counters "Bear Cub" (.named "charge") == 2]) (fix := withCounters "Bear Cub" (.named "charge") 2),
   p "Renet, Temporal Apprentice" { field := ["Savannah Lions"], hand := ["Renet, Temporal Apprentice", "Bear Cub", "Forest"], theirs := ["Serra Angel"], theirHand := ["Resolute Reinforcements"] }
     [.play "Forest", .cast "Bear Cub", .resolve, .wait .main2, .cast "Renet, Temporal Apprentice"]
     (fun r => [inHand r "Bear Cub" == 1, landCount r == 16, onField r "Savannah Lions" == 1, onField r "Serra Angel" == 1, onField r "Soldier" == 0, inHand r "Resolute Reinforcements" 1 == 1,
@@ -171,10 +171,9 @@ private def blueRulings : List Test := [
     [.use "Fugitive Droid", .pick ["Appeal to Eirdu"]]
     (fun r => [r.pt "Bear Cub" == some (2, 2), r.pt "Savannah Lions" == some (2, 1), yard r "Appeal to Eirdu" == 1])
     [.cast "Appeal to Eirdu", .pick ["Savannah Lions", "Bear Cub"]],
-  -- BUG Ruling: Fugitive Droid when the target has left
-  -- p "Ruling: Fugitive Droid when the target has left" { field := ["Fugitive Droid", "Bear Cub"], hand := ["Unsummon"], theirs := ["Savannah Lions"], theirHand := ["Appeal to Eirdu"] }
-  --   [.use "Fugitive Droid", .pick ["Appeal to Eirdu"], .cast "Unsummon", .pick ["Bear Cub"]] (fun r => [r.pt "Savannah Lions" == some (4, 2), yard r "Fugitive Droid" == 1])
-  --   [.cast "Appeal to Eirdu", .pick ["Savannah Lions", "Bear Cub"]],
+  p "Ruling: Fugitive Droid when the target has left" { field := ["Fugitive Droid", "Bear Cub"], hand := ["Unsummon"], theirs := ["Savannah Lions"], theirHand := ["Appeal to Eirdu"] }
+    [.use "Fugitive Droid", .pick ["Appeal to Eirdu"], .cast "Unsummon", .pick ["Bear Cub"]] (fun r => [r.pt "Savannah Lions" == some (4, 2), yard r "Fugitive Droid" == 1])
+    [.cast "Appeal to Eirdu", .pick ["Savannah Lions", "Bear Cub"]],
   p "Ruling: Kitsune's target leaves" { field := ["Bear Cub"], hand := ["Kitsune, Dragon's Daughter"], theirs := ["Serra Angel"], theirHand := ["Unsummon"] }
     [.cast "Kitsune, Dragon's Daughter", .pick ["Bear Cub"], .pick ["Serra Angel"], .yes] (fun r => [inHand r "Bear Cub" == 1, controls r "Serra Angel" 1 == 1])
     [.once "Kitsune, Dragon's Daughter", .cast "Unsummon", .pick ["Bear Cub"]],

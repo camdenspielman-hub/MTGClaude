@@ -113,7 +113,7 @@ def checkSBA : M Bool := do
       (ob.kind == .token || ob.kind == .copy) &&
         -- the copy of a prepare spell stays while its permanent is prepared (723.3c)
         !(ob.kind == .copy && ob.zone == .exile && ob.exiledBy.any fun x =>
-          (g.obj x).live && (g.obj x).designations.contains "prepared")
+          (g.obj x).live && !(g.obj x).phasedOut && (g.obj x).designations.contains "prepared")
   let finished := g.command.filter fun o => match Dungeon.ofCard (g.obj o).card with
     | some d => ((d.rooms[(g.obj o).room]?).map (·.next)).getD [] == [] && !g.hasUnfinishedTrigger o
     | none => false

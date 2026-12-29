@@ -903,7 +903,7 @@ def Env.permissions (e : Env) (p : PlayerId) (o : ObjId) : List Permission :=
     | _ => []
   -- the copy of a prepare spell may be cast by whoever controls the prepared permanent (723.3c)
   let prepared := if ob.kind == .copy && ob.exiledBy.any fun x => (e.g.obj x).live &&
-      (e.g.obj x).designations.contains "prepared" && e.controller x == p then
+      !(e.g.obj x).phasedOut && (e.g.obj x).designations.contains "prepared" && e.controller x == p then
       [{ zone := .exile, tag := "prepare spell" }] else []
   let own := ((if ob.zone == .command then normal else []) ++
     (others.filter (·.1 != o)).map (·.2) ++ fromLasting ++ prepared).flatMap (e.ownWays p o)
@@ -1153,7 +1153,8 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
   let info : CastInfo := {
     wasCast := true, caster := some who, zone := some fromZone, exileAfter := q.exileAfter, counters := q.counters
     sorceryTime := e₀.g.sorceryTiming who, first := !(e₀.g.player who).hasCast
-    earlier := ((← get).player who).stats.instantsAndSorceriesCast
+    earlier := (e₀.g.player who).stats.instantsAndSorceriesCast
+    earlierByAnyone := e₀.g.players.foldl (fun n p => n + p.stats.spellsCast) 0
     tags := if q.tag == "" then [] else [q.tag] }
   let copyOf := if q.fused then some ((e₀.g.obj card).faceFor q) else (g'.obj s).copyOf
   set { g'.modifyObj s (fun o => { o with cast := info, controller := who, copyOf }) with casting := true }
@@ -1491,7 +1492,7 @@ def copyOnStack (who : PlayerId) (s : ObjId) (n : Nat) : M (List ObjId) := do
       { id, kind := if ob.kind == .ability then .ability else .copy
         owner := who, controller := who, zone := .stack, card := ob.card, back := ob.back
         copyOf := ob.copyOf, faceDown := ob.faceDown, chosenType := ob.chosenType
-        cast := { ob.cast with wasCast := false, exileAfter := false }
+        cast := ob.castOfCopy
         text := ob.text.map fun t => { t with ctx := { t.ctx with you := who } } }
     set g
     made := made ++ [id]
@@ -1519,7 +1520,7 @@ def copyAimedAt (who : PlayerId) (s : ObjId) (ts : List Target) : M (List ObjId)
   let mut made : List ObjId := []
   for t in ts do
     let modes := ob.cast.modes.map fun mc => { mc with targets := mc.targets.map (·.map fun _ => t) }
-    let cast : CastInfo := { ob.cast with wasCast := false, exileAfter := false, modes }
+    let cast : CastInfo := { ob.castOfCopy with modes }
     let (g, id) := (← get).newObj fun id =>
       { id, kind := if ob.kind == .ability then .ability else .copy
         owner := who, controller := who, zone := .stack, card := ob.card, back := ob.back

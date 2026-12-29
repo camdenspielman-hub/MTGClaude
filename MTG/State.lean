@@ -69,6 +69,8 @@ structure CastInfo where
   exileAfter : Bool := false
   /-- how many instant and sorcery spells its caster had already cast this turn -/
   earlier : Nat := 0
+  /-- how many spells had been cast this turn by anyone, which is what storm counts (702.40a) -/
+  earlierByAnyone : Nat := 0
   /-- counters that the permission to cast it gives to the creature it becomes -/
   counters : List (CounterKind × Nat) := []
   /-- its caster hadn't cast a spell in this game before -/
@@ -718,6 +720,13 @@ namespace Obj
 def live (o : Obj) : Bool := o.movedTo.isNone && o.zone != .outside
 
 def counter (o : Obj) (k : CounterKind) : Nat := (o.counters.lookup k).getD 0
+
+/-- What a copy of this spell or ability knows about its casting.  The decisions are copied, but a copied
+spell wasn't cast, and no mana was spent on it. -/
+@[cr "707.10"]
+def castOfCopy (o : Obj) : CastInfo :=
+  let c := { o.cast with wasCast := false, exileAfter := false }
+  if o.kind == .ability then c else { c with manaSpent := [], manaFrom := [] }
 
 /-- A bestowed permanent or spell stops being bestowed: it's a creature again (702.103e–g). -/
 @[cr "702.103e" "702.103f"]

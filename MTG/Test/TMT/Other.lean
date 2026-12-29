@@ -121,8 +121,7 @@ private def otherRulings : List Test := [
     (fun r => [onField r "Serra Angel" == 1, inHand r "Henchbots" == 1])
     [.once "Henchbots", .cast "Unsummon", .pick ["Henchbots"]] (tappedAtFirst "Serra Angel"),
   -- the counters it had before the −1/−1 counters arrived count
-  -- BUG Ruling: The Ooze and −1/−1 counters
-  -- p "Ruling: The Ooze and −1/−1 counters" { field := ["The Ooze", "Bear Cub"], hand := ["Blight Rot"] } [.cast "Blight Rot", .pick ["Bear Cub"]] (fun r => [onField r "Mutagen" == 2, yard r "Bear Cub" == 1]) (fix := withCounters "Bear Cub" .p1p1 2),
+  p "Ruling: The Ooze and −1/−1 counters" { field := ["The Ooze", "Bear Cub"], hand := ["Blight Rot"] } [.cast "Blight Rot", .pick ["Bear Cub"]] (fun r => [onField r "Mutagen" == 2, yard r "Bear Cub" == 1]) (fix := withCounters "Bear Cub" .p1p1 2),
   p "Ruling: Technodrome keeps attacking" { field := ["Technodrome"], hand := ["Stab"] }
     [.attack ["Technodrome"], .wait .declareAttackers, .cast "Stab", .pick ["Technodrome"], .wait .endCombat] (fun r => [r.life 1 == 16])
     (fix := withCounters "Technodrome" .p1p1 3),
