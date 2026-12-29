@@ -1,5 +1,6 @@
 import MTG.Cards.Registry
 import MTG.Cards.FRA.Tokens
+import MTG.Cards.SOS.Black
 
 /-! # Reality Fracture: black cards -/
 
@@ -25,7 +26,7 @@ defcard 54 "Extended Absence" "{3}{B}" "Instant" [
 defcard 55 "Extrapolate the Impossible" "{1}{B}" "Sorcery" [
   spell (.findAnywhere .you .any 2 [.outside] >> .reveal it >>
     .whenC (.cmp .thatMuch .eq 2) (.choosePlayer .opponents (.pick .current it 1 1) >> .toHand it))]
--- LATER reprint 56 "Last Gasp"
+reprint 56 "Last Gasp"
 defcard 57 "Lich's Relic" "{B}" "Artifact — Equipment" [
   etb (.mayPay .you [.mana (mana! "{2}")] (.whenYouDo (Body.of (.destroy T) [eachOpp cp])) .skip),
   attachedGets 2 1, .equip (mana! "{2}")]

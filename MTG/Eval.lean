@@ -727,11 +727,15 @@ end
 @[cr "107.1b"]
 def nat (e : Env) (a : Amount) : Nat := (e.amount a).toNat
 
-/-- The objects an instruction acts on: those picked out, wherever this effect has just moved them, as
-long as they still exist.  Cards that a player found outside the game are among them (400.11b). -/
+/-- The objects an instruction acts on: those picked out, wherever this effect has just moved them or paying
+its costs moved them, as long as they still exist.  Cards that a player found outside the game are among
+them (400.11b). -/
 @[cr "608.2b" "400.7j" "400.11b"]
 def acting (e : Env) (s : Sel) : List ObjId :=
-  ((e.select s).map e.follow).eraseDups.filter fun o =>
+  let now (o : ObjId) : ObjId := match e.c.cast.became.lookup o with
+    | some n => if (e.g.obj n).zone.isPublic then e.follow n else o
+    | none => e.follow o
+  ((e.select s).map now).eraseDups.filter fun o =>
     (e.g.obj o).live || (e.g.player (e.g.obj o).owner).outside.contains o
 
 end Env

@@ -1266,9 +1266,8 @@ def castSpell (act : ManaActivator) (who : PlayerId) (card : ObjId) (q : Permiss
   let _ ← tapObjs helpers
   let gone ← sacrificeObjs who victims
   require (gone.length == victims.length) "it's no longer there"
-  info := { info with
+  info := { (← get).paidWith info (paid.objs ++ gone) with
     manaSpent := paid.mana.map (·.type), manaFrom := (paid.mana.filterMap (·.source)).eraseDups
-    paid := paid.objs ++ gone
     tags := info.tags ++ List.replicate (paid.life / 2) "paid life" }
   setInfo info
   -- (i) the spell has been cast
@@ -1373,7 +1372,7 @@ def activateAbility (act : ManaActivator) (who : PlayerId) (i : AbilityInst) (a 
   let (more, less, lessBy) := (← get).env.abilityCostChanges who i a (some s)
   let paid ← payAll act who { base with cast := info } costs (.activate o (g.env.keywordOf i.key)) more less (lessBy := lessBy)
     (life₀ := life)
-  info := { info with manaSpent := paid.mana.map (·.type), paid := paid.objs }
+  info := { (← get).paidWith info paid.objs with manaSpent := paid.mana.map (·.type) }
   modify fun g =>
     let g := g.modifyObj s fun ob => { ob with
       cast := info, text := ob.text.map fun t => { t with ctx := { t.ctx with cast := info } } }

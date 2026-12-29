@@ -40,10 +40,9 @@ private def common : List Test := [
     [.cast "Stab", .pick ["Savannah Lions"], .wait .main2] fun r => [yard r "Darklight Phoenix" == 1],
   p "Extended Absence" { hand := ["Extended Absence"], theirs := ["Serra Angel"] } [.cast "Extended Absence", .pick ["Serra Angel"]]
     fun r => [exiled r "Serra Angel" == 1, r.life 1 == 19, r.life 0 == 21],
-  -- BUG Extrapolate the Impossible
-  -- p "Extrapolate the Impossible" { hand := ["Extrapolate the Impossible"] } [.cast "Extrapolate the Impossible", .pick ["Opt"], .pick ["Stab"]]
-  --   (fun r => [inHand r "Stab" == 1, r.handSize 0 == 1, (r.game.player 0).outside.length == 1]) [.pick ["Stab"]]
-  --   (fun g => (g.addOutside 0 (c "Opt")).addOutside 0 (c "Stab")),
+  p "Extrapolate the Impossible" { hand := ["Extrapolate the Impossible"] } [.cast "Extrapolate the Impossible", .pick ["Opt"], .pick ["Stab"]]
+    (fun r => [inHand r "Stab" == 1, r.handSize 0 == 1, (r.game.player 0).outside.length == 1]) [.pick ["Stab"]]
+    (fun g => (g.addOutside 0 (c "Opt")).addOutside 0 (c "Stab")),
   p "Extrapolate the Impossible with one name" { hand := ["Extrapolate the Impossible"] } [.cast "Extrapolate the Impossible"]
     (fun r => [r.handSize 0 == 0, (r.game.player 0).outside.length == 2]) (fix := fun g => (g.addOutside 0 (c "Opt")).addOutside 0 (c "Opt")),
   p "Lich's Relic" { field := ["Bear Cub"], hand := ["Lich's Relic"], theirs := ["Serra Angel"] }

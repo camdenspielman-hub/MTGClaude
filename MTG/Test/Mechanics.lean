@@ -238,6 +238,16 @@ def turnTests : List Test := [
     [{ field := monk :: doer "Mirror" (.copyToken .you 1 (.target 0) [] false false) [tgt (.type .creature)] :: wastes 2 }, {}]
     [[.use "Monk", .resolve, .use "Mirror", .pick ["Sage"]]]
     fun r => [("the top half", r.count .battlefield "Monk" == 1 && r.count .battlefield "Sage" == 1)],
+  -- the abilities that would define what the copy gets its own values for aren't copied (707.9d)
+  k "a copy with its own power, toughness and creature types"
+    [{ field := [cr "Shifter" 1 2 2 [kw .changeling, .static (.defines [.setPT (some 5) (some 5)]) .always everywhere, kw .devoid],
+                 doer "Mirror" (.copyToken .you 1 (.target 0) [.setPT (some 1) (some 1), .setSubtypes [.creature .bird]] false false)
+                   [tgt (.type .creature)]] ++ wastes 1 }, {}]
+    [[.use "Mirror", .pick ["Shifter"]]]
+    fun r => [("the original", r.pt "Shifter" == some (5, 5)),
+              ("the copy", (r.named .battlefield "Shifter").any fun o => let c := r.game.env.chars o
+                c.power == some 1 && c.toughness == some 1 && c.subtypes == [.creature .bird] && !c.hasSubtype (.creature .elf)
+                  && c.abilities.length == 1)],
   k "a flip card is only its top half elsewhere"
     [{ field := monk :: wastes 2, hand := [bounce] }, {}] [[.use "Monk", .resolve, .cast "Bounce", .pick ["Sage"]]]
     fun r => [("in hand", has r .hand "Monk")],

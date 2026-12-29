@@ -29,8 +29,8 @@ defcard 9 "Captain America, Super-Soldier" "{1}{W}{W}" "Legendary Creature — H
   teamHas (hero &&& .yours &&& .other) [.has .hexproof] shielded]
 defcard 10 "Captain America, Wings of Freedom" "{2}{W}" "Legendary Creature — Human Soldier Hero" 3/1 [
   .flying, .firstStrike, ward1,
-  let x := .stat .toughness .self
-  attacks (pump (field (hero &&& .yours &&& .other)) x x)]
+  let n := .stat .toughness .self
+  attacks (pump (field (hero &&& .yours &&& .other)) n n)]
 defcard 11 "Captain Marvel, Earth's Protector" "{3}{W}{W}" "Legendary Creature — Human Kree Hero" 5/4 [
   .flash, .flying, .lifelink,
   powers (mana! "{5}{W}{W}") (grow me >> .putCounters me (.keyword .indestructible) 1)]

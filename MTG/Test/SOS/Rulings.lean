@@ -68,15 +68,12 @@ private def prepared : List Test := [
     [.cast "Biblioplex Tomekeeper", .pick ["mode 1"], .pick ["Elite Interceptor"]] fun r => [exiled r "Rejoinder" == 0, !isPrepared r "Elite Interceptor"] ]
 
 private def spending : List Test := [
-  /-
-  -- BUG a copy was cast with no colors of mana
   p "Ruling: a copy was cast with no colors of mana" { hand := ["Together as One"], field := "Forest" :: allColors ++ ["Aziza, Mage Tower Captain", "Bear Cub", "Savannah Lions"], noLands := true }
     [.cast "Together as One", .pick ["player 0"], .pick ["player 1"], .yes, .pick ["Aziza, Mage Tower Captain", "Bear Cub", "Savannah Lions"]]
     fun r => [r.tapped "Bear Cub", r.handSize 0 == 5, r.life 1 == 15, r.life 0 == 25],
-  p "Ruling: a copy of a creature spell with converge" { hand := ["Rancorous Archaic", "Choreographed Sparks"], field := allColors ++ ["Mountain", "Mountain"], noLands := true }
-    [.cast "Rancorous Archaic", .cast "Choreographed Sparks", .pick ["mode 1"], .pick ["Rancorous Archaic"]]
+  p "Ruling: a copy of a creature spell with converge" { hand := ["Rancorous Archaic", "Choreographed Sparks"], field := "Zaffai and the Tempests" :: allColors, noLands := true }
+    [.cast "Rancorous Archaic", .cast "Choreographed Sparks" 1, .pick ["mode 1"], .pick ["Rancorous Archaic"]]
     fun r => [((r.named .battlefield "Rancorous Archaic").filterMap fun o => (r.game.env.chars o).power).mergeSort == [2, 7]],
-  -/
   p "Ruling: converge without paying mana" { field := ["Zaffai and the Tempests"], hand := ["Snarl Song"] } [.cast "Snarl Song" 1] fun r => [onField r "Fractal" == 0, r.life 0 == 20, tappedLands r == 0],
   p "Ruling: mana spent on a flashback cost" { field := ["Thunderdrum Soloist"], yard := ["Tome Blast"], theirs := ["Bear Cub"] } [.cast "Tome Blast", .pick ["Bear Cub"]]
     fun r => [r.life 1 == 17, yard r "Bear Cub" == 1],
@@ -207,11 +204,8 @@ private def copying : List Test := [
     [.cast "Muse's Encouragement", .resolve, .cast "Muse's Encouragement"] fun r => [onField r "Colorstorm Stallion" == 4],
   p "Ruling: storm counts every spell cast" { field := ["Prismari, the Inspiration"], hand := ["Boltwave", "Boltwave"], theirHand := ["Opt"] }
     [.wait .main2, .cast "Boltwave", .resolve, .cast "Boltwave"] (fun r => [r.life 1 == 5]) [.cast "Opt", .pick []],
-  /-
-  -- BUG storm copies when the spell is countered
   p "Ruling: storm copies when the spell is countered" { field := ["Prismari, the Inspiration"], hand := ["Opt", "Boltwave"], theirHand := ["Cancel"] } [.cast "Opt", .pick [], .resolve, .wait .main2, .cast "Boltwave"]
     (fun r => [r.life 1 == 17, yard r "Boltwave" == 1]) [.wait .main2, .cast "Cancel", .pick ["Boltwave"]],
-  -/
   p "Ruling: cascade when the spell is countered" { hand := ["Quandrix, the Proof"], library := ["Forest", "Bear Cub"], theirHand := ["Cancel"] } [.cast "Quandrix, the Proof", .yes]
     (fun r => [onField r "Bear Cub" == 1, yard r "Quandrix, the Proof" == 1]) [.cast "Cancel", .pick ["Quandrix, the Proof"]],
   p "Ruling: Improvisation Capstone and X" { hand := ["Improvisation Capstone"], library := ["Mathemagics", "Quick Study", "Boltwave"] } [.cast "Improvisation Capstone", .pick ["Mathemagics"], .pick ["player 0"]]

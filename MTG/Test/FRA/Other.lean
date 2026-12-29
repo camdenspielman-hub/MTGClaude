@@ -178,10 +178,12 @@ private def rulings : List Test := [
   { p "Ruling: their prepared creature" { field := ["Hexhaven Dueling Arena"], theirs := ["Konstrari Improviser"] }
       [.use "Hexhaven Dueling Arena", .pick ["Konstrari Improviser"], .resolve, .cast "Soul Tether"] fun r => [onField r "Heartwood" == 0] with unfinished := true },
   -- the copy in exile exists only while the prepared creature does, and what is phased out is treated as if it didn't exist (702.26b)
-  -- BUG Ruling: a prepared creature phases out
-  --   { t "Ruling: a prepared creature phases out" [{ field := rainbow, hand := [c "Konstrari Improviser", Made.instant "Fade" 1 [spell (.phaseOut (.ref (.target 0))) [{ filter := some .creature }]]] }, {}]
-  --       [[.cast "Konstrari Improviser", .resolve, .cast "Fade", .pick ["Konstrari Improviser"], .resolve, .cast "Soul Tether", .wait .main2]] fun r => [("no copy", r.game.exile.isEmpty)]
-  --       with unfinished := true },
+    t "Ruling: a prepared creature phases out" [{ field := rainbow, hand := [c "Konstrari Improviser", Made.instant "Fade" 1 [spell (.phaseOut (.ref (.target 0))) [{ filter := some .creature }]]] }, {}]
+    [[.cast "Konstrari Improviser", .resolve, .cast "Fade", .pick ["Konstrari Improviser"], .wait .main2]] fun r => [("no copy", r.game.exile.isEmpty)],
+  -- the new copy comes in the next untap step
+  t "Ruling: a prepared creature phases in" [{ field := rainbow, hand := [c "Konstrari Improviser", Made.instant "Fade" 1 [spell (.phaseOut (.ref (.target 0))) [{ filter := some .creature }]]] }, {}]
+    [[.cast "Konstrari Improviser", .resolve, .cast "Fade", .pick ["Konstrari Improviser"], .resolve, .cast "Soul Tether"]]
+    fun r => [("next turn", r.game.turn == 7), ("cast", r.count .battlefield "Heartwood" == 1)],
   p "Ruling: Codie, Ravenous Codex's copy of a countered spell" { field := ["Codie, Ravenous Codex"], hand := ["Konstrari Improviser"], theirHand := ["Countersculpt"] }
     [.cast "Konstrari Improviser", .resolve, .cast "Soul Tether"] (fun r => [onField r "Heartwood" == 1]) [.once "Konstrari Improviser", .cast "Countersculpt", .pick ["mode 1"], .pick ["Soul Tether"]]]
 

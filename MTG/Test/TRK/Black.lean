@@ -94,6 +94,10 @@ private def second : List Test := [
     [.cast "Burst Lightning", .no, .pick ["player 1"], .wait .endStep] fun r => [r.life 1 == 16, r.life 0 == 22, r.has "Gul Dukat, Colonial Prefect" .menace],
   p "Gul Dukat on the other player's turn" { field := ["Gul Dukat, Colonial Prefect"], theirHand := ["Burst Lightning"] } [.wait .endStep, .wait .upkeep, .wait .endStep]
     (fun r => [r.life 1 == 16, r.life 0 == 22]) [.wait .main1 true, .cast "Burst Lightning", .no, .pick ["player 1"]],
+  -- each of them loses their own number again, and the total is gained
+  t "Gul Dukat and two opponents" [{ field := rainbow ++ [c "Gul Dukat, Colonial Prefect"], hand := [c "Burst Lightning", c "Burst Lightning"] }, {}, {}]
+    [[.cast "Burst Lightning", .no, .pick ["player 1"], .resolve, .cast "Burst Lightning", .no, .pick ["player 2"], .wait .cleanup]]
+    fun r => [("first", r.life 1 == 16), ("second", r.life 2 == 16), ("gained", r.life 0 == 24)],
   p "He's Dead, Jim" { hand := ["He's Dead, Jim"], theirs := ["Serra Angel"], library := ["Opt"] } [.cast "He's Dead, Jim", .pick ["Serra Angel"], .pick ["Opt"]]
     fun r => [yard r "Serra Angel" == 1, yard r "Opt" == 1],
   p "Hive Mind Coprocessor" { field := ["Hive Mind Coprocessor", "Vexing Drone"] } [.attack ["Hive Mind Coprocessor", "Vexing Drone"], .yes, .no, .wait .main2]

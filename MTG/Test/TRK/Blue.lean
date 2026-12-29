@@ -158,21 +158,17 @@ private def third : List Test := [
     fun r => [controls r 0 "Serra Angel" == 1, r.handSize 1 == 3, r.handSize 0 == 0],
   p "Rules of Acquisition, give" { field := ["Bear Cub"], hand := ["Rules of Acquisition"] }
     [.cast "Rules of Acquisition", .pick ["mode 1"], .pick ["player 1"], .pick ["Bear Cub"]] fun r => [controls r 1 "Bear Cub" == 1, r.handSize 0 == 3, r.handSize 1 == 0],
-  -- BUG Scotty, Miracle Worker
-  -- p "Scotty, Miracle Worker" { field := ["Scotty, Miracle Worker", "Bear Cub"], yard := ["Opt", "Stab"] } [.cast "Opt"]
-  --   fun r => [inHand r "Bear Cub" == 1, onField r "Scotty, Miracle Worker" == 1, exiled r "Opt" == 1, yard r "Stab" == 1, r.handSize 0 == 2, tappedLands r == 1],
-  -- BUG Scotty can't beam up alone
-  -- p "Scotty can't beam up alone" { field := ["Scotty, Miracle Worker"], yard := ["Opt"] } [.cast "Opt"]
-  --   fun r => [onField r "Scotty, Miracle Worker" == 1, yard r "Opt" == 1],
-  -- BUG Scotty is chosen, but somebody else goes
-  -- p "Scotty is chosen, but somebody else goes" { field := ["Scotty, Miracle Worker", "Bear Cub", "Savannah Lions"], yard := ["Opt"] }
-  --   [.cast "Opt", .pick ["Scotty, Miracle Worker", "Savannah Lions"]] fun r => [onField r "Scotty, Miracle Worker" == 1, inHand r "Savannah Lions" == 1],
+  p "Scotty, Miracle Worker" { field := ["Scotty, Miracle Worker", "Bear Cub"], yard := ["Opt", "Stab"] } [.cast "Opt"]
+    fun r => [inHand r "Bear Cub" == 1, onField r "Scotty, Miracle Worker" == 1, exiled r "Opt" == 1, yard r "Stab" == 1, r.handSize 0 == 2, tappedLands r == 1],
+  p "Scotty can't beam up alone" { field := ["Scotty, Miracle Worker"], yard := ["Opt"] } [.cast "Opt"]
+    fun r => [onField r "Scotty, Miracle Worker" == 1, yard r "Opt" == 1],
+  p "Scotty is chosen, but somebody else goes" { field := ["Scotty, Miracle Worker", "Bear Cub", "Savannah Lions"], yard := ["Opt"] }
+    [.cast "Opt", .pick ["Scotty, Miracle Worker", "Savannah Lions"]] fun r => [onField r "Scotty, Miracle Worker" == 1, inHand r "Savannah Lions" == 1],
   p "Scotty and Marooned" { field := ["Scotty, Miracle Worker", "Bear Cub", "Savannah Lions"], hand := ["Marooned"], yard := ["Opt"] }
     [.cast "Marooned", .pick ["Bear Cub"], .no, .resolve, .cast "Opt", .pick ["Bear Cub", "Savannah Lions"]]
     fun r => [onField r "Bear Cub" == 1, inHand r "Savannah Lions" == 1],
-  -- BUG Scotty and a marooned creature
-  -- p "Scotty and a marooned creature" { field := ["Scotty, Miracle Worker", "Bear Cub"], hand := ["Marooned"], yard := ["Opt"] }
-  --   [.cast "Marooned", .pick ["Bear Cub"], .no, .resolve, .cast "Opt"] fun r => [onField r "Bear Cub" == 1, yard r "Opt" == 1],
+  p "Scotty and a marooned creature" { field := ["Scotty, Miracle Worker", "Bear Cub"], hand := ["Marooned"], yard := ["Opt"] }
+    [.cast "Marooned", .pick ["Bear Cub"], .no, .resolve, .cast "Opt"] fun r => [onField r "Bear Cub" == 1, yard r "Opt" == 1],
   p "Scotty in combat" { field := ["Scotty, Miracle Worker", "Bear Cub"], yard := ["Opt"] }
     [.wait .beginCombat, .cast "Opt"] fun r => [exiled r "Opt" == 1, r.game.step == .main2, r.game.turn == 5],
   p "Scotty on the other player's turn" { field := ["Scotty, Miracle Worker", "Bear Cub"], yard := ["Opt"] }

@@ -1973,7 +1973,7 @@ def activateMana : Nat → ManaActivator
     let c := { c with cast := { x } }
     let (more, less, lessBy) := e.abilityCostChanges who i a
     let paid ← payAll (activateMana depth) who c a.cost (.activate key.obj (e.keywordOf key)) more less (lessBy := lessBy)
-    let c := { c with cast.paid := paid.objs, cast.manaSpent := paid.mana.map (·.type)
+    let c := { c with cast := { (← get).paidWith c.cast paid.objs with manaSpent := paid.mana.map (·.type) }
                       tappedForMana := a.cost.contains .tap
                       began := (← get).clock }
     modify fun g => { g with

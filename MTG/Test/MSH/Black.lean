@@ -13,7 +13,6 @@ private def black1 : List Test := [
   never <| p "Arnim Zola and a small graveyard" { field := ["Arnim Zola, Bio-Fanatic"], yard := ["Bear Cub", "Opt"] } [.use "Arnim Zola, Bio-Fanatic"] fun r => [onField r "Villain" == 0],
   p "Baron Helmut Zemo" { field := ["Baron Helmut Zemo"], hand := ["Agents of HYDRA"], library := ["Opt"] } [.cast "Agents of HYDRA"]
     fun r => [r.pt "Baron Helmut Zemo" == some (4, 4), yard r "Opt" == 1],
-  -- BUG Baron Helmut Zemo boasts
   /- p "Baron Helmut Zemo boasts" { field := ["Baron Helmut Zemo"], yard := ["Super-Skrull", "Super-Skrull", "Super-Skrull", "Phyrexian Arena", "Doctor Doom", "Elektra, Daughter of the Hand", "Opt"] }
     [.attack ["Baron Helmut Zemo"], .wait .main2, .use "Baron Helmut Zemo",
       .pick ["Super-Skrull", "Super-Skrull", "Super-Skrull", "Phyrexian Arena", "Doctor Doom", "Elektra, Daughter of the Hand"],

@@ -15,13 +15,15 @@ def busy (card : Card) : Game :=
   let lands := List.replicate 6 (named "Plains") ++ List.replicate 6 (named "Island") ++
     List.replicate 6 (named "Swamp") ++ List.replicate 6 (named "Mountain") ++
     List.replicate 6 (named "Forest")
+  -- seven cards, which is enough for threshold, among them a Hero and a Villain
   let yard := [named "Bear Cub", named "Opt", named "Dragon Fodder", named "Diregraf Ghoul",
-    named "Goldvein Pick"]
+    named "Goldvein Pick", named "Hero in Training", named "Agents of HYDRA"]
   let me : Side := { field := lands ++ [named "Bear Cub", named "Swab Goblin", named "Goldvein Pick"]
                      hand := [card, named "Swamp", named "Bear Cub", named "Changeling Wayfinder"], graveyard := yard
                      library := [named "Forest", named "Bear Cub", named "Opt", named "Goldvein Pick"] }
   let you : Side := { field := lands ++ [named "Diregraf Ghoul", named "Serra Angel",
-                        named "Goldvein Pick", named "Kaito, Cunning Infiltrator", named "Pacifism"]
+                        named "Goldvein Pick", named "Kaito, Cunning Infiltrator", named "Pacifism",
+                        named "Rogue's Passage"]
                       hand := [named "Opt", named "Raging Redcap"], graveyard := yard }
   let g := position [me, you]
   -- give the planeswalker loyalty, and tap and enchant things
@@ -43,6 +45,10 @@ inductive Setting where
   | calm
   /-- the other player has just cast this in theirs -/
   | answering (spell : String)
+  /-- the same, but you pay the second of two costs that the card gives a choice of -/
+  | answeringOtherwise (spell : String)
+  /-- you've just cast this yourself -/
+  | following (spell : String)
   /-- you are attacking -/
   | attacking
 
@@ -64,9 +70,9 @@ def playIn (card : Card) (part : Part) (setting : Setting) : List String := Id.r
     | .other => [.cast name 1]
     | .prepared => [.cast ((card.back.map (·.name)).getD "")]
   -- when answering, the other player has the turn and this one holds the card
-  let mine := match setting with | .answering _ => 1 | _ => 0
+  let mine := match setting with | .answering _ | .answeringOtherwise _ => 1 | _ => 0
   let g₀ := match setting with
-    | .answering s => busy (named s)
+    | .answering s | .answeringOtherwise s => busy (named s)
     | _ => busy card
   let g₀ := if mine == 1 then
       (g₀.newObj fun id => { id, owner := 1, controller := 1, zone := .hand, card }).1 else g₀
@@ -78,6 +84,8 @@ def playIn (card : Card) (part : Part) (setting : Setting) : List String := Id.r
   let script : List (List Say) := match setting with
     | .calm => [play, []]
     | .answering s => [[.wait .main1, .cast s], play]
+    | .answeringOtherwise s => [[.wait .main1, .cast s], play ++ [.pick ["mode 1"]]]
+    | .following s => [.cast s :: play, []]
     | .attacking => [.attack ["Bear Cub"] :: .wait .declareAttackers :: play, []]
   let total := g₀.objs.size
   let mut g := g₀
@@ -100,10 +108,11 @@ def playIn (card : Card) (part : Part) (setting : Setting) : List String := Id.r
 /-- Play a card in the first setting that allows it. -/
 def playOne (card : Card) : List String :=
   let settings : List Setting :=
-    [.calm, .answering "Raging Redcap", .answering "Stab", .answering "Bear Cub", .attacking]
+    [.calm, .answering "Raging Redcap", .answering "Stab", .answering "Bear Cub", .attacking,
+     .following "Bear Cub", .answeringOtherwise "Stab"]
   let try_ (part : Part) : List String :=
     (settings.foldl (init := (none : Option (List String))) fun found s => match found with
-      | some ["couldn't be played"] | none => some (playIn card part s)
+      | some ["couldn't be played"] | some ["still in hand"] | none => some (playIn card part s)
       | done => done).getD []
   try_ .front ++ match card.layout with
     | .adventure | .modalDoubleFaced => (try_ .other).map (s!"other face: {·}")

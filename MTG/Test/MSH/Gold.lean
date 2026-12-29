@@ -118,7 +118,6 @@ private def gold3 : List Test := [
     fun r => [fieldOf r "Serra Angel" 1 == 1, yard r "Bear Cub" == 1, yard r "The Super Hero Civil War" == 1],
   p "Taskmaster, Mercenary Mimic" { field := ["Taskmaster, Mercenary Mimic"], theirs := ["Serra Angel"] } (nextMain ++ [.pick ["Serra Angel"], .resolve])
     fun r => [r.pt "Taskmaster, Mercenary Mimic" == some (4, 4), r.has "Taskmaster, Mercenary Mimic" .flying, onField r "Serra Angel" == 1],
-  -- BUG Taskmaster's creature types
   /- p "Taskmaster's creature types" { field := ["Taskmaster, Mercenary Mimic"], theirs := ["Serra Angel"] } (nextMain ++ [.pick ["Serra Angel"], .resolve])
     fun r => [hasType r "Taskmaster, Mercenary Mimic" .mercenary, hasType r "Taskmaster, Mercenary Mimic" .villain, !hasType r "Taskmaster, Mercenary Mimic" .angel], -/
   p "Taskmaster and a card in a graveyard" { field := ["Taskmaster, Mercenary Mimic"], theirYard := ["Aerial Doombot"] } (nextMain ++ [.pick ["Aerial Doombot"], .resolve])

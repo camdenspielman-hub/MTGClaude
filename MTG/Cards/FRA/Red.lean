@@ -1,5 +1,6 @@
 import MTG.Cards.Registry
 import MTG.Cards.FRA.Tokens
+import MTG.Cards.MSH.Red
 
 /-! # Reality Fracture: red cards -/
 
@@ -10,7 +11,7 @@ defcard 72 "Ajani's Anguish" "{X}{R}" "Enchantment" [etb (damageAny .x) [anyTarg
 defcard 73 "Artifist Acumen" "{R}" "Sorcery" [spell (gain (field .mine) [.has .firstStrike] >> .draw .you 1)]
 defcard 74 "Awaken the Inferno" "{4}{R}" "Sorcery" [
   spell (damageTo T 6 >> grow T2) [tgt (cp &&& .theirs), upTo 1 .mine], basicLandcycling2]
--- LATER reprint 75 "Blazing Crescendo"
+reprint 75 "Blazing Crescendo"
 defcard 76 "Chandra's Emberling" "{2}{R}" "Creature — Gremlin Elemental" 2/2 [.haste,
   whenever (.casts .you .noncreature) (grow me)]
 defcard 77 "Command the Stage" "{2}{R}" "Sorcery" [

@@ -65,6 +65,8 @@ structure CastInfo where
   manaFrom : List ObjId := []
   /-- the objects used to pay costs -/
   paid : List ObjId := []
+  /-- those of them that paying the costs moved to another zone, as the objects they became (400.7j) -/
+  became : List (ObjId × ObjId) := []
   /-- exile this instead of putting it anywhere else when it leaves the stack -/
   exileAfter : Bool := false
   /-- how many instant and sorcery spells its caster had already cast this turn -/
@@ -798,6 +800,11 @@ def getCount {α} [BEq α] (l : List (α × Nat)) (k : α) : Nat := (l.lookup k)
 namespace Game
 
 def obj (g : Game) (o : ObjId) : Obj := g.objs[o]?.getD default
+
+/-- What a spell or ability remembers of the objects that were just used to pay its costs. -/
+@[cr "400.7j"]
+def paidWith (g : Game) (c : CastInfo) (paid : List ObjId) : CastInfo :=
+  { c with paid, became := paid.filterMap fun o => (g.obj o).movedTo.map ((o, ·)) }
 
 /-- The copy effects in force, in timestamp order: those that last for a while (707.4), and Auras that make
 what they enchant a copy of something chosen as they entered (707.2c). -/

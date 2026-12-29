@@ -215,15 +215,34 @@ def Mod.apply (e : Env) (src : ObjId) (tag : Nat) (o : ObjId) (c : Chars) : Mod 
 
 /-! ## Exceptions to copying -/
 
+/-- What an ability that defines characteristics can define. -/
+inductive Defined
+  | creatureTypes | colors | powerToughness
+  deriving BEq
+
+/-- Without the abilities that define these characteristics.  When a copy gets its own values for them, those
+abilities aren't copied (707.9d). -/
+@[cr "707.9d"]
+def Face.undefining (f : Face) (d : Defined) : Face :=
+  let about : Mod → Bool
+    | .addSubtypes _ | .setSubtypes _ | .allCreatureTypes => d == .creatureTypes
+    | .setColors _ | .addColors _ => d == .colors
+    | .setPT _ _ => d == .powerToughness
+    | _ => false
+  { f with abilities := f.abilities.filter fun
+    | .keyword k => !(k.kind == .changeling && d == .creatureTypes || k.kind == .devoid && d == .colors)
+    | .static (.defines ms) .. => !ms.any about
+    | _ => true }
+
 /-- "… except it has haste and its name is …": changes that become part of the copiable values of a
 copy.  Only changes that make sense there have an effect. -/
 @[cr "707.9" "707.9a" "707.9b" "707.9c" "707.9d"]
 def Face.except (f : Face) (ms : List Mod) (original : Face := {}) : Face :=
   ms.foldl (init := f) fun f m => match m with
-    | .keep .colors => { f with colorsAre := some original.colors }
+    | .keep .colors => { f.undefining .colors with colorsAre := some original.colors }
     | .keep .name => { f with name := original.name }
-    | .keep .powerToughness => { f with power := original.power, toughness := original.toughness }
-    | .keep .types => { f with line := original.line }
+    | .keep .powerToughness => { f.undefining .powerToughness with power := original.power, toughness := original.toughness }
+    | .keep .types => { f.undefining .creatureTypes with line := original.line }
     | .keep .abilities => { f with abilities := original.abilities }
     | .keep .manaCost => { f with manaCost := original.manaCost, colorsAre := some f.colors }
     | .name s => { f with name := s }
@@ -235,16 +254,17 @@ def Face.except (f : Face) (ms : List Mod) (original : Face := {}) : Face :=
       { f with line.supertypes := f.line.supertypes.filter (!ts.contains ·) }
     | .addSubtypes ts =>
       { f with line.subtypes := f.line.subtypes ++ ts.filter (!f.line.subtypes.contains ·) }
+    | .setSubtypes ts => { f.undefining .creatureTypes with line.subtypes := ts }
     | .removeTypes ts => { f with line.types := f.line.types.filter (!ts.contains ·) }
     | .noManaCost => { f with manaCost := none }
-    | .setColors cs => { f with colorsAre := some cs }
+    | .setColors cs => { f.undefining .colors with colorsAre := some cs }
     | .addAbility a => { f with abilities := f.abilities ++ [a] }
     | .loseAllAbilities => { f with abilities := [] }
     | .setPT p t =>
       let lit : Option Amount → Option Int → Option Int
         | some (.lit n), _ => some n
         | _, old => old
-      { f with power := lit p f.power, toughness := lit t f.toughness }
+      { f.undefining .powerToughness with power := lit p f.power, toughness := lit t f.toughness }
     | _ => f
 
 /-- The point of view of one of an object's abilities. -/
