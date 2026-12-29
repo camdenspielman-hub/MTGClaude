@@ -14,7 +14,10 @@ defcard 244 "Captain America's Shield" "{2}" "Legendary Artifact — Equipment" 
   attachedGets 0 8 [.has .vigilance],
   whenever (.attacks (.is .attached)) (.tap T) [tgt (.creature &&& .controlledBy .event)],
   .equip (mana! "{2}")]
--- GAP 245 Cosmic Cube
+defcard 245 "Cosmic Cube" "{5}" "Artifact" [ward2,
+  whenever (.playerAttacks .you .creature 1) (.lookAt (.top .you 6) >> .note 0 >>
+    .castFree it 1 { cost := .free, filter := .mvLE (.greatest .power (field (.mine &&& .attacking))) } >>
+    .toLibrary (.all .library (.is (.noted 0))) .bottomRandom)]
 defcard 246 "Dependable Quinjet" "{3}" "Artifact — Vehicle" 3/3 [.flying, tapForAny, .crew 4]
 defcard 247 "H.E.R.B.I.E. Scout Unit" "{4}" "Artifact Creature — Robot Scout" 2/1 [.flying,
   etb (.draw .you 1 >> .chooseObjects .you .hand (.land &&& .owned) 0 1 >> .toBattlefield it (tapped := true))]
@@ -33,7 +36,9 @@ defcard 250 "Super-Adaptoid" "{2}" "Legendary Artifact Creature — Robot Villai
   whenever (.either (.enters .self) (.attacks .self)) (.all ([.haste, .flying, .firstStrike, .doubleStrike,
     .deathtouch, .indestructible, .lifelink, .menace, .reach, .trample, .vigilance].map learn))
     [tgt (.creature &&& .other)]]
--- GAP 251 The Ten Rings
+defcard 251 "The Ten Rings" "{8}" "Legendary Artifact" [static (.player .you (.maxHandSize 10)),
+  let hand : Amount := .count (.all .hand .owned)
+  atYour .endStep (.draw .you (10 - hand)) (cond := .cmp hand .lt 10)]
 defcard 252 "Ultron, Artificial Malevolence" "{3}" "Legendary Artifact Creature — Robot Villain" 2/4 [
   whenever (.enters (.artifact &&& .nontoken &&& .yours &&& .other)) (.mayPay .you [.mana (mana! "{2}")]
     (.createCopy .you 1 .event >> .modify (.only it .noncreature) [.addTypes [.creature],
@@ -42,7 +47,11 @@ defcard 253 "Ultron Drone" "{3}" "Artifact Creature — Robot Villain" 2/3 [
   powers (mana! "{6}") (grow me 2 >> make 1 robot22)]
 defcard 254 "Vibranium Energy Daggers" "{1}" "Artifact — Equipment" [.indestructible, attachedGets 2 2,
   .equip (mana! "{3}")]
--- GAP 255 The Vision
+defcard 255 "The Vision" "{4}" "Legendary Artifact Creature — Robot Hero" 2/5 [.flying, .vigilance,
+  .triggered { event := .casts .you .noncreature
+               body := { modal := true, unchosenThisTurn := true
+                         modes := [mode (gain me [.has .doubleStrike]), mode (gain me [.has .indestructible]),
+                           mode (.draw .you 1)] } }]
 defcard 256 "Viv Vision, Teen Synthezoid" "{3}" "Legendary Artifact Creature — Robot Hero" 2/2 [.flying,
   attacks (.whenC (.cmp (.stat .power .self) .ge 4) (.draw .you 1)), powers (mana! "{7}") (grow me 2)]
 defcard 257 "A.I.M. Labs" "" "Land" (gainLand .blue .black)

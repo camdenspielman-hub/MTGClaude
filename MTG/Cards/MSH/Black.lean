@@ -12,7 +12,10 @@ def villainArrives : Trigger := .enters (villain &&& .yours &&& .other)
 defcard 85 "Agents of HYDRA" "{1}{B}" "Creature — Human Spy Villain" 1/1 [dies (make 1 villain21)]
 defcard 86 "Arnim Zola, Bio-Fanatic" "{2}{B}" "Legendary Artifact Creature — Scientist Villain" 2/3 [
   .activated { cost := [.mana (mana! "{3}"), .tap], body := Body.of (make 1 villain21 true), cond := twoDead }]
--- GAP 87 Baron Helmut Zemo
+defcard 87 "Baron Helmut Zemo" "{B}{B}{B}" "Legendary Creature — Human Noble Villain" 3/3 [
+  whenever (.casts .you (.color .black &&& .cameFrom .hand)) (Act.connive .self),
+  Ability.boast { cost := [.exileTotal .graveyard (.color .black) (.symbols .black (.ref .current)) 15]
+                  body := Body.of (.copyCards (.ref .paid) 1 >> .castFree it 3) }]
 defcard 88 "Baron Strucker, HYDRA Overlord" "{2}{B}" "Legendary Creature — Human Villain" 2/2 [
   static (.spellCost .you villain (.less 1)),
   -- conniving counts as done even if it moved no card and put no counter anywhere
@@ -78,7 +81,10 @@ defcard 111 "Robot Domination" "{3}{B}" "Enchantment — Plan" [
     (.draw .you 1 >> .loseLife .you 1 >> plan)
     (given := .cmp (.count (.only (.ref .eventOthers) .creature)) .ge 1),
   planThen 3 (make 3 robot22)]
--- GAP 112 Ronin, Shadow Stalker
+defcard 112 "Ronin, Shadow Stalker" "{2}{B}" "Legendary Creature — Human Rogue Hero" 3/3 [
+  .activated { cost := [.life 2], perTurn := some 1
+               body := Body.of (.addMana (.anyOneColor 2) { onlyCast := some equipment, orKeyword := some .equip }) },
+  actSorcery [.tap, .sacrifice 1 (equipment &&& .attachedTo .self)] (pump T (-4) (-4)) [tgt .creature]]
 defcard 113 "Roxxon Brutes" "{4}{B}" "Creature — Human Berserker Villain" 4/4 [.menace,
   onSecondDraw (grow T) [tgt .creature], basicLandcycling]
 defcard 114 "Stolen Stark Tech" "{1}{B}" "Artifact — Equipment" [.flash,

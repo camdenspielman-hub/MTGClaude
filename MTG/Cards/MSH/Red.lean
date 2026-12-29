@@ -21,7 +21,9 @@ defcard 128 "Evil's Thrall" "{2}{R}" "Sorcery" [
   spell (.ite (youControl (villain &&& .stat .manaValue .gt (.stat .manaValue .target)))
       (.modify T [.control .you] .endOfYourNextTurn) (gain T [.control .you]) >>
     .untap T >> gain T [.has .haste]) [tgt .creature]]
--- GAP 129 Fin Fang Foom
+defcard 129 "Fin Fang Foom" "{2}{R}{R}" "Legendary Creature — Alien Dragon Villain" 3/5 [.flying,
+  whenever (.casts .you (.instantOrSorcery &&& .targeting (.inZone .battlefield &&& (.artifact ||| .land))))
+    (.copySpell .event 1 >> grow me 2)]
 defcard 130 "Hawkeye, Master Marksman" "{1}{R}" "Legendary Creature — Human Archer Hero" 2/2 [
   .reach, .firstStrike,
   let arrows (n : Amount) : Effect := .whenYouDo { lo := 0, hi := n, modal := true, modes := [
@@ -29,7 +31,8 @@ defcard 130 "Hawkeye, Master Marksman" "{1}{R}" "Legendary Creature — Human Ar
     mode (.damage .self none (some .target) 2) [tgtPlayer], mode (.discard .you 1 >> .draw .you 1)] }
   let pay1 (yes no : Effect) : Effect := .mayPay .you [.mana (mana! "{1}")] yes no
   whenever (.taps .self) (pay1 (pay1 (pay1 (arrows 3) (arrows 2)) (arrows 1)) .skip)]
--- GAP 131 Hawkeye, Young Avenger
+defcard 131 "Hawkeye, Young Avenger" "{3}{R}" "Legendary Creature — Human Archer Hero" 2/4 [.reach,
+  static (.replacement (.damage .yours (some .theirs) (some .opponents) (some false) (.more (.stat .power .self))))]
 defcard 132 "Hawkeye's Bow" "{R}" "Artifact — Equipment" [attachedGets 1 0 [.has .reach],
   whenever (.taps (.is .attached)) (.damage .event none (some .opponents) 1), .equip (mana! "{1}")]
 defcard 133 "Hex Magic" "{2}{R}" "Sorcery — Arcane" [
@@ -44,7 +47,8 @@ defcard 136 "Human Torch, Johnny Storm" "{2}{R}" "Legendary Creature — Human H
   powers (mana! "{6}{R}") (grow me 3)]
 defcard 137 "HYDRA Assault Robot" "{1}{R}" "Artifact Creature — Robot Villain" 1/3 [
   whenever (.enters ((villain ||| .artifact) &&& .yours &&& .other)) (damageEach .target 1) [tgtOpponent]]
--- GAP 138 Iron Fist, Living Weapon
+defcard 138 "Iron Fist, Living Weapon" "{2}{R}" "Legendary Creature — Human Warrior Hero" 2/3 [
+  whenever castsAtMine (gain me [.addAbility (act [.tap] (damageAny (.stat .power .self)) [anyOtherTarget])])]
 defcard 139 "Jessica Jones, Private Eye" "{2}{R}" "Legendary Creature — Human Detective Hero" 2/3 [
   act [.tap, .putCounters .stun 1] (impulse (.stat .power .self) .endOfTurn)]
 defcard 140 "K'un-Lun Warrior" "{1}{R}" "Creature — Human Warrior Hero" 2/2 [
@@ -57,7 +61,8 @@ defcard 143 "Loki Laufeyson" "{1}{R}" "Legendary Creature — God Sorcerer Villa
   powers (mana! "{4}{R}") (grow me 2)]
 defcard 144 "Machinesmith Automaton" "{2}{R}" "Artifact Creature — Robot Villain" 2/2 [.trample,
   whenever (.enters (.artifact &&& .yours &&& .other)) (grow me)]
--- GAP 145 Misty Knight, Hero for Hire
+defcard 145 "Misty Knight, Hero for Hire" "{1}{R}" "Legendary Creature — Human Detective Hero" 3/1 [
+  act [.mana (mana! "{2}"), .tap, .discard 1 .any] (.draw .you (.happened (.discards .you .any)))]
 defcard 146 "Mjölnir, Hammer of Thor" "{3}{R}" "Legendary Artifact — Equipment" [
   etb (damageTo T 4) [upTo 1 .creature],
   static (.replacement (.damage (.is .attached) (some .any) (some .each) none (.change (.times 2)))),
@@ -95,6 +100,7 @@ defcard 157 "Truck Toss" "{2}{R}{R}" "Instant" [costsLess 2 (youControl vehicle)
 defcard 158 "Vision of Love" "{1}{R}" "Instant" [spell (.mayPay .you [scrapOrDiscard] (.draw .you 2) .skip)]
 defcard 159 "Volcanic Villain" "{2}{R}" "Creature — Elemental Villain" 3/2 [.haste,
   powers (mana! "{5}{R}") (grow me 2)]
--- GAP 160 Wonder Man, Hollywood Hero
+defcard 160 "Wonder Man, Hollywood Hero" "{3}{R}{R}" "Legendary Creature — Human Performer Hero" 4/4 [
+  .flying, static (.morePowerUps .yours), powers (mana! "{5}{R}{R}") (grow me 2)]
 
 end MTG.Cards.MSH

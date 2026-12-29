@@ -78,6 +78,10 @@ def enrage (e : Effect) : Ability :=
 def onSecondDraw (e : Effect) (targets : List TargetSpec := []) : Ability :=
   whenever (.draws .you) e targets (given := secondDraw)
 
+/-- You cast a spell with a target among the creatures you control.  Cards in graveyards and spells on the stack
+don't count. -/
+def castsAtMine : Trigger := .casts .you (.targeting (.inZone .battlefield &&& .mine))
+
 def ward1 : Ability := .ward [.mana (mana! "{1}")]
 def ward2 : Ability := .ward [.mana (mana! "{2}")]
 

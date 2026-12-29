@@ -28,7 +28,9 @@ defcard 49 "Bruce Banner" "{U}" "Legendary Creature — Human Scientist Hero" 1/
 defcard 50 "Depower" "{2}{U}" "Instant" [
   costsLess 2 (.isA .self (.targeting (.creature &&& .attacking))),
   spell (pump T (-4) 0 >> .draw .you 1) [tgt .creature]]
--- GAP 51 Echo, Perceptive Prodigy
+defcard 51 "Echo, Perceptive Prodigy" "{2}{U}" "Legendary Creature — Human Hero" 1/4 [.vigilance,
+  act [.mana (mana! "{1}"), .tap] (.copySpell .target 1)
+    [tgtIn .stack (.ability &&& .yours &&& .fromSource .creature)]]
 defcard 52 "Falcon, Winged Wonder" "{4}{U}" "Legendary Creature — Human Hero" 3/4 [.flying, etb (make 1 redwing)]
 defcard 53 "Falcon's Wing Harness" "{1}{U}" "Artifact — Equipment" [
   etb (.attach .self .target) [tgt .mine],
@@ -39,7 +41,8 @@ defcard 55 "Futurist Forge" "{1}{U}" "Artifact" [etb (.draw .you 1),
   act [.mana (mana! "{3}{U}"), .sacrificeSelf] (.draw .you 2)]
 defcard 56 "Giant-Sized Flying Ant" "{3}{U}" "Creature — Insect" 3/2 [.flash, .flying,
   wheneverModes (.enters .self) [mode (.tap T) [tgt .nonland], mode (.untap T) [tgt .nonland]]]
--- GAP 57 Hydraulic Helper
+defcard 57 "Hydraulic Helper" "{1}{U}" "Artifact Creature — Robot" 2/3 [.defender,
+  act [.tap] (.addMana (.exactly [.color .blue]) { notCast := some (~~~.artifact) })]
 defcard 58 "I Am Iron Man" "{2}{U}" "Instant" [
   spell (.modify T [.addTypes [.artifact, .creature], .setPT (some 4) (some 4), .has .flying] .endOfTurn >>
       .draw .you 1) [tgt (.artifact ||| .creature)]]
@@ -50,17 +53,29 @@ defcard 60 "Ironheart, Clever Champion" "{4}{U}" "Legendary Artifact Creature �
   .kw .improvise, .flying, static (.modifyIn .stack (.spell &&& .noncreature &&& .yours) [.has .improvise])]
 defcard 61 "Justice, Vance Astrovik" "{2}{U}" "Legendary Creature — Mutant Hero" 2/2 [.flying,
   etb (.toHand T) [upTo 1 (.nonland &&& .nontoken)],
-  whenever (.leaves (.nonland &&& .yours &&& .other)) (grow me)
-    (given := .cmp (.count (.all .hand (.is .eventCard))) .ge 1)]
--- GAP 62 Kang the Conqueror
--- GAP 63 Kid Loki
--- GAP 64 Leader, Super-Genius
--- GAP 65 Loki, God of Mischief
+  whenever (.goes (.nonland &&& .yours &&& .other) (some .battlefield) (some .hand)) (grow me)]
+defcard 62 "Kang the Conqueror" "{2}{U}{U}" "Legendary Creature — Human Villain" 4/5 [.flying,
+  powers (mana! "{5}{U}{U}{U}") (grow me >> .extraTurnWith .you (.cantActivateKeyword .powerUp))]
+defcard 63 "Kid Loki" "{U}" "Legendary Creature — God Hero Villain" 1/1 [
+  teamHas (.mine &&& .among (.past (.countersPut .you (some .p1p1) .any))) [.has .hexproof], onSecondDraw (grow me)]
+defcard 64 "Leader, Super-Genius" "{2}{U}{U}" "Legendary Creature — Gamma Scientist Villain" 1/3 [
+  static (.replacement (.first .connive .mine (.draw .you 1))),
+  atYour .beginCombat (Act.connive .target) [tgt .mine]]
+defcard 65 "Loki, God of Mischief" "{1}{U}" "Legendary Creature — God Sorcerer Villain" 2/1 [
+  whenever (.either (.becomesTarget (.inZone .battlefield) .you) (.playerBecomesTarget .each .you)) (.draw .you 1)
+    (given := .isA .eventSource .ability) (perTurn := some 1)]
 defcard 66 "Mister Fantastic, Reed Richards" "{3}{U}" "Legendary Creature — Human Scientist Hero" 2/4 [.reach,
   whenever (.oneOrMore (.enters (.token &&& .yours))) (.may (.draw .you 1))]
--- GAP 67 Ms. Marvel, Kamala Khan
--- GAP 68 Multiversal Incursion
--- GAP 69 Namor the Sub-Mariner
+defcard 67 "Ms. Marvel, Kamala Khan" "{2}{U}" "Legendary Creature — Mutant Inhuman Hero" 1/4 [
+  .reach, .vigilance, static (.player .you .noMaxHandSize),
+  whenever castsAtMine (.draw .you 1 >>
+    gain me [.addAbility (selfHas [.setPT (some (.count (.all .hand .owned))) none])])]
+defcard 68 "Multiversal Incursion" "{5}{U}{U}" "Sorcery" [
+  spell (.consider (field (.mine &&& .nontoken)) >> .createCopy .you 1 .it [.removeSupertypes [.legendary]])]
+defcard 69 "Namor the Sub-Mariner" "{1}{U}{U}" "Legendary Creature — Mutant Merfolk Villain" 0/4 [.flying,
+  staticIn everywhere (.defines [.setPT (some (countField (.tribe .merfolk &&& .yours))) none]),
+  whenever (.casts .you .noncreature) (make (.symbols .blue (.ref .event)) merfolk11)
+    (given := .cmp (.symbols .blue (.ref .event)) .ge 1)]
 defcard 70 "Pym Particles" "{U}" "Sorcery" [
   spell (gain T [.has .vigilance, .quality .cantBeBlocked] >> .draw .you 1) [tgt .creature]]
 defcard 71 "Rewrite History" "{2}{U}" "Enchantment — Plan" [
