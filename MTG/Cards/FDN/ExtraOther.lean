@@ -105,9 +105,9 @@ defcard 682 "Three Tree Mascot" "{2}" "Artifact Creature — Shapeshifter" 2/1 [
   .activated { cost := [.mana (mana! "{1}")], perTurn := some 1
                body := Body.of (.addMana (.anyOneColor 1)) }]
 
-/-- "This land enters tapped.  {T}: Add {a} or {b}." -/
+/-- A two-color land that enters tapped. -/
 def guildgate (a b : Color) : List Ability := [entersTapped, tapForOneOf [a, b]]
-/-- "This land enters tapped.  When this land enters, scry 1.  {T}: Add {a} or {b}." -/
+/-- A two-color land that enters tapped and scries 1. -/
 def temple (a b : Color) : List Ability := [entersTapped, etb (.scry 1), tapForOneOf [a, b]]
 
 defcard 683 "Azorius Guildgate" "" "Land — Gate" (guildgate .white .blue)

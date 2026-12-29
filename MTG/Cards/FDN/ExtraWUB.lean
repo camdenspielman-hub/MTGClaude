@@ -4,7 +4,7 @@ import MTG.Cards.FDN.Red
 
 namespace MTG.Cards.FDN
 
-/-- "If that creature would die this turn, exile it instead." -/
+/-- For the rest of the turn, the creature is exiled when it would die. -/
 def exileIfItDies (s : Sel) : Effect :=
   .shield s (.goesElsewhere .self (some .battlefield) .graveyard .exile .top) .endOfTurn
 

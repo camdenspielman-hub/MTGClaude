@@ -4,14 +4,14 @@ import MTG.Cards.FDN.Tokens
 
 namespace MTG.Cards.FDN
 
-/-- "… except it has haste and 'At the beginning of the end step, sacrifice this token.'" -/
+/-- What copies that last for one turn have besides: haste, and a trigger that sacrifices them in the end step. -/
 def fleetingCopy : List Mod :=
   [.has .haste, .addAbility (whenever (.begins .endStep .each) (.sacrificeThose me))]
 
 /-- "a creature with power 4 or greater" -/
 def bigCreature : Filter := .creature &&& .powerGE 4
 
-/-- "Exile the top card of your library.  You may play that card this turn." -/
+/-- Exile your top card, with permission to play it this turn. -/
 def impulse (n : Amount) (d : Duration) : Effect :=
   .exileTop .you n >> .chooseObjects .you .exile (.is .it) 1 1 >> .mayPlay it playIt d
 

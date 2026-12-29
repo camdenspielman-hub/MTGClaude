@@ -72,7 +72,7 @@ defcard 133 "Soulstone Sanctuary" "" "Land" [tapFor [.colorless],
   act [.mana (mana! "{4}")] (.modify me
     [.addTypes [.creature], .allCreatureTypes, .setPT (some 3) (some 3), .has .vigilance] .forever)]
 
-/-- "This land enters tapped.  When it enters, you gain 1 life.  {T}: Add {a} or {b}." -/
+/-- A two-color land that enters tapped and gains 1 life. -/
 def gainLand (a b : Color) : List Ability :=
   [entersTapped, etb (.gainLife .you 1), tapForOneOf [a, b]]
 

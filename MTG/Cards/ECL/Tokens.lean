@@ -55,7 +55,7 @@ def blightOr (n : Nat) (m : ManaCost) : Ability := alsoPay (.either (.blight n) 
 /-- "the number of [type]s you control plus the number of [type] cards in your graveyard" -/
 def fieldAndYard (t : CreatureType) : Amount := countField (.tribe t &&& .yours) + countYard (.tribe t)
 
-/-- "At the beginning of your first main phase, you may pay ….  If you do, transform this." -/
+/-- Transforms for a cost, offered as each of your first main phases begins. -/
 def turnsFor (m : ManaCost) : Ability :=
   atYour .main1 (.mayPay .you [.mana m] (.transform me) .skip)
 
@@ -74,7 +74,7 @@ def fromAmong (f : Filter) (e : Effect) : Effect :=
 /-- "Whenever you cast a spell with mana value 4 or greater" -/
 def castsBig : Trigger := .casts .you (.stat .manaValue .ge 4)
 
-/-- "You may discard a card.  If you do, draw a card." -/
+/-- Rummaging: an optional discard that is replaced by a new card. -/
 def rummage : Effect := .mayDo .you (.discard .you 1) (.draw .you 1) .skip
 
 /-- "Evoke" -/

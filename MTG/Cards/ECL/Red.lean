@@ -5,10 +5,10 @@ import MTG.Cards.ECL.Tokens
 
 namespace MTG.Cards.ECL
 
-/-- "exile the top card of your library. Until the end of your next turn, you may play that card." -/
+/-- Exile your top card, with permission to play it through your next turn. -/
 def exilePlayable (n : Amount := 1) : Effect := .exileTop .you n >> .mayPlay it playIt .endOfYourNextTurn
 
-/-- "Spend this mana only to cast Elemental spells or activate abilities of Elemental sources." -/
+/-- Mana that pays only for Elementals: their spells and their abilities. -/
 def elementalOnly : ManaRider := { onlyCast := some (.tribe .elemental), orActivate := some (.tribe .elemental) }
 
 defcard 124 "Ashling, Rekindled" "{1}{R}" "Legendary Creature — Elemental Sorcerer" 1/3 [

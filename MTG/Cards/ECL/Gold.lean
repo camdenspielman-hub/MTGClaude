@@ -194,7 +194,7 @@ defcard 260 "Springleaf Drum" "{1}" "Artifact" [
 defcard 261 "Stalactite Dagger" "{2}" "Artifact — Equipment" [etb (make 1 shapeshifter11),
   attachedGets 1 1 [.allCreatureTypes], .equip (mana! "{2}")]
 
-/-- "As this land enters, you may pay 2 life.  If you don't, it enters tapped." -/
+/-- A land that enters tapped unless its controller pays 2 life. -/
 def shockland : List Ability := [static (.replacement (.entersTappedUnless [.life 2]))]
 
 defcard 262 "Blood Crypt" "" "Land — Swamp Mountain" shockland
